@@ -13,6 +13,7 @@ import { douyinTargets, targetDisplayName, isDouyinTarget, getDouyinIdentity } f
 import { xhsTargets } from './xhs-accounts.mjs';
 import { accountsOf, getTargets } from './targets.mjs';
 import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
+import { proxyMediaHub } from './media-hub-proxy.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
 let W = config.web || { port: 8787, key: '' };
@@ -271,10 +272,12 @@ async function handle(req, res) {
   const cookieKey = ((req.headers.cookie || '').match(/mt_key=([^;]+)/) || [])[1];
   if (W.key && cookieKey !== W.key && !(LOGIN && sessionOk(req)) && !(await accessEmail(req, W.access))) {
     if (u.searchParams.get('key') === W.key) {
-      const dest = (u.pathname === '/p' || u.pathname === '/board') ? u.pathname : '/';
+      const dest = (u.pathname === '/p' || u.pathname === '/board' || u.pathname === '/assets') ? u.pathname : '/';
       return send(res, 302, '', 'text/plain', { 'set-cookie': `mt_key=${W.key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`, location: dest });
     }
-    if (LOGIN) return u.pathname.startsWith('/api/') ? send(res, 401, { error: '需要登录' }) : send(res, 302, '', 'text/plain', { location: '/login' });
+    const isApi = u.pathname.startsWith('/api/') || u.pathname.startsWith('/assets/api/');
+    if (LOGIN) return isApi ? send(res, 401, { error: '需要登录' }) : send(res, 302, '', 'text/plain', { location: '/login' });
+    if (isApi) return send(res, 401, { error: '需要访问口令' });
     return send(res, 401, '<meta charset="utf-8"><body style="font:16px system-ui;padding:40px">需要访问口令。请用带 <code>?key=…</code> 的地址打开一次。</body>', 'text/html; charset=utf-8');
   }
   if (u.pathname === '/api/bilibili-accounts') {
@@ -355,6 +358,8 @@ async function handle(req, res) {
   }
   if (u.pathname.startsWith('/static/')) { const f = path.join(DIR, 'web', path.basename(u.pathname)); if (!/\.(css|js|png)$/.test(f) || !fs.existsSync(f)) return send(res, 404, ''); return send(res, 200, fs.readFileSync(f), f.endsWith('.css') ? 'text/css; charset=utf-8' : f.endsWith('.png') ? 'image/png' : 'text/javascript; charset=utf-8'); }
   if (u.pathname === '/p') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'pages.html')), 'text/html; charset=utf-8');
+  if (u.pathname === '/assets' || u.pathname === '/assets/') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'assets.html')), 'text/html; charset=utf-8');
+  if (u.pathname.startsWith('/assets/api/')) return await proxyMediaHub(req, res, u, config);
   if (u.pathname === '/board') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');
   if (u.pathname === '/') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');
   if (u.pathname === '/widget') {   // 小组件安装页（已登录才能看）：脚本里填好麦田地址和小组件口令，手机上一键复制
@@ -507,19 +512,65 @@ async function handle(req, res) {
   }
   send(res, 404, { error: 'not found' });
 }
-export function startWeb({ retryBind = false } = {}) {
-  const srv = http.createServer((req, res) => { handle(req, res).catch((e) => { try { send(res, 500, { error: e.message }); } catch {} }); });
+export function startWeb({ retryBind = false, onFatalError = null } = {}) {
+  const reqHandler = (req, res) => { handle(req, res).catch((e) => { try { send(res, 500, { error: e.message }); } catch {} }); };
+  const srv = http.createServer(reqHandler);
+  const extraServers = [];
   initLogin(ROOT);
   let attempts = 0;
-  const listen = () => srv.listen(W.port, '0.0.0.0', () => console.log(`麦田网页：http://localhost:${W.port}/?key=${W.key}`));
+  let fallbackTried = false;
+  const logReady = (extra = '') => console.log(`麦田网页：http://localhost:${W.port}/?key=${W.key}${extra}`);
+  srv.once('listening', () => logReady());
+
+  const lanAddrs = () => {
+    const out = [];
+    for (const list of Object.values(os.networkInterfaces())) {
+      for (const info of list || []) {
+        if (!info || info.family !== 'IPv4' || info.internal) continue;
+        if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(info.address)) out.push(info.address);
+      }
+    }
+    return [...new Set(out)];
+  };
+
+  const trySplitBind = () => {
+    fallbackTried = true;
+    // 若仅因 Tailscale Serve 等占用特定虚拟网卡地址导致 0.0.0.0 EADDRINUSE，则回退到 127.0.0.1 + 局域网 IP 分别监听
+    srv.listen(W.port, '127.0.0.1', () => {
+      for (const ip of lanAddrs()) {
+        const s2 = http.createServer(reqHandler);
+        s2.on('error', () => {});
+        s2.listen(W.port, ip);
+        extraServers.push(s2);
+      }
+    });
+  };
+
+  const origClose = srv.close.bind(srv);
+  srv.close = (cb) => {
+    for (const s2 of extraServers) { try { s2.closeAllConnections?.(); s2.close(); } catch {} }
+    return origClose(cb);
+  };
+  const origCloseAll = srv.closeAllConnections?.bind(srv);
+  srv.closeAllConnections = () => {
+    for (const s2 of extraServers) { try { s2.closeAllConnections?.(); } catch {} }
+    origCloseAll?.();
+  };
+
+  const listen = () => srv.listen(W.port, '0.0.0.0');
   srv.on('error', (e) => {
-    if (retryBind && e.code === 'EADDRINUSE' && attempts < 6) {
+    if (e.code === 'EADDRINUSE' && !fallbackTried && Number(W.port) > 0 && (!retryBind || attempts >= 3)) {
+      trySplitBind();
+      return;
+    }
+    if (retryBind && e.code === 'EADDRINUSE' && attempts < 15) {
       attempts++;
-      setTimeout(listen, 500);
+      setTimeout(fallbackTried ? () => srv.listen(W.port, '127.0.0.1') : listen, 500);
       return;
     }
     console.error('麦田网页没起来：' + e.message);
-    if (retryBind) process.exit(1);
+    if (onFatalError) onFatalError(e);
+    else if (retryBind) process.exit(1);
   });
   listen();
   return srv;

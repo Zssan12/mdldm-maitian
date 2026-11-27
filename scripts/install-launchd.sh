@@ -20,12 +20,16 @@ plist() {   # $1 label  $2 脚本  $3 参数  $4 日志
   <key>Label</key><string>$1</string>
   <key>ProgramArguments</key><array><string>$NODE</string><string>$ROOT/$2</string>${3:+<string>$3</string>}</array>
   <key>WorkingDirectory</key><string>$ROOT</string>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(dirname "$NODE"):/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>$(dirname "$NODE"):$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
   <key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>60</integer>
   <key>StandardOutPath</key><string>$ROOT/data/$4</string><key>StandardErrorPath</key><string>$ROOT/data/$4</string>
 </dict></plist>
 EOF
   launchctl bootout "gui/$UID_/$1" 2>/dev/null || true
+  for _ in {1..20}; do
+    launchctl print "gui/$UID_/$1" >/dev/null 2>&1 || break
+    sleep 0.25
+  done
   launchctl bootstrap "gui/$UID_" "$AGENTS/$1.plist"
   echo "已安装 $1（日志 data/$4）"
 }

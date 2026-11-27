@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f5f5f7">
+<title>麦田 · 素材库</title>
+<meta name="apple-mobile-web-app-title" content="麦田">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/icon-180.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/static/mt.css">
+<style>
+  .assets-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:6px 2px 18px}
+  .assets-head .h1{margin:0}
+  .assets-head .lead{margin:4px 0 0}
+  .assets-ops{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .assets-subnav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .subtabs{display:inline-flex;gap:3px;padding:3px;border-radius:999px;background:rgba(0,0,0,.05);max-width:100%;overflow-x:auto}
+  .subtab{font:inherit;font-size:13px;font-weight:500;padding:6px 15px;border-radius:999px;border:0;background:transparent;color:var(--t2);cursor:pointer;white-space:nowrap;transition:background .18s,color .18s}
+  .subtab:hover{color:var(--t1)}
+  .subtab.on{background:#fff;color:var(--t1);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+  .assets-kpis{margin-bottom:16px}
+  .assets-kpis .tile .val{font-size:28px}
+  .assets-toolbar{padding:14px 16px;margin-bottom:14px;gap:10px}
+  .assets-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .assets-filters input[type="search"],.assets-filters input[type="number"],.assets-filters select{
+    font:inherit;font-size:13px;padding:7px 11px;border:1px solid var(--line2);border-radius:10px;background:#fff;color:var(--t1);outline:none;min-width:0
+  }
+  .assets-filters input:focus,.assets-filters select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+  .assets-search{flex:1 1 210px;min-width:180px}
+  .stage-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .chip-btn{font:inherit;font-size:12px;font-weight:500;padding:4px 12px;border-radius:999px;border:0;background:var(--bg);color:var(--t2);cursor:pointer;transition:background .15s,color .15s}
+  .chip-btn:hover{background:rgba(0,0,0,.09);color:var(--t1)}
+  .chip-btn.active{background:var(--t1);color:#fff}
+  .assets-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 12px;font-size:12.5px;color:var(--t2)}
+  .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:14px}
+  .media-card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:transform .22s,box-shadow .22s}
+  .media-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-h)}
+  .thumb-wrap{position:relative;width:100%;aspect-ratio:3/4;background:radial-gradient(circle at 50% 42%,#1d2536 0%,#0f131c 100%);overflow:hidden}
+  .thumb-wrap img{width:100%;height:100%;object-fit:contain;display:block}
+  .pill-row,.pill-bottom{position:absolute;left:8px;right:8px;display:flex;justify-content:space-between;gap:4px;pointer-events:none}
+  .pill-row{top:8px;align-items:flex-start}
+  .pill-bottom{bottom:8px;align-items:flex-end}
+  .mpill{font-size:11px;line-height:1.25;padding:3px 8px;border-radius:999px;background:rgba(15,19,28,.76);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;white-space:nowrap;font-weight:500;border:1px solid rgba(255,255,255,.14)}
+  .mpill.stage-final{background:rgba(20,122,61,.88);border-color:rgba(117,240,190,.4)}
+  .mpill.stage-preview{background:rgba(10,102,209,.88);border-color:rgba(167,199,255,.4)}
+  .mpill.stage-overlay{background:rgba(94,92,230,.88);border-color:rgba(213,196,255,.45)}
+  .mpill.ok{background:rgba(20,122,61,.9);border-color:rgba(117,240,190,.45)}
+  .mpill.dup{background:rgba(199,106,0,.9);border-color:rgba(255,212,138,.45)}
+  .mpill.cloud{background:rgba(94,92,230,.9);border-color:rgba(214,197,255,.45)}
+  .mpill.dur{font-variant-numeric:tabular-nums;font-weight:600;background:rgba(12,15,22,.85)}
+  .mpill.fmt{font-size:10.5px;color:rgba(255,255,255,.86)}
+  .card-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
+  .card-title{font-size:13px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-meta{font-size:12px;color:var(--t2);display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .card-proj{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-sub{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:auto;padding-top:2px}
+  .pagination{margin-top:20px;display:flex;justify-content:center;align-items:center;gap:12px}
+  .bar-list{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
+  .bar-item{background:var(--bg);border-radius:12px;padding:10px 14px}
+  .bar-head{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;margin-bottom:6px}
+  .bar-track{height:7px;background:rgba(0,0,0,.08);border-radius:999px;overflow:hidden}
+  .bar-fill{height:100%;background:linear-gradient(90deg,var(--accent),#5e5ce6);border-radius:999px}
+  .assets-alert{padding:16px 20px;margin-bottom:16px;border:1px solid rgba(215,0,21,.2);background:var(--crit-bg);color:var(--crit);border-radius:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .btn.suc{background:var(--good-bg);color:var(--good)}.btn.suc:hover{background:#d4f0de}
+  .btn.dang{background:var(--crit-bg);color:var(--crit)}.btn.dang:hover{background:#fad5d9}
+  .modal-backdrop{position:fixed;inset:0;background:rgba(16,20,28,.58);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+  .modal-backdrop.open{display:flex}
+  .modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:940px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+  .player-box{background:#0e121a;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:300px}
+  .player-box video,.player-box img{width:100%;max-height:520px;object-fit:contain;display:block}
+  .play-mode-note{margin-top:8px;font-size:12px;color:var(--t2);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .form-row{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
+  .form-row label{font-size:12px;color:var(--t2)}
+  .form-row input,.form-row select{font:inherit;font-size:13.5px;padding:8px 11px;border:1px solid var(--line2);border-radius:10px;background:#fff;color:var(--t1);outline:none}
+  .form-row input:focus,.form-row select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+  .assets-tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--bg);color:var(--t2);font-weight:500}
+  .hidden{display:none!important}
+  @media(max-width:780px){
+    .modal{grid-template-columns:1fr;padding:16px}
+    .player-box{min-height:220px}
+    .media-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .assets-search{flex:1 1 100%}
+    .assets-kpis .tile .dl{white-space:normal;line-height:1.35}
+  }
+</style>
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<div class="page">
+  <div id="mtTopbar"><div class="top"><a class="logo" href="/">麦<i>田</i></a><div class="tag">内容与粉丝监控</div><div class="nav"><a href="/">大屏</a><a href="/p#/groups">分组</a><a class="on" href="/assets">素材</a><a href="/p#/traffic">流量</a><a href="/p#/calendar">日历</a><a href="/p#/convert">转化</a><a href="/p#/archive">档案</a><a href="/p#/system">系统</a></div></div></div>
+
+  <div class="assets-head">
+    <div>
+      <h1 class="h1">媒体素材库</h1>
+      <p class="lead">本机成片、原片与云盘素材库统一索引、低内存预览与可恢复瘦身</p>
+    </div>
+    <div class="assets-ops">
+      <span id="healthBadge" class="light">加载中…</span>
+      <button type="button" class="btn" id="btnScan">增量扫描</button>
+      <button type="button" class="btn" id="btnRefreshCloud">同步云盘</button>
+    </div>
+  </div>
+
+  <div id="backendAlert" class="assets-alert hidden"></div>
+
+  <div class="assets-subnav">
+    <div class="subtabs" role="tablist" aria-label="素材管理视图">
+      <button type="button" class="subtab on" data-tab="media">媒体库</button>
+      <button type="button" class="subtab" data-tab="projects">项目视图</button>
+      <button type="button" class="subtab" data-tab="cleanup">空间瘦身</button>
+      <button type="button" class="subtab" data-tab="trash">回收区与审计</button>
+    </div>
+  </div>
+
+  <section class="grid g4 assets-kpis" id="kpiGrid"></section>
+
+  <!-- 媒体库视图 -->
+  <section id="tab-media">
+    <div class="panel assets-toolbar">
+      <div class="assets-filters">
+        <input id="qSearch" class="assets-search" type="search" placeholder="搜索文件名 / 项目 / 路径 / 备注…" />
+        <select id="qLocation" aria-label="位置筛选">
+          <option value="all">全部位置</option>
+          <option value="local" selected>仅本机</option>
+          <option value="cloud">仅云盘</option>
+        </select>
+        <select id="qGenre" aria-label="题材筛选"><option value="">全部题材</option></select>
+        <select id="qStage" aria-label="阶段筛选"><option value="">全部阶段</option></select>
+        <select id="qType" aria-label="类型筛选">
+          <option value="">全部类型</option>
+          <option value="video">视频</option>
+          <option value="image">图片</option>
+          <option value="audio">音频</option>
+        </select>
+        <select id="qSync" aria-label="对账状态">
+          <option value="">全部对账</option>
+          <option value="synced_verified">已上云一致</option>
+          <option value="duplicate_local">本机重复</option>
+          <option value="local_only">仅本机未上云</option>
+          <option value="cloud_only">仅云端</option>
+        </select>
+        <select id="qSort" aria-label="排序方式">
+          <option value="smart" selected>优先可播成片</option>
+          <option value="mtime_desc">按最新修改</option>
+          <option value="size_desc">按体积降序</option>
+          <option value="duration_desc">按时长降序</option>
+          <option value="name_asc">按文件名</option>
+        </select>
+        <button type="button" class="btn pri" id="btnApplyFilter">筛选</button>
+        <button type="button" class="btn" id="btnResetFilter">重置</button>
+      </div>
+      <div class="stage-chips" id="stageChips"></div>
+    </div>
+
+    <div class="assets-meta">
+      <div id="mediaCountInfo">正在加载媒体库…</div>
+    </div>
+    <div class="media-grid" id="mediaGrid"></div>
+    <div class="pagination" id="pagination"></div>
+  </section>
+
+  <!-- 项目视图 -->
+  <section id="tab-projects" class="hidden">
+    <div class="panel">
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>项目名称</th>
+              <th>所属题材</th>
+              <th class="n">本机文件数</th>
+              <th class="n">本机视频数</th>
+              <th class="n">本机占用</th>
+              <th class="n">已核验上云</th>
+              <th class="n">云盘归档数</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="projectsBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 空间瘦身 -->
+  <section id="tab-cleanup" class="hidden">
+    <div class="panel" style="margin-bottom:16px">
+      <div class="ph"><h3>各目录占用分布</h3></div>
+      <div class="bar-list" id="rootBars"></div>
+    </div>
+    <div class="panel assets-toolbar">
+      <div class="assets-filters">
+        <select id="cReason" aria-label="清理依据">
+          <option value="all">全部安全清理建议</option>
+          <option value="cloud_verified">已上云 MD5 一致（优先可释放）</option>
+          <option value="duplicate">本机同 MD5 重复副本</option>
+          <option value="frame_cache">逐帧图片序列缓存</option>
+          <option value="stale_attachment">超 7 天历史频道附件</option>
+        </select>
+        <input id="cMinMb" type="number" min="0" step="1" value="0" placeholder="最小 MB" style="width:110px" />
+        <button type="button" class="btn" id="btnLoadCleanup">刷新清单</button>
+        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn" id="btnSelectAllCleanup">全选当前页</button>
+          <button type="button" class="btn suc" id="btnTrashSelected">移入隔离回收区（可恢复）</button>
+          <button type="button" class="btn dang" id="btnPurgeSelected">永久删除所选（需二次确认）</button>
+        </div>
+      </div>
+    </div>
+    <div id="cleanupSummary" style="font-size:12.5px;color:var(--t2);margin:0 2px 10px;"></div>
+    <div class="panel">
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:34px"><input type="checkbox" id="chkHead" /></th>
+              <th>文件与本机路径</th>
+              <th>项目 / 阶段</th>
+              <th class="n">大小</th>
+              <th>安全依据</th>
+            </tr>
+          </thead>
+          <tbody id="cleanupBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- 回收区与审计 -->
+  <section id="tab-trash" class="hidden">
+    <div class="panel" style="margin-bottom:16px">
+      <div class="ph"><h3>隔离回收区（可无损还原）</h3></div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>文件名</th>
+              <th>原路径</th>
+              <th class="n">大小</th>
+              <th>移入时间</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="trashBody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="ph"><h3>清理审计日志（最近 50 条）</h3></div>
+      <div class="tw">
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>动作</th>
+              <th>原路径</th>
+              <th class="n">大小</th>
+              <th>原因 / 凭证</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- 详情与按需流式预览弹窗 -->
+<div class="modal-backdrop" id="detailModal">
+  <div class="modal">
+    <div>
+      <div class="player-box" id="playerBox"></div>
+      <div class="play-mode-note" id="detailPlayMode"></div>
+      <div style="margin-top:8px;font-size:12px;color:var(--t2)" id="detailTech"></div>
+    </div>
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
+        <strong id="detailTitle" style="font-size:15px;word-break:break-all;"></strong>
+        <button type="button" class="btn" id="btnCloseModal">关闭</button>
+      </div>
+      <div class="form-row">
+        <label>路径</label>
+        <div class="mono" id="detailPath"></div>
+      </div>
+      <div class="form-row">
+        <label>云端归档路径</label>
+        <div class="mono" id="detailCloudPath"></div>
+      </div>
+      <div class="form-row">
+        <label for="editGenre">题材分类</label>
+        <select id="editGenre"></select>
+      </div>
+      <div class="form-row">
+        <label for="editProject">所属项目</label>
+        <input id="editProject" type="text" />
+      </div>
+      <div class="form-row">
+        <label for="editStage">产物阶段</label>
+        <select id="editStage"></select>
+      </div>
+      <div class="form-row">
+        <label for="editNote">备注</label>
+        <input id="editNote" type="text" placeholder="记录用途或版本说明…" />
+      </div>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <button type="button" class="btn pri" id="btnSaveMeta">保存分类</button>
+        <button type="button" class="btn dang" id="btnTrashOne">移入回收区</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="/static/mt.js"></script>
+<script>
+const API_BASE = '/assets/api';
+const QUICK_STAGES = ['', '高清成片', '低清预览', '原片素材', '透明叠加层', '角色参考', '质检拼图', '配乐音效'];
+const state = {
+  tab: 'media',
+  page: 1,
+  pageSize: 24,
+  meta: { genres: [], stages: [] },
+  currentItem: null,
+  cleanupRows: [],
+};
+
+const byId = (id) => document.getElementById(id);
+const fmtBytes = (b) => {
+  const n = Number(b || 0);
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + ' GB';
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + ' MB';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + ' KB';
+  return n + ' B';
+};
+const fmtDur = (sec) => {
+  if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return '';
+  const total = Math.max(0, Math.round(Number(sec)));
+  if (total < 60) return `${Number(sec).toFixed(total < 10 ? 1 : 0)}s`;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+};
+
+async function mapi(url, opts = {}) {
+  const res = await fetch(API_BASE + url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...opts,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+function showBackendError(msg) {
+  const box = byId('backendAlert');
+  if (!msg) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  box.classList.remove('hidden');
+  box.innerHTML = `<span>媒体素材后端暂未就绪：${esc(msg)}</span><button type="button" class="btn" id="btnRetryAssets">重试</button>`;
+  byId('btnRetryAssets').onclick = () => init().catch(e => showBackendError(e.message));
+}
+
+function stageClass(stage) {
+  if (stage === '高清成片') return 'stage-final';
+  if (stage === '低清预览') return 'stage-preview';
+  if (stage === '透明叠加层') return 'stage-overlay';
+  return '';
+}
+
+function syncBadge(st) {
+  if (st === 'synced_verified') return ['已上云', 'ok'];
+  if (st === 'duplicate_local') return ['重复', 'dup'];
+  if (st === 'cloud_only') return ['仅云端', 'cloud'];
+  return null;
+}
+
+function renderStageChips() {
+  const cur = byId('qStage').value;
+  byId('stageChips').innerHTML = QUICK_STAGES.map((st) => {
+    const label = st || '全部阶段';
+    return `<button type="button" class="chip-btn ${cur === st ? 'active' : ''}" data-quick-stage="${esc(st)}">${esc(label)}</button>`;
+  }).join('');
+  document.querySelectorAll('[data-quick-stage]').forEach((btn) => {
+    btn.onclick = () => {
+      byId('qStage').value = btn.dataset.quickStage;
+      state.page = 1;
+      renderStageChips();
+      loadMedia();
+    };
+  });
+}
+
+async function renderTopbar() {
+  try {
+    const O = await api('/api/overview');
+    byId('mtTopbar').innerHTML = topbar(O, 'assets');
+  } catch {}
+}
+
+async function loadHealthAndStats() {
+  const [h, s] = await Promise.all([mapi('/health'), mapi('/stats')]);
+  const hb = byId('healthBadge');
+  hb.className = 'light ok';
+  hb.textContent = `RSS ${h.rss_mb} MB · 缩略图 ${fmtBytes(h.thumb_cache?.bytes)}`;
+  const local = s.local || {};
+  const cloud = s.cloud || {};
+  const rec = s.total_reclaim_bytes || 0;
+  const verified = (s.reclaimable || {}).cloud_verified_count || 0;
+  byId('kpiGrid').innerHTML = `
+    <div class="panel tile">
+      <div class="lab">本机已索引媒体</div>
+      <div class="val">${fmtBytes(local.bytes)}</div>
+      <div class="dl">${local.cnt || 0} 个文件 · 视频 ${local.video_cnt || 0} 个 (${fmtBytes(local.video_bytes)})</div>
+    </div>
+    <div class="panel tile">
+      <div class="lab">可安全释放估算</div>
+      <div class="val" style="color:var(--good)">${fmtBytes(rec)}</div>
+      <div class="dl">${s.total_reclaim_count || 0} 个候选项 · 含 ${verified} 个已上云核验</div>
+    </div>
+    <div class="panel tile">
+      <div class="lab">云盘素材库清单</div>
+      <div class="val">${cloud.cnt || 0} 条</div>
+      <div class="dl">已登记体量 ${fmtBytes(cloud.bytes)}</div>
+    </div>
+    <div class="panel tile">
+      <div class="lab">隔离回收区暂存</div>
+      <div class="val">${fmtBytes((s.trashed || {}).bytes)}</div>
+      <div class="dl">${(s.trashed || {}).cnt || 0} 个可无损还原文件</div>
+    </div>
+  `;
+
+  const maxRoot = Math.max(1, ...(s.by_root || []).map(r => r.bytes));
+  byId('rootBars').innerHTML = (s.by_root || []).map(r => `
+    <div class="bar-item">
+      <div class="bar-head">
+        <strong>${esc(r.root_tag || '未分组')}</strong>
+        <span>${r.count} 个文件（视频 ${r.video_count} 个）· <strong>${fmtBytes(r.bytes)}</strong></span>
+      </div>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (r.bytes / maxRoot) * 100).toFixed(1)}%"></div></div>
+    </div>
+  `).join('') || '<div class="empty">暂无根目录统计</div>';
+}
+
+async function loadMedia() {
+  const qs = new URLSearchParams({
+    location: byId('qLocation').value,
+    genre: byId('qGenre').value,
+    stage: byId('qStage').value,
+    media_type: byId('qType').value,
+    sync_status: byId('qSync').value,
+    sort: byId('qSort').value,
+    search: byId('qSearch').value.trim(),
+    page: String(state.page),
+    page_size: String(state.pageSize),
+  });
+  const data = await mapi('/items?' + qs.toString());
+  const totalPages = Math.max(1, Math.ceil(data.total / data.page_size));
+  byId('mediaCountInfo').textContent = `共 ${data.total} 条匹配（第 ${data.page} / ${totalPages} 页 · 每页限 ${data.page_size} 条按需抽帧）`;
+  byId('mediaGrid').innerHTML = data.items.map(it => {
+    const sb = syncBadge(it.sync_status);
+    const durText = fmtDur(it.duration_sec);
+    const fmtBadge = it.needs_transcode
+      ? `${(it.video_codec || it.ext || 'mov').toUpperCase()} · 兼容预览`
+      : (it.resolution || (it.ext || '').replace('.', '').toUpperCase());
+    return `
+      <div class="media-card" data-id="${it.id}">
+        <div class="thumb-wrap">
+          <img loading="lazy" src="${API_BASE}/items/${it.id}/thumb" alt="${esc(it.filename)}" />
+          <div class="pill-row">
+            <span class="mpill ${stageClass(it.stage)}">${esc(it.stage || it.media_type)}</span>
+            ${sb ? `<span class="mpill ${sb[1]}">${sb[0]}</span>` : ''}
+          </div>
+          <div class="pill-bottom">
+            ${fmtBadge ? `<span class="mpill fmt">${esc(fmtBadge)}</span>` : '<span></span>'}
+            ${durText ? `<span class="mpill dur">${durText}</span>` : ''}
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="card-title" title="${esc(it.filename)}">${esc(it.filename)}</div>
+          <div class="card-meta">
+            <span class="card-proj" title="${esc(it.project)}">${esc(it.project || '-')}</span>
+            <span style="flex-shrink:0">${fmtBytes(it.size_bytes)}</span>
+          </div>
+          <div class="card-sub">${esc(it.genre)} · ${esc(it.source_tool)}</div>
+        </div>
+      </div>
+    `;
+  }).join('') || '<div class="panel" style="grid-column:1/-1;padding:36px;text-align:center;color:var(--t3);">当前筛选条件下没有媒体条目</div>';
+
+  document.querySelectorAll('.media-card').forEach(card => {
+    card.onclick = () => openDetail(Number(card.dataset.id));
+  });
+
+  byId('pagination').innerHTML = `
+    <button type="button" class="btn" id="pgPrev" ${data.page <= 1 ? 'disabled' : ''}>上一页</button>
+    <span style="font-size:13px;color:var(--t2)">第 ${data.page} / ${totalPages} 页</span>
+    <button type="button" class="btn" id="pgNext" ${data.page >= totalPages ? 'disabled' : ''}>下一页</button>
+  `;
+  byId('pgPrev').onclick = () => { if (state.page > 1) { state.page--; loadMedia(); } };
+  byId('pgNext').onclick = () => { if (state.page < totalPages) { state.page++; loadMedia(); } };
+}
+
+function releasePlayer() {
+  const box = byId('playerBox');
+  const v = box.querySelector('video');
+  if (v) {
+    v.pause();
+    v.removeAttribute('src');
+    v.load();
+  }
+  box.innerHTML = '';
+}
+
+async function openDetail(id) {
+  const { item } = await mapi('/items/' + id);
+  state.currentItem = item;
+  releasePlayer();
+  const box = byId('playerBox');
+  const modeEl = byId('detailPlayMode');
+  modeEl.innerHTML = '';
+
+  if (item.location === 'local' && !item.trashed_at) {
+    if (item.media_type === 'video') {
+      const previewUrl = `${API_BASE}/items/${item.id}/preview`;
+      const streamUrl = `${API_BASE}/items/${item.id}/stream`;
+      const usePreview = Boolean(item.needs_transcode);
+      const videoSrc = usePreview ? previewUrl : streamUrl;
+      box.innerHTML = `<video controls preload="metadata" src="${videoSrc}"></video>`;
+      const vEl = box.querySelector('video');
+      if (usePreview) {
+        modeEl.innerHTML = `<span class="assets-tag" style="color:#5e5ce6;background:#eeeefd">兼容转码预览</span><span>原文件 ${(esc(item.video_codec || item.ext)).toUpperCase()} 自动转 H.264 播放</span>`;
+      } else {
+        modeEl.innerHTML = `<span class="assets-tag" style="color:var(--good);background:var(--good-bg)">Range 流式原片</span><span>按需 256KB 分段传输</span>`;
+        vEl.onerror = () => {
+          if (!vEl.dataset.fallbackTried) {
+            vEl.dataset.fallbackTried = '1';
+            vEl.src = previewUrl;
+            modeEl.innerHTML = `<span class="assets-tag" style="color:#5e5ce6;background:#eeeefd">已切换兼容转码预览</span><span>浏览器不支持原生流解码，已自动转码 H.264</span>`;
+          }
+        };
+      }
+    } else if (item.media_type === 'audio') {
+      box.innerHTML = `<audio controls preload="metadata" src="${API_BASE}/items/${item.id}/stream" style="width:90%"></audio>`;
+    } else {
+      box.innerHTML = `<img src="${API_BASE}/items/${item.id}/stream" alt="${esc(item.filename)}" />`;
+    }
+  } else {
+    box.innerHTML = `<div style="padding:24px;color:#9aa9c2;text-align:center;">纯云端或已移入回收区文件<br/><span class="mono" style="color:#cdd6e6">${esc(item.cloud_path || item.path)}</span></div>`;
+  }
+
+  byId('detailTitle').textContent = item.filename;
+  byId('detailPath').textContent = item.path;
+  byId('detailCloudPath').textContent = item.cloud_path ? `gdrive:素材库/${item.cloud_path}` : '尚未匹配到云端记录';
+  byId('detailTech').textContent = `体积: ${fmtBytes(item.size_bytes)} · 时长: ${item.duration_sec ?? '-'}s · 分辨率: ${item.resolution || '-'} · 编码: ${item.video_codec || '-'} · MD5: ${item.md5 || '按需计算'}`;
+  byId('editGenre').value = item.genre || '99_临时与测试';
+  byId('editProject').value = item.project || '';
+  byId('editStage').value = item.stage || '其他媒体';
+  byId('editNote').value = item.note || '';
+  byId('btnTrashOne').classList.toggle('hidden', item.location !== 'local' || Boolean(item.trashed_at));
+  byId('detailModal').classList.add('open');
+}
+
+function closeDetail() {
+  releasePlayer();
+  byId('detailModal').classList.remove('open');
+  state.currentItem = null;
+}
+
+async function loadProjects() {
+  const { projects } = await mapi('/projects');
+  byId('projectsBody').innerHTML = projects.map(p => `
+    <tr>
+      <td><strong>${esc(p.project)}</strong></td>
+      <td><span class="assets-tag">${esc(p.genre)}</span></td>
+      <td class="n">${p.local_count}</td>
+      <td class="n">${p.local_videos}</td>
+      <td class="n"><b>${fmtBytes(p.local_bytes)}</b></td>
+      <td class="n">${p.synced_count}</td>
+      <td class="n">${p.cloud_count}</td>
+      <td><button type="button" class="btn" data-filter-proj="${esc(p.project)}">查看媒体</button></td>
+    </tr>
+  `).join('') || '<tr><td colspan="8" style="color:var(--t3)">暂无项目统计</td></tr>';
+  document.querySelectorAll('[data-filter-proj]').forEach(btn => {
+    btn.onclick = () => {
+      byId('qSearch').value = btn.dataset.filterProj;
+      switchTab('media');
+      state.page = 1;
+      loadMedia();
+    };
+  });
+}
+
+async function loadCleanup() {
+  const reason = byId('cReason').value;
+  const minMb = byId('cMinMb').value || '0';
+  const data = await mapi(`/cleanup/plan?reason=${encodeURIComponent(reason)}&min_mb=${encodeURIComponent(minMb)}&limit=150`);
+  state.cleanupRows = data.candidates || [];
+  byId('cleanupSummary').textContent = `当前筛选返回 ${state.cleanupRows.length} 条；全库可释放总计 ${data.total_reclaim_count} 项 / ${fmtBytes(data.total_reclaim_bytes)}`;
+  byId('chkHead').checked = false;
+  byId('cleanupBody').innerHTML = state.cleanupRows.map(r => `
+    <tr>
+      <td><input type="checkbox" class="cleanup-chk" value="${r.id}" /></td>
+      <td>
+        <strong>${esc(r.filename)}</strong>
+        <div class="mono" style="color:var(--t3)">${esc(r.path)}</div>
+      </td>
+      <td>${esc(r.project)}<br/><span class="assets-tag">${esc(r.stage)}</span></td>
+      <td class="n"><b>${fmtBytes(r.size_bytes)}</b></td>
+      <td style="white-space:normal;min-width:220px">${esc(r.safety_note)}${r.cloud_path ? `<div class="mono" style="color:var(--good)">云端: ${esc(r.cloud_path)}</div>` : ''}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="color:var(--t3)">当前条件没有待清理项</td></tr>';
+}
+
+async function loadTrashAndAudit() {
+  const [tr, au] = await Promise.all([
+    mapi('/items?location=local&trashed=1&page=1&page_size=100'),
+    mapi('/cleanup/audit'),
+  ]);
+  byId('trashBody').innerHTML = (tr.items || []).map(it => `
+    <tr>
+      <td><strong>${esc(it.filename)}</strong></td>
+      <td class="mono">${esc(it.path)}</td>
+      <td class="n">${fmtBytes(it.size_bytes)}</td>
+      <td>${esc(it.trashed_at)}</td>
+      <td>
+        <button type="button" class="btn suc" data-restore="${it.id}">还原</button>
+        <button type="button" class="btn dang" data-purge-one="${it.id}" data-name="${esc(it.filename)}">彻底清除</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="color:var(--t3)">回收区暂无文件</td></tr>';
+
+  byId('auditBody').innerHTML = (au.audit || []).map(a => `
+    <tr>
+      <td>${esc(a.created_at)}</td>
+      <td><span class="assets-tag">${esc(a.action)}</span></td>
+      <td class="mono">${esc(a.original_path)}</td>
+      <td class="n">${fmtBytes(a.size_bytes)}</td>
+      <td>${esc(a.reason)}${a.cloud_path ? ` · 云端:${esc(a.cloud_path)}` : ''}</td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="color:var(--t3)">暂无清理日志</td></tr>';
+
+  document.querySelectorAll('[data-restore]').forEach(btn => {
+    btn.onclick = async () => {
+      await mapi('/cleanup/restore', { method: 'POST', body: JSON.stringify({ id: Number(btn.dataset.restore) }) });
+      toast('已无损还原至原路径');
+      loadTrashAndAudit();
+      loadHealthAndStats();
+    };
+  });
+  document.querySelectorAll('[data-purge-one]').forEach(btn => {
+    btn.onclick = async () => {
+      if (!confirm(`确认彻底清除 ${btn.dataset.name}？清除后无法再还原。`)) return;
+      await mapi('/cleanup/purge', { method: 'POST', body: JSON.stringify({ ids: [Number(btn.dataset.purgeOne)], confirm: true }) });
+      toast('已从回收区彻底清除');
+      loadTrashAndAudit();
+      loadHealthAndStats();
+    };
+  });
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll('.subtab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
+  ['media', 'projects', 'cleanup', 'trash'].forEach(t => {
+    byId('tab-' + t).classList.toggle('hidden', t !== tab);
+  });
+  if (tab === 'media') loadMedia();
+  if (tab === 'projects') loadProjects();
+  if (tab === 'cleanup') loadCleanup();
+  if (tab === 'trash') loadTrashAndAudit();
+}
+
+function bindEvents() {
+  document.querySelectorAll('.subtab').forEach(b => {
+    b.onclick = () => switchTab(b.dataset.tab);
+  });
+  byId('btnApplyFilter').onclick = () => { state.page = 1; renderStageChips(); loadMedia(); };
+  byId('btnResetFilter').onclick = () => {
+    byId('qSearch').value = '';
+    byId('qLocation').value = 'local';
+    byId('qGenre').value = '';
+    byId('qStage').value = '';
+    byId('qType').value = '';
+    byId('qSync').value = '';
+    byId('qSort').value = 'smart';
+    state.page = 1;
+    renderStageChips();
+    loadMedia();
+  };
+  byId('qStage').onchange = () => { state.page = 1; renderStageChips(); loadMedia(); };
+  byId('qSort').onchange = () => { state.page = 1; loadMedia(); };
+  byId('qType').onchange = () => { state.page = 1; loadMedia(); };
+  byId('qLocation').onchange = () => { state.page = 1; loadMedia(); };
+  byId('qSearch').onkeydown = (e) => { if (e.key === 'Enter') { state.page = 1; loadMedia(); } };
+  byId('btnCloseModal').onclick = closeDetail;
+  byId('detailModal').onclick = (e) => { if (e.target === byId('detailModal')) closeDetail(); };
+
+  byId('btnSaveMeta').onclick = async () => {
+    if (!state.currentItem) return;
+    await mapi('/items/' + state.currentItem.id, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        genre: byId('editGenre').value,
+        project: byId('editProject').value.trim(),
+        stage: byId('editStage').value,
+        note: byId('editNote').value.trim(),
+      }),
+    });
+    toast('分类已更新并锁定（重扫不会覆盖）');
+    closeDetail();
+    loadMedia();
+  };
+
+  byId('btnTrashOne').onclick = async () => {
+    if (!state.currentItem) return;
+    const res = await mapi('/cleanup/trash', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [state.currentItem.id], reason: 'detail_trash' }),
+    });
+    toast(`已移入隔离回收区 (${res.moved_count} 项)`);
+    closeDetail();
+    loadMedia();
+    loadHealthAndStats();
+  };
+
+  byId('btnScan').onclick = async () => {
+    byId('btnScan').disabled = true;
+    try {
+      const r = await mapi('/scan', { method: 'POST', body: '{}' });
+      toast(`扫描完成：本机 ${r.local_count} 条，耗时 ${r.duration_ms}ms`);
+      await loadHealthAndStats();
+      switchTab(state.tab);
+    } finally {
+      byId('btnScan').disabled = false;
+    }
+  };
+
+  byId('btnRefreshCloud').onclick = async () => {
+    byId('btnRefreshCloud').disabled = true;
+    toast('正在刷新云盘素材库清单…');
+    try {
+      await mapi('/cloud/refresh', { method: 'POST', body: '{}' });
+      toast('云盘清单已同步');
+      await loadHealthAndStats();
+      switchTab(state.tab);
+    } catch (err) {
+      toast('云盘刷新失败：' + err.message);
+    } finally {
+      byId('btnRefreshCloud').disabled = false;
+    }
+  };
+
+  byId('btnLoadCleanup').onclick = loadCleanup;
+  byId('chkHead').onchange = () => {
+    document.querySelectorAll('.cleanup-chk').forEach(c => { c.checked = byId('chkHead').checked; });
+  };
+  byId('btnSelectAllCleanup').onclick = () => {
+    document.querySelectorAll('.cleanup-chk').forEach(c => { c.checked = true; });
+    byId('chkHead').checked = true;
+  };
+  const selectedCleanupIds = () => Array.from(document.querySelectorAll('.cleanup-chk:checked')).map(c => Number(c.value));
+
+  byId('btnTrashSelected').onclick = async () => {
+    const ids = selectedCleanupIds();
+    if (!ids.length) return toast('请先勾选要释放的条目');
+    const res = await mapi('/cleanup/trash', {
+      method: 'POST',
+      body: JSON.stringify({ ids, reason: byId('cReason').value }),
+    });
+    toast(`已安全移入回收区：${res.moved_count} 个文件，释放 ${fmtBytes(res.moved_bytes)}`);
+    await loadHealthAndStats();
+    await loadCleanup();
+  };
+
+  byId('btnPurgeSelected').onclick = async () => {
+    const ids = selectedCleanupIds();
+    if (!ids.length) return toast('请先勾选条目');
+    if (!confirm(`确认永久删除所选 ${ids.length} 个文件？仅允许已上云一致/重复/逐帧缓存文件，不可恢复！`)) return;
+    const res = await mapi('/cleanup/purge', {
+      method: 'POST',
+      body: JSON.stringify({ ids, confirm: true }),
+    });
+    toast(`永久删除 ${res.purged_count} 个，拦截/失败 ${res.errors.length} 个`);
+    await loadHealthAndStats();
+    await loadCleanup();
+  };
+}
+
+let eventsBound = false;
+async function init() {
+  showBackendError('');
+  if (!eventsBound) { bindEvents(); eventsBound = true; }
+  await renderTopbar();
+  const meta = await mapi('/meta');
+  state.meta = meta;
+  const fillSelect = (el, items, keepFirst) => {
+    const first = keepFirst ? el.options[0].outerHTML : '';
+    el.innerHTML = first + items.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+  };
+  fillSelect(byId('qGenre'), meta.genres, true);
+  fillSelect(byId('qStage'), meta.stages, true);
+  fillSelect(byId('editGenre'), meta.genres, false);
+  fillSelect(byId('editStage'), meta.stages, false);
+  renderStageChips();
+  await loadHealthAndStats();
+  await loadMedia();
+}
+
+init().catch(err => {
+  byId('healthBadge').className = 'light bad';
+  byId('healthBadge').textContent = '素材服务未连接';
+  showBackendError(err.message);
+});
+</script>
+</body>
+</html>

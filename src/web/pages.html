@@ -563,6 +563,7 @@ function vSystem() {
 async function render(forceSettingsRender = false) {
   captureSiteDraft(); captureFsDraft();
   const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split('/')[0], app = $('#app'); after = () => {};
+  if (key === 'assets') { location.replace('/assets'); return; }
   if (!O || ((settingsDirty && $('#settings-form') || douyinDirty && $('#douyin-settings-form') || xhsDirty && $('#xhs-settings-form')) && key === 'system' && !forceSettingsRender)) return;
   if (groupsDirty && $('#groups-form') && key === 'groups' && !forceSettingsRender) return;
   let body;

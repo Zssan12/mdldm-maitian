@@ -867,14 +867,25 @@ function scanPlans() {
 // 常驻：每 5 分钟看一眼。到了定时时间自动取链接；你还没点的平台定时提醒并检查
 async function daemon() {
   let webSrv = null;
-  if (!process.env.HUB_NO_WEB && config.web) { const { startWeb } = await import('./web.mjs'); webSrv = startWeb({ retryBind: true }); }
-  const shutdown = () => {
-    try { webSrv?.close(); } catch {}
-    drv.close().catch(() => {}).finally(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1000).unref();
+  let mediaSup = null;
+  let shuttingDown = false;
+  const shutdown = (exitCode = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try { webSrv?.closeAllConnections?.(); webSrv?.close(); } catch {}
+    Promise.allSettled([mediaSup?.stop(), drv.close()]).finally(() => process.exit(exitCode));
+    setTimeout(() => process.exit(exitCode), 2000).unref();
   };
-  process.on('SIGTERM', shutdown);
-  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', () => shutdown(0));
+  process.on('SIGINT', () => shutdown(0));
+  if (!process.env.HUB_NO_WEB && config.web) {
+    const { startWeb } = await import('./web.mjs');
+    webSrv = startWeb({ retryBind: true, onFatalError: () => shutdown(1) });
+  }
+  if (!process.env.HUB_NO_MEDIA_HUB) {
+    const { startMediaHubSupervisor } = await import('./media-hub-supervisor.mjs');
+    mediaSup = await startMediaHubSupervisor(config).catch((e) => { console.error('媒体素材服务拉起出错：' + e.message); return null; });
+  }
   console.log(`发布中控守护进程启动（${drv.mode}）`);
   // 开机后 NAS 往往比守护进程晚挂上：等一等，自己挂一次（密码在钥匙串里），5 分钟还不行再报警
   { let ok = false; for (let i = 0; i < 10 && !(ok = await ensureNas()); i++) await drv.sleep(30000);
@@ -882,6 +893,7 @@ async function daemon() {
   const MIN = 60000, every = (key, ms) => { const last = +getMeta(key) || 0; if (Date.now() - last < ms) return false; setMeta(key, Date.now()); return true; };
   for (;;) {
     try {
+      if (mediaSup) await mediaSup.ensureAlive().catch(e => console.error('媒体素材服务保活出错：' + e.message));
       await syncSalesIfDue().catch(e => console.error('小鹅通销售同步出错：' + e.message));
       if (!(await ensureNas()) && every('nasAlert', 60 * MIN)) await notify('⚠️ 麦田读不到 NAS，已尝试自动挂载但没成功');
       else if (every('scanPlans', 30 * MIN)) { const n = scanPlans(); if (n.length) await notify(`🗓 分发计划新增 ${n.length} 期\n${n.join('\n')}`); }
