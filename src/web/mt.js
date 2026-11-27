@@ -67,7 +67,9 @@ function drawLines(el, series) {
   let s = `<svg width="${w}" height="${h}">`;
   for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(42,54,200,.2)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${t >= 10000 ? t / 10000 + '万' : fmt(t)}</text>`;
   series.forEach((sr, i) => { if (!sr.pts.length) return; const op = Math.max(.3, 1 - i * .17), last = sr.pts[sr.pts.length - 1];
-    s += `<polyline points="${sr.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--p-${(Object.hasOwn(PN, sr.platform) ? sr.platform : Object.keys(PN).find(k => PN[k] === sr.name))})" stroke-opacity="1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="4" fill="var(--p-${(Object.hasOwn(PN, sr.platform) ? sr.platform : Object.keys(PN).find(k => PN[k] === sr.name))})" stroke="#fff" stroke-width="2" data-tip="${esc(sr.name)}  ${fmt(last[1])}"/><text x="${(X(last[0]) + 8).toFixed(1)}" y="${(Y(last[1]) + 4).toFixed(1)}" style="fill:var(--t2)">${esc(sr.name)}</text>`; });
+    const baseKey = String(sr.platform || '').split('@')[0];
+    const colorKey = Object.hasOwn(PN, baseKey) ? baseKey : (Object.keys(PN).find(k => PN[k] === sr.name) || 'douyin');
+    s += `<polyline points="${sr.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--p-${colorKey})" stroke-opacity="1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="4" fill="var(--p-${colorKey})" stroke="#fff" stroke-width="2" data-tip="${esc(sr.name)}  ${fmt(last[1])}"/><text x="${(X(last[0]) + 8).toFixed(1)}" y="${(Y(last[1]) + 4).toFixed(1)}" style="fill:var(--t2)">${esc(sr.name)}</text>`; });
   const f = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:00`; };
   s += `<text x="${L}" y="${h - 5}">${f(x0)}</text><text x="${w - R}" y="${h - 5}" text-anchor="end">${f(x1)}</text>`;
   el.innerHTML = s + '</svg>';

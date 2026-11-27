@@ -6,6 +6,7 @@ import { syncAccountTraffic } from './account-traffic.mjs';
 import { collectBilibiliVideos } from './account-bilibili.mjs';
 import { collectDouyinVideos } from './account-douyin.mjs';
 import { collectXhsVideos } from './account-xhs.mjs';
+import { verifyDouyinAccountIdentity, readDouyinPageIdentity } from './douyin-accounts.mjs';
 import * as drv from './driver.mjs';
 
 const collectors = { bilibili: collectBilibiliVideos, douyin: collectDouyinVideos, xhs: collectXhsVideos };
@@ -24,6 +25,13 @@ export async function collectTraffic(skip = []) {
   if (!targets.length) return [];
   const results = await syncAccountTraffic({ db, targets, currentTargets: currentAccountTargets,
     read: target => drv.withTrafficBrowser(target, async () => {
+      if (target.platform === 'douyin') {
+        const before = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
+        const rows = await collectors.douyin();
+        const after = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
+        if (before.uid && after.uid && before.uid !== after.uid) throw new Error('抖音登录账号在采集中变更，请重试');
+        return { rows, uid: after.uid || before.uid || null };
+      }
       if (target.platform !== 'bilibili') return collectors[target.platform]();
       const uid = await bilibiliUid();
       if (target.uid && target.uid !== uid) throw new Error('B站登录账号 UID 与配置不一致');

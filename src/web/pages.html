@@ -19,6 +19,7 @@
 <script src="/static/mt.js"></script>
 <script>
 let S = null, settingsDirty = false;
+let D = null, douyinDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null;
 const toasted = new Set();
 let doctorPrimed = false;
@@ -84,7 +85,7 @@ function vAccountTraffic() {
   return `<div class="h1">流量</div><p class="lead">已发布的账号作品，与发布工程分开。失败时保留上次成功数据。</p>
   <div class="btns traffic-switch">${button({type:'metricsAccounts'}, running ? '采集中…' : '采集账号流量', 'pri')}${abtn({type:'followers'}, '采集粉丝')}${last && !last.ok ? `<span role="status">${esc(last.tail.trim().split('\n').at(-1) || '采集失败')}</span>` : ''}</div>
   <div class="grid g3">${tile('作品',fmt(videos.length))}${tile('累计播放',fmt(total('views')))}${tile('累计点赞',fmt(total('likes')))}</div>
-  ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th><th></th></tr></thead><tbody>${statuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td><td>${direct && st.id.startsWith('bilibili@') ? button({ type:'metricsLogin', id:st.id }, '打开登录页') : ''}</td></tr>`).join('')}</tbody></table></div></div>
+  ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th><th></th></tr></thead><tbody>${statuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td><td>${direct && (st.id.startsWith('bilibili@') || st.id.startsWith('douyin@')) ? button({ type:'metricsLogin', id:st.id }, '打开登录页') : ''}</td></tr>`).join('')}</tbody></table></div></div>
   ${sec('作品')}<div class="panel"><div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div></div>
   ${pageCount > 1 ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-page="${trafficPage-1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage+1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage+1}" ${trafficPage === pageCount-1 ? 'disabled' : ''}>下一页</button></div>` : ''}
   ${lines.length ? `${sec('累计播放走势')}<div class="panel"><div class="chartbox" id="account-lines"></div></div>` : ''}
@@ -229,12 +230,12 @@ async function vEpisode(id) {
   ${todo.length ? `${sec('等你点发布')}<div class="panel">${todo.map(t => `<div class="prow">${logo(t.platform)}<span class="n" style="width:auto;margin-right:auto">${esc(PN[t.platform] || t.name)}<span style="color:var(--t3);margin-left:10px;font-size:12px">${esc(t.detail)}</span></span>${abtn({ type: 'mark', id: e.id, platform: t.platform, state: 'published' }, '我已发布', '', `确认「${t.name}」已经发出去了？`)}</div>`).join('')}</div>` : ''}
   ${sec('各平台')}
   <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th>状态</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">互动率</th><th></th></tr></thead><tbody>
-    ${PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean).map(t => { const m = t.m || {}, u = safeUrl(t.url); return `<tr><td>${logo(t.platform)}${esc(PN[t.platform] || t.name)}</td><td>${chip(t)}</td><td style="font-size:12.5px;color:var(--t3)">${t.publishedAt ? esc(String(t.publishedAt).slice(5, 16)) : '–'}</td><td class="n"><b>${fmt(m.views)}</b></td><td class="n">${fmt(m.likes)}</td><td class="n">${fmt(m.comments)}</td><td class="n">${fmt(m.favorites)}</td><td class="n">${fmt(m.shares)}</td><td class="n">${m.views ? pct(inter(m), m.views, 1) : '–'}</td><td class="n">${u ? `<a href="${u}" target="_blank" rel="noopener">打开 ↗</a>` : `<span style="color:var(--t3)">${esc(t.detail).slice(0, 18)}</span>`}</td></tr>`; }).join('')}</tbody></table></div></div>
+    ${[...PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean), ...e.tasks.filter(t => !PL.includes(t.platform))].map(t => { const m = t.m || {}, u = safeUrl(t.url); return `<tr><td>${logo(t.platform)}${esc(t.name || PN[t.platform] || t.platform)}</td><td>${chip(t)}</td><td style="font-size:12.5px;color:var(--t3)">${t.publishedAt ? esc(String(t.publishedAt).slice(5, 16)) : '–'}</td><td class="n"><b>${fmt(m.views)}</b></td><td class="n">${fmt(m.likes)}</td><td class="n">${fmt(m.comments)}</td><td class="n">${fmt(m.favorites)}</td><td class="n">${fmt(m.shares)}</td><td class="n">${m.views ? pct(inter(m), m.views, 1) : '–'}</td><td class="n">${u ? `<a href="${u}" target="_blank" rel="noopener">打开 ↗</a>` : `<span style="color:var(--t3)">${esc(t.detail).slice(0, 18)}</span>`}</td></tr>`; }).join('')}</tbody></table></div></div>
   ${e.reviews && e.reviews.length ? `${sec('复盘', '同龄对比：拿上一期发布后同样天数的数据比')}<div class="panel"><div class="tw"><table><thead><tr><th>发布后</th><th class="n">全平台播放</th><th class="n">互动率</th><th>上一期同龄</th><th class="n">对比</th><th class="n">期间涨粉</th>${O.siteOn && !O.siteSalesOnly ? '<th class="n">注册（按期）</th>' : ''}</tr></thead><tbody>
     ${e.reviews.map(r => `<tr><td><b>第 ${r.age} 天</b>${r.partial ? '<span style="color:var(--t3);font-size:12px;margin-left:6px">进行中</span>' : ''}</td><td class="n"><b>${fmt(r.views)}</b></td><td class="n">${pct(r.ints, r.views, 1)}</td><td>${r.prev ? `「${esc(r.prev.nick)}」${fmt(r.prev.views)}` : '<span style="color:var(--t3)">没有可比的上一期</span>'}</td><td class="n">${r.prev && r.prev.views ? (r.views >= r.prev.views ? `<b style="color:var(--good)">${(r.views / r.prev.views).toFixed(1)} 倍</b>` : `<b style="color:var(--crit)">${pct(r.views, r.prev.views, 0)}</b>`) : '–'}</td><td class="n">${r.fans ? (r.fans > 0 ? '+' : '') + fmt(r.fans) : '–'}</td>${O.siteOn && !O.siteSalesOnly ? `<td class="n">${r.conv ? fmt(r.conv.reg) : '–'}</td>` : ''}</tr>`).join('')}</tbody></table></div></div>` : ''}
   ${sec('播放走势', '每次采样一个点')}<div class="panel"><div class="chartbox" id="c-line"></div></div>
   ${sec('当时发的文案', e.snapshotAt ? `存档于 ${when(e.snapshotAt)}` : '没有存档，显示的是工程目录里现在的内容')}
-  <div class="panel">${PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean).map(t => `<details><summary>${logo(t.platform)}<b>${esc(PN[t.platform] || t.name)}</b><span>${esc(t.copy.title || t.copy.body.slice(0, 50))}</span></summary>${t.copy.title ? `<div class="copy"><b>${esc(t.copy.title)}</b></div>` : ''}${t.copy.body ? `<div class="copy">${esc(t.copy.body)}</div>` : ''}${t.copy.tags.length ? `<div style="margin-top:8px;font-size:12.5px;color:var(--t3)">${t.copy.tags.map(x => '#' + esc(x)).join('  ')}</div>` : ''}${t.shot ? `<img class="shot" loading="lazy" src="/shot?id=${encodeURIComponent(e.id)}&p=${t.platform}" alt="提交前的页面截图">` : ''}</details>`).join('')}</div>
+  <div class="panel">${[...PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean), ...e.tasks.filter(t => !PL.includes(t.platform))].map(t => `<details><summary>${logo(t.platform)}<b>${esc(t.name || PN[t.platform] || t.platform)}</b><span>${esc(t.copy.title || t.copy.body.slice(0, 50))}</span></summary>${t.copy.title ? `<div class="copy"><b>${esc(t.copy.title)}</b></div>` : ''}${t.copy.body ? `<div class="copy">${esc(t.copy.body)}</div>` : ''}${t.copy.tags.length ? `<div style="margin-top:8px;font-size:12.5px;color:var(--t3)">${t.copy.tags.map(x => '#' + esc(x)).join('  ')}</div>` : ''}${t.shot ? `<img class="shot" loading="lazy" src="/shot?id=${encodeURIComponent(e.id)}&p=${encodeURIComponent(t.platform)}" alt="提交前的页面截图">` : ''}</details>`).join('')}</div>
   ${sec('过程记录')}<div class="panel"><div class="mono">${e.logs.length ? e.logs.map(l => { let r = l.result || ''; try { const j = JSON.parse(r); r = [j.status, j.url, j.note].filter(Boolean).join('  '); } catch {} return `${when(l.ts)}  ${esc(PN[l.platform] || l.platform || '-')}  ${esc(l.action)}  ${esc(r)}`; }).join('\n') : '没有记录'}</div></div>`;
 }
 
@@ -252,6 +253,31 @@ function readSettings(form) {
   return { bilibiliAccounts: [...form.querySelectorAll('[data-account]')].map(row => ({
     id: row.dataset.id, name: row.querySelector('[name="accountName"]').value.trim(), uid: row.dataset.uid || '',
     enabled: row.querySelector('[name="accountEnabled"]').checked,
+  })) };
+}
+
+function douyinSettingsHTML(d) {
+  const rows = (d.douyinAccounts || []).map((a, i) => `<fieldset class="account-row" data-dy-account data-uid="${esc(a.uid || '')}" data-ccbag="${esc(a.ccbagAccount || '')}">
+    <legend class="sr-only">抖音账号 ${i + 1}</legend>
+    <input class="account-name" name="dyId" aria-label="抖音账号标识 ${i + 1}" placeholder="账号id(如 jieguang)" value="${esc(a.id || '')}" maxlength="48" required style="max-width:130px">
+    <input class="account-name" name="dyName" aria-label="抖音账号名称 ${i + 1}" placeholder="显示名(如 借光)" value="${esc(a.name || '')}" maxlength="40" required style="max-width:120px">
+    <input class="account-name" name="dyNick" aria-label="期望页面昵称 ${i + 1}" placeholder="发布前核对昵称(可选)" value="${esc(a.nickname || '')}" maxlength="60" style="max-width:160px">
+    <input class="account-name" name="dyNote" aria-label="抖音账号备注 ${i + 1}" placeholder="定位/备注" value="${esc(a.note || '')}" maxlength="200">
+    <span class="account-uid">${a.verifiedNickname ? `实测:${esc(a.verifiedNickname)}` : a.ccbagAccount ? `CCBagB:${esc(a.ccbagAccount)}` : '未核对'}</span>
+    <label class="account-enabled"><input type="checkbox" name="dyEnabled" ${a.enabled !== false ? 'checked' : ''}>启用</label>
+    <button type="button" class="btn" data-remove-dy-account="${i}" aria-label="移除抖音账号 ${i + 1}">移除</button></fieldset>`).join('');
+  return `<form id="douyin-settings-form"><p class="note" style="margin:0 0 10px">每个抖音号使用独立浏览器资料夹与端口，自动串行发布，发前核对页面昵称防止发错号，并拦截不同号发同一条视频。</p><div class="accounts">${rows || '<div class="empty" style="height:48px">还没配置多抖音号（点击下方添加或从本机 CCBagB 导入）</div>'}</div>
+    <div class="settings-footer"><button type="button" class="btn" data-add-dy-account ${O.driver === 'plugin' ? 'disabled' : ''}>添加抖音号</button><button type="button" class="btn" data-import-ccbag ${O.driver === 'plugin' ? 'disabled' : ''}>从 CCBagB 导入</button><button type="submit" class="btn pri">保存抖音账号</button><span id="douyin-settings-message" role="status" aria-live="polite"></span></div></form>`;
+}
+function readDouyinSettings(form) {
+  return { douyinAccounts: [...form.querySelectorAll('[data-dy-account]')].map(row => ({
+    id: row.querySelector('[name="dyId"]').value.trim(),
+    name: row.querySelector('[name="dyName"]').value.trim(),
+    nickname: row.querySelector('[name="dyNick"]').value.trim(),
+    note: row.querySelector('[name="dyNote"]').value.trim(),
+    uid: row.dataset.uid || '',
+    ccbagAccount: row.dataset.ccbag || '',
+    enabled: row.querySelector('[name="dyEnabled"]').checked,
   })) };
 }
 
@@ -352,12 +378,13 @@ function platformRow(p) {
   const note = p.disabled ? '停用期间暂停体检和账号数据采集' : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
   const login = p.state === 'ok' ? '打开后台' : '去登录';
   const toggle = p.disabled ? '启用' : '停用';
-  // An account ID is not accepted by the publisher's base-platform actions.
-  const canAct = !p.id.includes('@');
+  // Base platforms and explicitly actionable multi-Douyin accounts can run doctor/login.
+  const canAct = p.canAct === true || !p.id.includes('@');
+  const canToggle = !p.id.includes('@');
   return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
     <span class="st-chip ${style}"><i>${icon}</i>${state}</span>
     ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', '', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
-    ${canAct ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, '', p.disabled ? '' : `停用${name}？`, toggle + name) : ''}</div>`;
+    ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, '', p.disabled ? '' : `停用${name}？`, toggle + name) : ''}</div>`;
 }
 
 function vSystem() {
@@ -369,6 +396,7 @@ function vSystem() {
   ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
   <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
     ${ps.map(platformRow).join('') || '<div class="empty">没有平台</div>'}</div>
+  ${D ? `<details id="douyin-account-settings" class="panel settings-panel" ${douyinDirty ? 'open' : ''}><summary>抖音多账号设置（${(D.douyinAccounts || []).length} 个）</summary>${douyinSettingsHTML(D)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
   ${sec('集成')}
   <div class="sys-2col sys-itg">
@@ -401,7 +429,7 @@ function vSystem() {
 async function render(forceSettingsRender = false) {
   captureSiteDraft(); captureFsDraft();
   const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split('/')[0], app = $('#app'); after = () => {};
-  if (!O || (settingsDirty && key === 'system' && $('#settings-form') && !forceSettingsRender)) return;
+  if (!O || ((settingsDirty && $('#settings-form') || douyinDirty && $('#douyin-settings-form')) && key === 'system' && !forceSettingsRender)) return;
   let body;
   try {
     if (key === 'system') {
@@ -409,21 +437,43 @@ async function render(forceSettingsRender = false) {
         const settings = await api('/api/bilibili-accounts').catch(() => null);
         if (!settingsDirty) S = Array.isArray(settings?.bilibiliAccounts) ? settings : null;
       }
+      if (!douyinDirty) {
+        const dy = await api('/api/douyin-accounts').catch(() => null);
+        if (!douyinDirty) D = Array.isArray(dy?.douyinAccounts) ? dy : null;
+      }
     }
     body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
-  if (settingsDirty && key === 'system' && $('#settings-form') && !forceSettingsRender) return;
+  if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form'))) && key === 'system' && !forceSettingsRender) return;
   const visibleForm = $('#settings-form');
   if (key !== 'system' && settingsDirty && visibleForm) S = { ...S, ...readSettings(visibleForm) };
+  const visibleDyForm = $('#douyin-settings-form');
+  if (key !== 'system' && douyinDirty && visibleDyForm) D = { ...D, ...readDouyinSettings(visibleDyForm) };
   const accountSettingsOpen = key === 'system' && $('#account-settings')?.open;
+  const douyinSettingsOpen = key === 'system' && $('#douyin-account-settings')?.open;
   app.innerHTML = topbar(O, key) + body;
   if (accountSettingsOpen && $('#account-settings')) $('#account-settings').open = true;
+  if (douyinSettingsOpen && $('#douyin-account-settings')) $('#douyin-account-settings').open = true;
   after();
   if (fsDraft != null) { const wh = $('#fs-webhook'); if (wh) wh.value = fsDraft; }
 }
 async function load() {
-  try { captureSiteDraft(); captureFsDraft(); O = await api('/api/overview'); I = await api('/api/integrations').catch(() => null); const off = new Set((O.health.platforms || []).filter(p => p.disabled).map(p => p.id)); if (!(O.health.platforms || []).some(p => p.id === 'wechat')) off.add('wechat'); PL = PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')); if (O.siteOn) { if (O.siteName) PN.zsz = O.siteName; if (O.siteLogo) LOGO.zsz = { img: '/site-logo' }; } F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total; noteDoctorDone(O.health); await render(); }
+  try {
+    captureSiteDraft(); captureFsDraft();
+    O = await api('/api/overview');
+    I = await api('/api/integrations').catch(() => null);
+    const platRows = O.health.platforms || [];
+    const off = new Set(platRows.filter(p => p.disabled).map(p => p.id));
+    if (!platRows.some(p => p.id === 'wechat')) off.add('wechat');
+    const dyRows = platRows.filter(p => !p.disabled && p.id.startsWith('douyin@'));
+    for (const r of platRows) if (r.id && r.name) PN[r.id] = r.name;
+    PL = PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')).flatMap(p => p === 'douyin' && dyRows.length ? dyRows.map(r => r.id) : [p]);
+    if (O.siteOn) { if (O.siteName) PN.zsz = O.siteName; if (O.siteLogo) LOGO.zsz = { img: '/site-logo' }; }
+    F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total;
+    noteDoctorDone(O.health);
+    await render();
+  }
   catch (e) { if (!O) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上麦田服务（${esc(e.message)}）</div>`; }
   await refreshAccountTraffic();
 }
@@ -436,9 +486,21 @@ async function refreshAccountTraffic() {
   await render();
 }
 function poll() { clearInterval(timer); timer = setInterval(async () => { await load(); if (!busy()) { clearInterval(timer); timer = null; } }, 4000); }
-document.addEventListener('input', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; });
-document.addEventListener('change', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; });
+document.addEventListener('input', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true; });
+document.addEventListener('change', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true; });
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'douyin-settings-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#douyin-settings-message'); button.disabled = true;
+    try {
+      await postJson('/api/douyin-accounts', { action: 'replace', ...readDouyinSettings(form) });
+      douyinDirty = false;
+      await load();
+      toast('抖音账号已保存');
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   if (e.target.id !== 'settings-form') return; e.preventDefault();
   const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#settings-message'); button.disabled = true;
   try {
@@ -469,6 +531,21 @@ document.addEventListener('click', async (e) => {
   const form = $('#settings-form');
   if (form && e.target.closest('[data-add-account]')) { S = { ...S, ...readSettings(form) }; S.bilibiliAccounts.push({ id: '', name: '', uid: '', enabled: true }); settingsDirty = true; await render(true); $('#settings-form [data-account]:last-child [name="accountName"]')?.focus(); return; }
   const rm = e.target.closest('[data-remove-account]'); if (form && rm) { S = { ...S, ...readSettings(form) }; if (S.bilibiliAccounts[+rm.dataset.removeAccount].id !== 'default') S.bilibiliAccounts.splice(+rm.dataset.removeAccount, 1); settingsDirty = true; await render(true); return; }
+  const dyForm = $('#douyin-settings-form');
+  if (dyForm && e.target.closest('[data-add-dy-account]')) { D = { ...D, ...readDouyinSettings(dyForm) }; D.douyinAccounts.push({ id: '', name: '', nickname: '', note: '', uid: '', ccbagAccount: '', enabled: true }); douyinDirty = true; await render(true); $('#douyin-settings-form [data-dy-account]:last-child [name="dyId"]')?.focus(); return; }
+  const rmDy = e.target.closest('[data-remove-dy-account]'); if (dyForm && rmDy) { D = { ...D, ...readDouyinSettings(dyForm) }; D.douyinAccounts.splice(+rmDy.dataset.removeDyAccount, 1); douyinDirty = true; await render(true); return; }
+  const impBtn = e.target.closest('[data-import-ccbag]');
+  if (impBtn) {
+    impBtn.disabled = true;
+    try {
+      const r = await postJson('/api/douyin-accounts', { action: 'import-ccbag' });
+      douyinDirty = false;
+      await load();
+      toast(`已导入 CCBagB 抖音号：新增 ${r.added?.length || 0} 个`);
+    } catch (err) { toast(err.message); }
+    finally { impBtn.disabled = false; }
+    return;
+  }
   const control = e.target.closest('[data-fs]') || e.target.closest('[data-site]');
   if (control) {
     I ||= { feishu: {}, site: {} };

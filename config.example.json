@@ -9,6 +9,17 @@
   "learnLinks": true,
   "chromePort": 9333,
   "chromeProfile": "~/publish-hub/chrome-profile",
+  "chrome": { "muteAudio": true },
+  "proxy": {
+    "enabled": false,
+    "domesticPort": 7897,
+    "overseasPort": 17897
+  },
+  "douyinMinGapMinutes": 10,
+  "douyinAccounts": [
+    { "id": "jieguang", "name": "借光", "nickname": "借光", "note": "主抖音号", "enabled": true },
+    { "id": "hao2", "name": "号2", "nickname": "", "note": "副抖音号（扫码后填期望页面昵称）", "enabled": true }
+  ],
 
   "rootPath": "/Volumes/<NAS 共享名>/视频导出",
   "nasUrl": "smb://<用户名>@<NAS 地址>/<共享名>",

@@ -4,15 +4,22 @@ import { spawn, execFileSync } from 'node:child_process';
 import os from 'node:os'; import path from 'node:path'; import fs from 'node:fs';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { config } from './feishu.mjs';
+import { startSplitProxy } from './proxy.mjs';
 
 const profileOf = (settings) => path.resolve((settings.chromeProfile || '~/publish-hub/chrome-profile').replace(/^~(?=\/|$)/, os.homedir()));
 export const PROFILE = profileOf(config);
-const BIN = process.platform === 'win32'
+const BIN = config.chrome?.binary || (process.platform === 'win32'
   ? ([process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA, 'C:\\Program Files'].filter(Boolean).map(d => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe')).find(p => fs.existsSync(p)) || 'chrome.exe')
-  : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  : '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const context = new AsyncLocalStorage(), connections = new Map(), owners = new Map();
 let nextTab = 1000;
+let splitProxy = null, splitProxyStarting = null;
+async function ensureSplitProxy() {
+  if (!config.proxy?.enabled) return null;
+  if (splitProxy) return splitProxy;
+  return (splitProxyStarting ||= startSplitProxy(config.proxy).then(p => { splitProxy = p; return p; }).finally(() => { splitProxyStarting = null; }));
+}
 function connection(options = config) {
   const port = options.chromePort || 9333, profile = profileOf(options);
   const key = `${port}\0${profile}`;
@@ -24,7 +31,11 @@ const owner = (id) => { const c = owners.get(id); if (!c) throw new Error(`No ta
 export const withBrowser = (options, fn) => context.run(connection(options), fn);
 export const launchChrome = (options) => current().launchChrome(options);
 export const adoptTargets = (re) => current().adoptTargets(re);
-export function closeConnection() { for (const c of connections.values()) c.closeConnection(); connections.clear(); }
+export function closeConnection() {
+  for (const c of connections.values()) c.closeConnection();
+  connections.clear();
+  if (splitProxy) { const p = splitProxy; splitProxy = null; p.close().catch(() => {}); }
+}
 
 export const chrome = {
   runtime: { id: 'publish-hub' },
@@ -60,8 +71,11 @@ const version = () => fetch(`http://127.0.0.1:${PORT}/json/version`, { signal: A
 async function launchChrome({ foreground = false } = {}) {
   try { await version(); } catch {
     fs.mkdirSync(PROFILE, { recursive: true });
+    const proxy = await ensureSplitProxy();
     const args = [`--user-data-dir=${PROFILE}`, `--remote-debugging-port=${PORT}`, '--remote-debugging-address=127.0.0.1', '--no-first-run', '--no-default-browser-check',
       '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--window-size=1500,1000'];
+    if (proxy) args.push(`--proxy-server=${proxy.url}`);
+    if (config.chrome?.muteAudio) args.push('--mute-audio');
     const proc = spawn(BIN, args, { detached: true, stdio: 'ignore' });
     let launchError;
     proc.on('error', e => { launchError = e; });

@@ -17,16 +17,15 @@ import { join, relative, basename, dirname, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
-import { pluginDir } from './plugin.mjs';
-// 字段规则来自麦田发布助手（默认是商店版，跟着插件自动更新）
-const { validate } = await import(pathToFileURL(join(pluginDir(), 'lib', 'bundle.js')).href);
+import { validateBundle } from './validate.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const require_ = opt('--require') || process.env.PUBLISH_REQUIRE_TAG || '';   // 每个平台必带的标签（比如账号名），可不填
 const scheduleArg = opt('--schedule');
+const douyinAccountArg = opt('--douyin');
 const [mdPath, dir] = args;
-if (!mdPath || !dir) { console.error('用法：node tools/make-publish.mjs <发布素材.md> <工程目录> [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
+if (!mdPath || !dir) { console.error('用法：node src/make-publish.mjs <发布素材.md> <工程目录> [--douyin 账号id] [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
 
 const md = readFileSync(mdPath, 'utf8').replace(/\r\n/g, '\n');
 const clean = (s) => s.split('\n').map(l => l.replace(/\s+$/, '')).join('\n').trim();
@@ -77,7 +76,21 @@ const platforms = {};
 let s;
 if ((s = sec('B站'))) platforms.bilibili = { covers: pick('4x3'), title: field(s, '标题'), desc: field(s, '简介'), tags: hashTags(field(s, '标签') || '') };
 if ((s = sec('小红书'))) { const b = splitTopics(field(s, '正文') || ''); platforms.xhs = { covers: pick('3x4'), title: field(s, '标题'), body: b.body, topics: b.topics }; }
-if ((s = sec('抖音'))) { const b = splitTopics(field(s, '正文') || ''); platforms.douyin = { covers: pick('4x3', '3x4'), title: field(s, '标题'), body: b.body, topics: b.topics }; }
+const dyHeaderAccount = header('抖音账号');
+const dyTarget = douyinAccountArg || dyHeaderAccount;
+// 支持在发布素材里直接写「## 五、抖音@账号id」或通过 --douyin / 「> 抖音账号：xxx」指定目标抖音号
+for (const [k, bodySec] of Object.entries(sections)) {
+  const m = k.match(/^抖音@([a-z0-9][a-z0-9_-]{0,47})$/i);
+  if (!m) continue;
+  const b = splitTopics(field(bodySec, '正文') || '');
+  const customVideo = field(bodySec, '视频');
+  platforms[`douyin@${m[1].toLowerCase()}`] = { covers: pick('4x3', '3x4'), ...(customVideo ? { video: customVideo } : {}), title: field(bodySec, '标题'), body: b.body, topics: b.topics };
+}
+if ((s = sections['抖音'] || Object.entries(sections).find(([k]) => k.startsWith('抖音') && !k.startsWith('抖音@'))?.[1])) {
+  const b = splitTopics(field(s, '正文') || '');
+  const key = dyTarget && dyTarget !== 'default' ? (dyTarget.startsWith('douyin@') ? dyTarget : `douyin@${dyTarget}`) : 'douyin';
+  platforms[key] = { covers: pick('4x3', '3x4'), title: field(s, '标题'), body: b.body, topics: b.topics };
+}
 if ((s = sec('视频号'))) { const b = splitTopics(field(s, '描述') || ''); platforms.channels = { covers: pick('4x3', '3x4'), shortTitle: field(s, '短标题'), body: b.body, topics: b.topics }; }
 if ((s = sec('YouTube'))) platforms.youtube = { covers: pick('16x9'), title: field(s, '标题'), desc: field(s, '简介'), tags: (field(s, '标签') || '').split(/[,，]/).map(x => x.trim()).filter(Boolean) };
 if ((s = sec('X'))) {
@@ -126,7 +139,7 @@ if (existsSync(target)) {
 }
 writeFileSync(target, JSON.stringify(out, null, 2) + '\n');
 
-const { errors, warnings } = validate(out, new Set(files));
+const { errors, warnings } = await validateBundle(out, new Set(files), dir);
 // Instagram 网页上传单个文件最大 1GB（PolarisCreationConstants.MAX_FILE_SIZE）：成片太大要先转一版
 if (out.platforms.instagram && !out.platforms.instagram.video && video && statSync(join(dir, video)).size > 1e9) {
   warnings.push(`Instagram：成片 ${(statSync(join(dir, video)).size / 1e9).toFixed(2)}GB，超过网页上传 1GB 上限，先转一版放进工程目录（ffmpeg -i 成片.mp4 -r 30 -c:v h264_videotoolbox -b:v 5000k -c:a aac -b:a 128k -movflags +faststart 成片-ig.mp4），重新生成时会自动给 Instagram 用`);

@@ -1,6 +1,9 @@
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
+import { douyinAccountsOf, douyinTargets } from './douyin-accounts.mjs';
+
+export { douyinAccountsOf, douyinTargets };
 
 export const PLATFORM_NAMES = { bilibili: 'B站', douyin: '抖音', xhs: '小红书', channels: '视频号', youtube: 'YouTube', x: 'X', instagram: 'Instagram', threads: 'Threads', zsz: '知识站' };
 export const basePlatform = id => String(id).split('@')[0];
@@ -39,10 +42,17 @@ export function accountsOf(cfg) {
 }
 export function getTargets(cfg) {
   const accounts = accountsOf(cfg), ids = enabledPlatforms(cfg);
-  return ids.flatMap(platform => platform === 'bilibili' ? accounts.filter(a => a.enabled).map(a => ({
-    id: a.id === 'default' ? 'bilibili' : `bilibili@${a.id}`, platform, accountId: a.id,
-    name: a.name === '默认账号' ? 'B站' : `B站 · ${a.name}`, uid: a.uid, chromePort: a.chromePort, chromeProfile: a.chromeProfile,
-  })) : [{ id: platform, platform, name: platform === 'zsz' ? (cfg.site?.name || PLATFORM_NAMES[platform]) : PLATFORM_NAMES[platform], chromePort: cfg.chromePort || 9333, chromeProfile: homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile') }]);
+  const dyTargets = douyinTargets(cfg);
+  return ids.flatMap(platform => {
+    if (platform === 'bilibili') {
+      return accounts.filter(a => a.enabled).map(a => ({
+        id: a.id === 'default' ? 'bilibili' : `bilibili@${a.id}`, platform, accountId: a.id,
+        name: a.name === '默认账号' ? 'B站' : `B站 · ${a.name}`, uid: a.uid, chromePort: a.chromePort, chromeProfile: a.chromeProfile,
+      }));
+    }
+    if (platform === 'douyin') return dyTargets;
+    return [{ id: platform, platform, name: platform === 'zsz' ? (cfg.site?.name || PLATFORM_NAMES[platform]) : PLATFORM_NAMES[platform], chromePort: cfg.chromePort || 9333, chromeProfile: homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile') }];
+  });
 }
 export function getTarget(cfg, id) {
   const target = getTargets(cfg).find(t => t.id === id);
@@ -53,5 +63,7 @@ export function matchesTarget(id, selection) { return selection.includes(id) || 
 export function settingsView(cfg) {
   const enabled = enabledPlatforms(cfg);
   return { platforms: Object.entries(PLATFORM_NAMES).map(([id, name]) => ({ id, name: id === 'zsz' ? (cfg.site?.name || name) : name, available: id !== 'zsz' || !!cfg.site?.base, enabled: enabled.includes(id) })), enabledPlatforms: enabled,
-    bilibiliAccounts: accountsOf(cfg).filter(a => !a.removed).map(({ id, name, uid, enabled }) => ({ id, name, uid, enabled })), driver: process.env.HUB_DRIVER || cfg.driver || 'direct' };
+    bilibiliAccounts: accountsOf(cfg).filter(a => !a.removed).map(({ id, name, uid, enabled }) => ({ id, name, uid, enabled })),
+    douyinAccounts: douyinAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id, name, nickname, uid, note, ccbagAccount, enabled })),
+    driver: process.env.HUB_DRIVER || cfg.driver || 'direct' };
 }

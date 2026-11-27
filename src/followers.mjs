@@ -1,9 +1,13 @@
 // 粉丝采集：只读自己账号的粉丝数，每天一次。平台后台自带趋势的（B站 90 天、小红书 30 天、视频号 7 天、知识站 30 天）顺手补历史。
-import { evaluate, withTab, sleep } from './driver.mjs';
+import * as drv from './driver.mjs';
 import { num, TH_FOLLOWERS } from './metrics.mjs';
 import { db } from './db.mjs';
 import { config } from './feishu.mjs';
 import { SITE } from './site.mjs';
+import { douyinTargets, verifyDouyinAccountIdentity, readDouyinPageIdentity } from './douyin-accounts.mjs';
+
+const { evaluate, withTab, sleep } = drv;
+const runInBrowser = (target, fn) => drv.withTargetBrowser ? drv.withTargetBrowser(target, fn) : fn();
 
 db.exec(`CREATE TABLE IF NOT EXISTS followers (day TEXT, platform TEXT, total INTEGER, gain INTEGER, loss INTEGER, source TEXT, collected_at TEXT, PRIMARY KEY (day, platform));`);
 const dayOf = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
@@ -89,6 +93,26 @@ export function saveFollowers(platform, r) {
 export async function collectFollowers(only, skip = []) {
   const out = {}, off = new Set([...(config.disabled || []), ...skip]);
   for (const [p, fn] of Object.entries(followerCollectors)) {
+    if (p === 'douyin') {
+      if (off.has('douyin')) continue;
+      for (const target of douyinTargets(config)) {
+        if (off.has(target.id)) continue;
+        if (only && !only.includes('douyin') && !only.includes(target.id)) continue;
+        try {
+          const r = await runInBrowser(target, async () => {
+            if (!target.isLegacy) {
+              const idInfo = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
+              if (idInfo.followerCount != null) return { total: idInfo.followerCount, history: [] };
+            }
+            return fn();
+          });
+          if (!r) { out[target.id] = '没读到'; continue; }
+          const n = saveFollowers(target.id, r);
+          out[target.id] = { total: r.total, backfilled: n };
+        } catch (e) { out[target.id] = '出错：' + e.message.slice(0, 80); }
+      }
+      continue;
+    }
     if ((p === 'zsz' && SITE?.salesOnly) || (only && !only.includes(p)) || off.has(p)) continue;
     try { const r = await fn(); if (!r) { out[p] = '没读到'; continue; } const n = saveFollowers(p, r); out[p] = { total: r.total, backfilled: n }; }
     catch (e) { out[p] = '出错：' + e.message.slice(0, 80); }

@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { accountsOf } from './targets.mjs';
+import { douyinAccountsOf, planCcbagImport } from './douyin-accounts.mjs';
 import { config, CFG } from './feishu.mjs';
 import * as drv from './driver.mjs';
 
@@ -96,6 +97,89 @@ export function saveBilibiliAccounts(body) {
   }
   config.bilibiliAccounts = next;
   return { bilibiliAccounts: bilibiliAccountView(updated) };
+}
+
+// ---------- 抖音多账号 ----------
+export class InvalidDouyinAccounts extends Error {}
+
+export function douyinAccountView(cfg = config) {
+  return douyinAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, uid, note, ccbagAccount, enabled }) => ({
+    id, name, nickname, uid, note, ccbagAccount, enabled,
+  }));
+}
+
+export function replaceDouyinAccounts(cfg, body) {
+  const fields = ['id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'enabled'];
+  if (!isObject(body) || body.action !== 'replace' || Object.keys(body).some(k => k !== 'action' && k !== 'douyinAccounts') || !Array.isArray(body.douyinAccounts)) {
+    throw new InvalidDouyinAccounts('抖音账号设置格式无效');
+  }
+  const old = cfg.douyinAccounts ?? [];
+  if (!Array.isArray(old)) throw new InvalidDouyinAccounts('现有抖音账号设置无效，请检查 config.json');
+  const previous = new Map(old.map(a => [a?.id, a]));
+  const ids = new Set();
+  const next = body.douyinAccounts.map(a => {
+    if (!isObject(a) || Object.keys(a).some(k => !fields.includes(k)) || typeof a.id !== 'string' || typeof a.name !== 'string' || typeof a.enabled !== 'boolean' || ids.has(a.id)) {
+      throw new InvalidDouyinAccounts('抖音账号字段无效或账号重复');
+    }
+    if (a.nickname !== undefined && typeof a.nickname !== 'string') throw new InvalidDouyinAccounts('抖音期望昵称无效');
+    if (a.uid !== undefined && typeof a.uid !== 'string') throw new InvalidDouyinAccounts('抖音账号 UID 无效');
+    if (a.note !== undefined && typeof a.note !== 'string') throw new InvalidDouyinAccounts('抖音账号备注无效');
+    if (a.ccbagAccount !== undefined && typeof a.ccbagAccount !== 'string') throw new InvalidDouyinAccounts('CCBagB 绑定名无效');
+    ids.add(a.id);
+    const prev = previous.get(a.id) || {};
+    const row = {
+      ...prev,
+      id: a.id.trim(),
+      name: a.name.trim(),
+      nickname: (a.nickname ?? prev.nickname ?? '').trim(),
+      uid: (a.uid ?? prev.uid ?? '').trim(),
+      note: (a.note ?? prev.note ?? '').trim(),
+      ccbagAccount: (a.ccbagAccount ?? prev.ccbagAccount ?? '').trim(),
+      enabled: a.enabled,
+    };
+    delete row.removed;
+    return row;
+  });
+  for (const a of old) {
+    if (!a || !isObject(a)) throw new InvalidDouyinAccounts('现有抖音账号设置无效，请检查 config.json');
+    if (!ids.has(a.id)) next.push({ ...a, removed: true });
+  }
+  try { douyinAccountsOf({ ...cfg, douyinAccounts: next }); }
+  catch (e) { throw new InvalidDouyinAccounts(e.message); }
+  return next;
+}
+
+function writeConfigAtomic(cfgPath, updated) {
+  const tmpDir = fs.mkdtempSync(path.join(path.dirname(cfgPath), '.accounts-'));
+  const tmpFile = path.join(tmpDir, 'config.json');
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(updated, null, 2) + '\n', { mode: fs.statSync(cfgPath).mode & 0o777 });
+    fs.renameSync(tmpFile, cfgPath);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+export function saveDouyinAccounts(body) {
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const next = replaceDouyinAccounts(disk, body);
+  const updated = { ...disk, douyinAccounts: next };
+  writeConfigAtomic(cfgPath, updated);
+  config.douyinAccounts = next;
+  return { douyinAccounts: douyinAccountView(updated) };
+}
+
+export function syncDouyinFromCcbag(ccbagPath) {
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  let plan;
+  try { plan = planCcbagImport(disk, ccbagPath); }
+  catch (e) { throw new InvalidDouyinAccounts(e.message); }
+  const updated = { ...disk, douyinAccounts: plan.douyinAccounts };
+  writeConfigAtomic(cfgPath, updated);
+  config.douyinAccounts = plan.douyinAccounts;
+  return { douyinAccounts: douyinAccountView(updated), added: plan.added, updated: plan.updated };
 }
 
 // ---------- 测试（只读，用调用方给的字段，不写库） ----------

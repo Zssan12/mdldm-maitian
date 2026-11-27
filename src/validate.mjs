@@ -1,39 +1,177 @@
-// 校验一期的 publish.json：文件齐全、各平台字段和字数、成片是 faststart。
-// 字段规则来自麦田发布助手的 lib/bundle.js，跟着插件一起更新。
-import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
-import { pluginDir } from './plugin.mjs';
+// 校验一期的 publish.json：文件齐全、各平台字段和字数、成片是 faststart、多抖音号防同片分发。
+// 装了麦田发布助手时优先用它的 lib/bundle.js；未安装插件时使用内置规则校验，保证离线/本地先验可用。
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { pluginInfo } from './plugin.mjs';
+import { isDouyinTarget } from './douyin-accounts.mjs';
 
-export async function validateProject(dir) {
-  const { validate, PLATFORMS, len } = await import(pathToFileURL(path.join(pluginDir(), 'lib', 'bundle.js')).href);
-  const b = JSON.parse(fs.readFileSync(path.join(dir, 'publish.json'), 'utf8'));
-  const files = new Set();
-  const walk = (d) => fs.readdirSync(d).forEach(n => { const p = path.join(d, n); fs.statSync(p).isDirectory() ? walk(p) : files.add(path.relative(dir, p).split(path.sep).join('/')); });
-  walk(dir);
-  const { errors, warnings } = validate(b, files);
-  // moov 必须在文件头，否则小红书报「无视频流信息」、抖音不出表单
-  if (b.video && files.has(b.video)) {
-    try {
-      const fd = fs.openSync(path.join(dir, b.video), 'r'); const buf = Buffer.alloc(1 << 16); fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
-      let off = 0, first = null;
-      while (off + 8 <= buf.length) { const size = buf.readUInt32BE(off), type = buf.toString('latin1', off + 4, off + 8);
-        if (type === 'moov' || type === 'mdat') { first = type; break; } if (size < 8) break; off += size; }
-      if (first === 'mdat') errors.push(`成片 ${b.video} 不是 faststart（moov 在文件尾），用 ffmpeg -c copy -movflags +faststart 重新封装`);
-    } catch (e) { warnings.push(`成片头部读取失败：${e.message}`); }
+// 内置平台字段字数上限（来源：各平台创作者后台公开规则，与麦田发布助手字段一致）
+const BUILTIN_PLATFORMS = {
+  bilibili: { name: 'B站', fields: { title: [1, 80], desc: [0, 2000] }, maxTags: 10 },
+  douyin: { name: '抖音', fields: { title: [0, 30], body: [0, 1000] }, maxTopics: 5 },
+  xhs: { name: '小红书', fields: { title: [1, 20], body: [0, 1000] }, maxTopics: 10 },
+  channels: { name: '视频号', fields: { shortTitle: [0, 16], body: [0, 1000] }, maxTopics: 10 },
+  youtube: { name: 'YouTube', fields: { title: [1, 100], desc: [0, 5000] }, maxTags: 30 },
+  x: { name: 'X', fields: { text: [1, 280] } },
+  instagram: { name: 'Instagram', fields: { caption: [0, 2200] } },
+  threads: { name: 'Threads', fields: { text: [1, 500] } },
+  zsz: { name: '知识站', fields: { title: [1, 100], desc: [0, 2000] } },
+};
+
+const builtinLen = (s) => [...String(s || '')].length;
+
+function builtinValidate(bundle, files) {
+  const errors = [], warnings = [];
+  if (!bundle || typeof bundle !== 'object') return { errors: ['publish.json 格式无效'], warnings };
+  if (!bundle.id) errors.push('缺少工程 id');
+  if (!bundle.name) errors.push('缺少工程名称 name');
+  if (!bundle.platforms || typeof bundle.platforms !== 'object' || !Object.keys(bundle.platforms).length) {
+    errors.push('缺少 platforms 配置');
+    return { errors, warnings };
   }
+  const hasTopVideo = bundle.video && files.has(bundle.video);
+  if (bundle.video && !files.has(bundle.video)) errors.push(`找不到成片文件：${bundle.video}`);
+  for (const [k, rel] of Object.entries(bundle.covers || {})) {
+    if (rel && !files.has(rel)) errors.push(`找不到封面 ${k}：${rel}`);
+  }
+  for (const [id, p] of Object.entries(bundle.platforms)) {
+    if (!p || p.skip) continue;
+    const base = String(id).split('@')[0];
+    const spec = BUILTIN_PLATFORMS[base];
+    if (!spec) { warnings.push(`未识别平台 ${id}`); continue; }
+    const videoFile = p.video || bundle.video;
+    if (!videoFile || !files.has(videoFile)) {
+      if (!hasTopVideo && base !== 'x' && base !== 'threads') errors.push(`${spec.name}（${id}）：缺少可用视频文件`);
+      else if (p.video && !files.has(p.video)) errors.push(`${spec.name}（${id}）：找不到视频 ${p.video}`);
+    }
+    for (const [field, [min, max]] of Object.entries(spec.fields || {})) {
+      const n = builtinLen(p[field]);
+      if (min > 0 && n < min) errors.push(`${spec.name}（${id}）：${field} 不能为空`);
+      if (n > max) errors.push(`${spec.name}（${id}）：${field} 超长（${n}/${max}）`);
+    }
+    if (spec.maxTopics && Array.isArray(p.topics) && p.topics.length > spec.maxTopics) {
+      warnings.push(`${spec.name}（${id}）：话题数量 ${p.topics.length} 超过建议上限 ${spec.maxTopics}`);
+    }
+    if (spec.maxTags && Array.isArray(p.tags) && p.tags.length > spec.maxTags) {
+      warnings.push(`${spec.name}（${id}）：标签数量 ${p.tags.length} 超过建议上限 ${spec.maxTags}`);
+    }
+    for (const covKey of p.covers || []) {
+      const rel = (bundle.covers || {})[covKey];
+      if (!rel || !files.has(rel)) errors.push(`${spec.name}（${id}）：缺少封面 ${covKey}`);
+    }
+  }
+  return { errors, warnings };
+}
+
+async function loadRuleEngine() {
+  const info = pluginInfo();
+  if (info?.dir) {
+    const mod = await import(pathToFileURL(path.join(info.dir, 'lib', 'bundle.js')).href);
+    return { validate: mod.validate, PLATFORMS: mod.PLATFORMS, len: mod.len, source: 'plugin' };
+  }
+  return { validate: builtinValidate, PLATFORMS: BUILTIN_PLATFORMS, len: builtinLen, source: 'builtin' };
+}
+
+function checkFaststart(absPath, label, errors, warnings) {
+  try {
+    const fd = fs.openSync(absPath, 'r');
+    const buf = Buffer.alloc(1 << 16); // 读取前 64KB 检查 MP4 atom 顺序（沿用原逻辑）
+    const bytes = fs.readSync(fd, buf, 0, buf.length, 0);
+    fs.closeSync(fd);
+    let off = 0, first = null;
+    while (off + 8 <= bytes) {
+      const size = buf.readUInt32BE(off), type = buf.toString('latin1', off + 4, off + 8);
+      if (type === 'moov' || type === 'mdat') { first = type; break; }
+      if (size < 8) break;
+      off += size;
+    }
+    if (first === 'mdat') {
+      errors.push(`成片 ${label} 不是 faststart（moov 在文件尾），用 ffmpeg -c copy -movflags +faststart 重新封装`);
+    }
+  } catch (e) {
+    warnings.push(`成片 ${label} 头部读取失败：${e.message}`);
+  }
+}
+
+export async function validateBundle(b, files, dir = null) {
+  const { validate, PLATFORMS, len, source } = await loadRuleEngine();
+  const errors = [], warnings = [];
+
+  // 将 douyin@<id> 规范化到标准 douyin 键逐个送入规则引擎，兼容商店插件 bundle.js
+  const basePlatforms = {};
+  const extraDouyins = [];
+  for (const [id, p] of Object.entries(b.platforms || {})) {
+    if (String(id).startsWith('douyin@')) extraDouyins.push([id, p]);
+    else basePlatforms[id] = p;
+  }
+
+  if (Object.keys(basePlatforms).length) {
+    const r = validate({ ...b, platforms: basePlatforms }, files);
+    errors.push(...(r.errors || []));
+    warnings.push(...(r.warnings || []));
+  }
+  for (const [id, p] of extraDouyins) {
+    if (p?.skip) continue;
+    const r = validate({ ...b, platforms: { douyin: p } }, files);
+    errors.push(...(r.errors || []).map(e => e.includes(id) ? e : `[${id}] ${e}`));
+    warnings.push(...(r.warnings || []).map(w => w.includes(id) ? w : `[${id}] ${w}`));
+  }
+
+  // 防同片多抖音号分发：同一工程里多个未跳过的抖音账号指向同一个视频文件时报错
+  const activeDouyinEntries = Object.entries(b.platforms || {}).filter(([id, p]) => isDouyinTarget(id) && p && !p.skip);
+  const videoOwners = new Map();
+  for (const [id, p] of activeDouyinEntries) {
+    const v = p.video || b.video;
+    if (!v) continue;
+    if (videoOwners.has(v)) {
+      errors.push(`多个抖音号（${videoOwners.get(v)} 与 ${id}）指向同一视频 ${v}：不同抖音号请发不同视频`);
+    } else {
+      videoOwners.set(v, id);
+    }
+  }
+
+  // 检查 faststart（主成片及各平台独立视频）
+  if (dir) {
+    const checked = new Set();
+    const candidates = [b.video, ...Object.values(b.platforms || {}).filter(p => p && !p.skip).map(p => p.video)].filter(Boolean);
+    for (const rel of candidates) {
+      if (checked.has(rel) || !files.has(rel)) continue;
+      checked.add(rel);
+      checkFaststart(path.join(dir, rel), rel, errors, warnings);
+    }
+  }
+
   const lines = [`工程：${b.name}（${b.id}）`];
   for (const [id, p] of Object.entries(b.platforms || {})) {
-    const spec = PLATFORMS[id]; if (!spec || p.skip) continue;
-    lines.push(`  ${spec.name}：${Object.keys(spec.fields).map(k => `${k} ${len(p[k])}/${spec.fields[k][1]}`).join('，')}；封面 ${(p.covers || []).join('+') || '无'}`);
+    const base = String(id).split('@')[0];
+    const spec = PLATFORMS[base];
+    if (!spec || p?.skip) continue;
+    const label = id.includes('@') ? `${spec.name}(${id.slice(base.length + 1)})` : spec.name;
+    lines.push(`  ${label}：${Object.keys(spec.fields || {}).map(k => `${k} ${len(p[k])}/${spec.fields[k][1]}`).join('，')}；封面 ${(p.covers || []).join('+') || '无'}`);
   }
   warnings.forEach(w => lines.push(`⚠️  ${w}`));
   errors.forEach(e => lines.push(`❌ ${e}`));
-  lines.push(errors.length ? `校验未通过：${errors.length} 个问题` : '✅ 校验通过');
-  return { ok: !errors.length, errors, warnings, text: lines.join('\n') };
+  lines.push(errors.length ? `校验未通过：${errors.length} 个问题` : `✅ 校验通过（规则来源：${source === 'plugin' ? '麦田发布助手' : '内置规则'}）`);
+  return { ok: !errors.length, errors, warnings, text: lines.join('\n'), source };
+}
+
+export async function validateProject(dir) {
+  const b = JSON.parse(fs.readFileSync(path.join(dir, 'publish.json'), 'utf8'));
+  const files = new Set();
+  const walk = (d) => fs.readdirSync(d).forEach(n => {
+    const p = path.join(d, n);
+    fs.statSync(p).isDirectory() ? walk(p) : files.add(path.relative(dir, p).split(path.sep).join('/'));
+  });
+  walk(dir);
+  return validateBundle(b, files, dir);
 }
 
 // node src/validate.mjs <工程目录>
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const dir = process.argv[2];
   if (!dir) { console.error('用法：node src/validate.mjs <工程目录>'); process.exit(2); }
-  const r = await validateProject(path.resolve(dir)); console.log(r.text); process.exit(r.ok ? 0 : 1);
+  const r = await validateProject(path.resolve(dir));
+  console.log(r.text);
+  process.exit(r.ok ? 0 : 1);
 }

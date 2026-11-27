@@ -1,8 +1,9 @@
 // Account traffic uses the existing browser by default; optional Bilibili
-// accounts share the config editor's raw schema without depending on that UI.
+// and Douyin multi-accounts share the config editor's schema.
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { douyinTargets } from './douyin-accounts.mjs';
 
 const names = { bilibili: 'B站', douyin: '抖音', xhs: '小红书' };
 const absolute = p => path.resolve(p.replace(/^~(?=\/|$)/, os.homedir()));
@@ -15,6 +16,19 @@ export function accountTargets(cfg) {
   for (const [platform, name] of Object.entries(names)) {
     if (disabled(platform)) continue;
     const base = { id: platform, platform, name, chromePort: defaultPort, chromeProfile: defaultProfile };
+    if (platform === 'douyin') {
+      if (Array.isArray(cfg.douyinAccounts) && cfg.douyinAccounts.length) {
+        for (const dy of douyinTargets(cfg)) {
+          targets.push({
+            id: dy.id, platform: 'douyin', accountId: dy.accountId, name: dy.name,
+            nickname: dy.nickname, uid: dy.uid, chromePort: dy.chromePort, chromeProfile: dy.chromeProfile,
+          });
+        }
+      } else {
+        targets.push(base);
+      }
+      continue;
+    }
     if (platform !== 'bilibili') { targets.push(base); continue; }
     if (!Array.isArray(list)) throw new Error('B站账号列表无效');
     const records = list.some(x => x?.id === 'default') ? list : [{ id:'default' }, ...list];

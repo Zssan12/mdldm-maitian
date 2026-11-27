@@ -9,6 +9,7 @@ import { buildSalesSummary, salesDateRange } from './sales.mjs';
 import { review } from './review.mjs';
 import { accessEmail } from './access.mjs';
 import { initLogin, sessionOk, handleLogin } from './login.mjs';
+import { douyinTargets, targetDisplayName, isDouyinTarget, getDouyinIdentity } from './douyin-accounts.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
 let W = config.web || { port: 8787, key: '' };
@@ -21,7 +22,30 @@ const actions = [];   // 最近的操作（内存里）
 // 平台管理：登录状态、按平台打开登录页、停用/启用（停用写 config.disabled）
 const PLATFORMS = ['bilibili', 'douyin', 'xhs', 'channels', 'youtube', 'x', 'instagram', 'threads', ...(config.batches?.flat().includes('wechat') ? ['wechat'] : [])];   // 知识站不是平台账号，不在这里
 const CFG = process.env.MAITIAN_CONFIG || path.join(ROOT, 'config.json');
-const platformList = () => PLATFORMS.filter(id => id !== 'zsz' || !SITE?.salesOnly).map(id => ({ id, name: NAMES[id] || id, state: getMeta(`login:${id}`) || '', reason: getMeta(`loginReason:${id}`) || '', day: getMeta(`loginDay:${id}`) || '', disabled: (config.disabled || []).includes(id) }));
+const nameOf = (id) => targetDisplayName(id, config) || NAMES[id] || id;
+const validActionTarget = (id) => PLATFORMS.includes(id) || (isDouyinTarget(id) && douyinTargets(config).some(t => t.id === id));
+const platformList = () => {
+  const baseRows = PLATFORMS.filter(id => id !== 'zsz' || !SITE?.salesOnly).flatMap(id => {
+    const disabled = (config.disabled || []).includes(id);
+    if (id === 'douyin' && Array.isArray(config.douyinAccounts) && config.douyinAccounts.length && !disabled) {
+      const dyList = douyinTargets(config);
+      if (dyList.length) {
+        return dyList.map(t => {
+          const idRow = getDouyinIdentity(db, t.id);
+          const verifiedNick = idRow?.nickname || getMeta(`loginNick:${t.id}`) || '';
+          return {
+            id: t.id, name: t.name, basePlatform: 'douyin', accountId: t.accountId,
+            nickname: t.nickname || '', verifiedNickname: verifiedNick, note: t.note || '',
+            state: getMeta(`login:${t.id}`) || '', reason: getMeta(`loginReason:${t.id}`) || (verifiedNick ? `已核对昵称：${verifiedNick}` : ''),
+            day: getMeta(`loginDay:${t.id}`) || '', disabled: false, canAct: true,
+          };
+        });
+      }
+    }
+    return [{ id, name: nameOf(id), state: getMeta(`login:${id}`) || '', reason: getMeta(`loginReason:${id}`) || '', day: getMeta(`loginDay:${id}`) || '', disabled }];
+  });
+  return baseRows;
+};
 
 function episodeView(ep, full = false) {
   const snap = getSnapshot(ep.id), pj = (snap && JSON.parse(snap.project)) || readPj(ep.dir) || { platforms: {} };
@@ -30,7 +54,7 @@ function episodeView(ep, full = false) {
     const m = latest.get(ep.id, t.platform) || null;
     if (m) { views += m.views || 0; inter += (m.likes || 0) + (m.comments || 0) + (m.favorites || 0) + (m.shares || 0); }
     const p = pj.platforms[t.platform] || {};
-    return { platform: t.platform, name: NAMES[t.platform] || t.platform, state: t.state, stateCn: STATE_CN[t.state] || t.state, detail: t.detail || '', url: t.url || '', updatedAt: t.updated_at,
+    return { platform: t.platform, name: nameOf(t.platform), state: t.state, stateCn: STATE_CN[t.state] || t.state, detail: t.detail || '', url: t.url || '', updatedAt: t.updated_at,
       m: m && { day: m.day, views: m.views, likes: m.likes, comments: m.comments, favorites: m.favorites, shares: m.shares, extra: JSON.parse(m.extra || '{}') },
       publishedAt: t.published_at || p.published_at || '', publishedTitle: t.published_title || p.published_title || '',
       ...(full ? { copy: { title: p.title || p.shortTitle || '', body: p.desc || p.body || p.text || p.description || '', tags: p.tags || p.topics || [], covers: p.covers || [] }, shot: fs.existsSync(path.join(ep.dir, '发布档案', `${t.platform}.jpg`)) } : {}) };
@@ -56,10 +80,11 @@ function episodeView(ep, full = false) {
   let firstPublish = 0, anyPublish = 0;
   for (const [pid, p] of Object.entries(pj.platforms || {})) {
     if (p.skip) continue;
+    const basePid = String(pid).split('@')[0];
     const t = when((tasks.find(t => t.platform === pid) || {}).publishedAt || p.published_at);
     if (!Number.isFinite(t)) continue;
-    if (ANCHOR_PLAT.has(pid) && (!anyPublish || t < anyPublish)) anyPublish = t;   // 兜底：只有视频号发过也照样定位
-    if (MAIN_PLAT.includes(pid) && (!firstPublish || t < firstPublish)) firstPublish = t;
+    if (ANCHOR_PLAT.has(basePid) && (!anyPublish || t < anyPublish)) anyPublish = t;   // 兜底：只有视频号发过也照样定位
+    if (MAIN_PLAT.includes(basePid) && (!firstPublish || t < firstPublish)) firstPublish = t;
   }
   const fallback = Object.entries(pj.platforms || {}).filter(([, p]) => !p.skip).map(([, p]) => when(p.published_at)).filter(Number.isFinite);
   const publishMs = firstPublish || anyPublish || (fallback.length ? Math.min(...fallback) : 0);
@@ -83,7 +108,7 @@ function feed(n = 14) {
   const names = Object.fromEntries(episodes().map(e => [e.id, e.episode])), nicks = Object.fromEntries(episodes().map(e => [e.id, nickOf(e.name, readPj(e.dir))]));
   return db.prepare('SELECT * FROM logs ORDER BY id DESC LIMIT ?').all(n).map(l => {
     let r = l.result || ''; try { const j = JSON.parse(r); r = j.status || j.note || ''; } catch {}
-    return { ts: l.ts, episode: names[l.episode_id] || '', nick: nicks[l.episode_id] || '', platform: NAMES[l.platform] || l.platform || '', action: ACT[l.action] || l.action, result: STATE_CN[r] || String(r).slice(0, 40) };
+    return { ts: l.ts, episode: names[l.episode_id] || '', nick: nicks[l.episode_id] || '', platform: nameOf(l.platform) || '', action: ACT[l.action] || l.action, result: STATE_CN[r] || String(r).slice(0, 40) };
   });
 }
 async function chromeUp() { try { const r = await fetch(`http://127.0.0.1:${config.chromePort || 9333}/json/version`, { signal: AbortSignal.timeout(800) }); return r.ok; } catch { return false; } }
@@ -201,6 +226,26 @@ async function handle(req, res) {
       return e instanceof InvalidBilibiliAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存 B 站账号失败' });
     }
   }
+  if (u.pathname === '/api/douyin-accounts') {
+    const { douyinAccountView, saveDouyinAccounts, syncDouyinFromCcbag, InvalidDouyinAccounts } = await import('./config-admin.mjs');
+    if (req.method === 'GET') {
+      const list = douyinAccountView().map(a => {
+        const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
+        const idRow = getDouyinIdentity(db, tid);
+        return { ...a, targetId: tid, verifiedNickname: idRow?.nickname || getMeta(`loginNick:${tid}`) || '', loginState: getMeta(`login:${tid}`) || '' };
+      });
+      return send(res, 200, { douyinAccounts: list, minGapMinutes: config.douyinMinGapMinutes || 0 });
+    }
+    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+    const a = await readJson(req);
+    try {
+      if (a.action === 'import-ccbag') return send(res, 200, syncDouyinFromCcbag());
+      return send(res, 200, saveDouyinAccounts(a));
+    } catch (e) {
+      return e instanceof InvalidDouyinAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存抖音账号失败' });
+    }
+  }
   if (u.pathname.startsWith('/static/')) { const f = path.join(DIR, 'web', path.basename(u.pathname)); if (!/\.(css|js|png)$/.test(f) || !fs.existsSync(f)) return send(res, 404, ''); return send(res, 200, fs.readFileSync(f), f.endsWith('.css') ? 'text/css; charset=utf-8' : f.endsWith('.png') ? 'image/png' : 'text/javascript; charset=utf-8'); }
   if (u.pathname === '/p') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'pages.html')), 'text/html; charset=utf-8');
   if (u.pathname === '/board') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');
@@ -231,7 +276,7 @@ async function handle(req, res) {
   if (u.pathname === '/cover' || u.pathname === '/shot') {
     const ep = getEpisode(u.searchParams.get('id')); if (!ep) return send(res, 404, '');
     let f;
-    if (u.pathname === '/shot') f = path.join(ep.dir, '发布档案', `${(u.searchParams.get('p') || '').replace(/\W/g, '')}.jpg`);
+    if (u.pathname === '/shot') f = path.join(ep.dir, '发布档案', `${(u.searchParams.get('p') || '').replace(/[^a-zA-Z0-9_@-]/g, '')}.jpg`);
     else { const pj = readPj(ep.dir) || {}; const rel = (pj.covers || {})[u.searchParams.get('k') || '4x3'] || Object.values(pj.covers || {})[0]; f = rel && path.join(ep.dir, rel); }
     if (!f || !f.startsWith(ep.dir) || !fs.existsSync(f)) return send(res, 404, '');
     // 远程打开时原图（每张 ~700KB）太慢：默认给缩略图（长边 ≤ w，默认 720，JPEG），缓存在 data/thumbs；?full=1 给原图
@@ -258,8 +303,8 @@ async function handle(req, res) {
     try { a = await readJson(req); } catch { return send(res, 400, { error: '请求格式不对' }); }
     if (!a || (a.type !== 'metricsAccounts' && a.type !== 'metricsLogin')) return send(res, 400, { error: '不支持的操作' });
     const login = a.type === 'metricsLogin';
-    const target = login && targets.find(t => t.platform === 'bilibili' && t.id === a.id);
-    if (login && (!direct || !target)) return send(res, 400, { error: '请在 direct 模式选择已启用的 B站账号' });
+    const target = login && targets.find(t => (t.platform === 'bilibili' || t.platform === 'douyin') && t.id === a.id);
+    if (login && (!direct || !target)) return send(res, 400, { error: '请在 direct 模式选择已启用的 B站或抖音账号' });
     if (!login && actions.some(x => !x.done && x.type !== 'mark')) return send(res, 409, { error: '上一个操作还在跑，等它结束' });
     const rec = { type: a.type, label: login ? `打开账号登录页 · ${target.name}` : '采集账号作品', startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
     actions.push(rec);
@@ -324,16 +369,16 @@ async function handle(req, res) {
     let body = ''; req.on('data', d => body += d); req.on('end', () => {
       let a; try { a = JSON.parse(body); } catch { return send(res, 400, { error: '请求格式不对' }); }
       const map = { sync: ['sync', a.id], metrics: a.id ? ['metrics', a.id] : ['metrics'],
-        doctor: ['doctor', ...(a.platform && PLATFORMS.includes(a.platform) ? ['--only', a.platform, '--quiet'] : ['--notify'])],
+        doctor: ['doctor', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform, '--quiet'] : ['--notify'])],
         board: ['board'], followers: ['followers'],
-        login: ['login', ...(a.platform && PLATFORMS.includes(a.platform) ? ['--only', a.platform] : [])],
+        login: ['login', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform] : [])],
         mark: ['mark', a.id, a.platform, a.state, a.note || '在麦田里标记', ...(a.url ? ['--url', a.url] : [])] };
       const argv = map[a.type];
       if (!argv || argv.some(x => x === undefined || x === null || x === '')) return send(res, 400, { error: '不支持的操作' });
-      if (a.type === 'mark' && (a.state !== 'published' || !getEpisode(a.id) || !NAMES[a.platform])) return send(res, 400, { error: '状态不对' });
+      if (a.type === 'mark' && (a.state !== 'published' || !getEpisode(a.id) || (!NAMES[a.platform] && !validActionTarget(a.platform)))) return send(res, 400, { error: '状态不对' });
       // 登录不受「同一时间只跑一个」限制：掉线时正体检着也要能马上打开登录页
       if (actions.some(x => !x.done && x.type !== 'mark') && !['mark', 'login'].includes(a.type)) return send(res, 409, { error: '上一个操作还在跑，等它结束' });
-      const rec = { type: a.type, platform: a.platform && PLATFORMS.includes(a.platform) ? a.platform : '', label: { sync: '取链接', metrics: '采流量', doctor: '体检', board: `同步${SITE ? SITE.name : '知识站'}数据`, followers: '采粉丝', mark: '标记状态', login: '打开登录页', retry: '重跑平台' }[a.type] + (a.platform ? ` · ${NAMES[a.platform] || a.platform}` : ''), startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
+      const rec = { type: a.type, platform: a.platform && validActionTarget(a.platform) ? a.platform : '', label: { sync: '取链接', metrics: '采流量', doctor: '体检', board: `同步${SITE ? SITE.name : '知识站'}数据`, followers: '采粉丝', mark: '标记状态', login: '打开登录页', retry: '重跑平台' }[a.type] + (a.platform ? ` · ${nameOf(a.platform)}` : ''), startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
       actions.push(rec);
       const ch = spawn(process.execPath, [path.join(DIR, 'hub.mjs'), ...argv], { cwd: ROOT, env: { ...process.env, HUB_NO_WEB: '1' } });
       const on = (d) => { rec.tail = (rec.tail + d).slice(-600); }; ch.stdout.on('data', on); ch.stderr.on('data', on);

@@ -24,6 +24,13 @@ import { learnOn, learnUrl, GROUP_URL } from './learn.mjs';
 import { validateProject } from './validate.mjs';
 import { STORE_URL, pluginInfo } from './plugin.mjs';
 import { xExisting, xSubmit, ytRows, ytSubmit, zszCourses, douyinTopics, igExisting, igSubmit, threadsExisting, threadsSubmit } from './checks.mjs';
+import {
+  douyinAccountsOf, douyinTargets, resolveDouyinTarget, targetDisplayName, isDouyinTarget,
+  computeVideoFingerprint, checkDuplicateVideo, recordVideoFingerprint,
+  acquireDouyinLock, releaseDouyinLock, checkDouyinCooldown, recordDouyinRun,
+  verifyDouyinAccountIdentity, readDouyinPageIdentity, serializeDouyinBatches, getDouyinIdentity,
+} from './douyin-accounts.mjs';
+import { saveDouyinAccounts, syncDouyinFromCcbag } from './config-admin.mjs';
 // 出错时附一次交流群和教程入口；每天最多一次，不刷屏（config.learnLinks = false 关掉）
 function helpTip() {
   if (!learnOn(config)) return '';
@@ -60,18 +67,26 @@ function bjTime(v) {
 const projectOf = (ep, pj) => ({ dir: path.relative(config.rootPath, ep.dir), data: pj });
 // 停用的平台：config.disabled（系统页里开关）。从登录、体检、保活、发布、采粉丝里都去掉
 // 每次现读 config.disabled：网页「系统 → 平台」改的是同一个 config 对象，守护进程不用重启就生效
-export const DISABLED = { has: (id) => (config.disabled || []).includes(id) };
+export const DISABLED = { has: (id) => (config.disabled || []).includes(id) || (config.disabled || []).includes(String(id).split('@')[0]) };
+const baseOf = (id) => String(id).split('@')[0];
+const nameOf = (id) => targetDisplayName(id, config) || NAMES[id] || id;
 const ALL_IDS = ['bilibili', 'xhs', 'douyin', 'channels', 'youtube', 'x', 'instagram', 'threads', ...(config.batches?.flat().includes('wechat') ? ['wechat'] : []), 'zsz'];
 // 每次都重算：知识站可能在系统页停用（SITE 热更新），停用的平台由 config.disabled 决定
 const canPublish = id => id !== 'zsz' || !SITE?.salesOnly;
 const ALL = () => ALL_IDS.filter(id => (id !== 'zsz' || SITE) && !DISABLED.has(id) && canPublish(id));   // 没配自有站点就不管 zsz；停用的不管
+const ALL_TARGETS = () => ALL().flatMap(id => id === 'douyin' ? douyinTargets(config).map(t => t.id) : [id]);
 const LOGIN_PAGES = { wechat: 'https://mp.weixin.qq.com/', bilibili: 'https://member.bilibili.com/platform/upload/video/frame', xhs: 'https://creator.xiaohongshu.com/publish/publish?source=official&target=video', douyin: 'https://creator.douyin.com/creator-micro/content/upload', channels: 'https://channels.weixin.qq.com/platform/post/create', youtube: 'https://studio.youtube.com/', x: 'https://x.com/home', instagram: 'https://www.instagram.com/', threads: 'https://www.threads.com/', get zsz() { return SITE ? SITE.admin : ''; } };
 
 // 上传批次：config.batches 里没写到的平台（比如新接入的 Threads）排在最后单独一批，避免被漏掉
 const BATCHES = () => { const b = config.batches || []; const rest = ALL_IDS.filter(id => !b.flat().includes(id)); return rest.length ? [...b, rest] : b; };
 
 function table(eid) {
-  return getTasks(eid).map(t => `${NAMES[t.platform] || t.platform}：${STATE_CN[t.state] || t.state}${t.detail ? `（${t.detail.slice(0, 80)}）` : ''}${t.url ? ` ${t.url}` : ''}`).join('\n');
+  return getTasks(eid).map(t => `${nameOf(t.platform)}：${STATE_CN[t.state] || t.state}${t.detail ? `（${t.detail.slice(0, 80)}）` : ''}${t.url ? ` ${t.url}` : ''}`).join('\n');
+}
+
+function projectForSingleDouyin(ep, pj, targetId) {
+  const entry = pj.platforms[targetId];
+  return { dir: path.relative(config.rootPath, ep.dir), data: { ...pj, platforms: { douyin: entry } } };
 }
 
 async function runBatch(ep, pj, batch) {
@@ -83,37 +98,117 @@ async function runBatch(ep, pj, batch) {
     last[s.id] = { state, tabId: s.tabId, logs: s.logs || [] };
     if (setTask(ep.id, s.id, state, detail, { tabId: s.tabId })) {
       log(ep.id, s.id, 'state', `${s.status} ${detail}`);
-      if (state === 'failed' || state === 'not_logged_in') notify(`❌ ${ep.name}\n${NAMES[s.id]}：${STATE_CN[state]}，${detail}${helpTip()}`);
+      if (state === 'failed' || state === 'not_logged_in') notify(`❌ ${ep.name}\n${nameOf(s.id)}：${STATE_CN[state]}，${detail}${helpTip()}`);
     }
   };
   await drv.runBatch(projectOf(ep, pj), batch, onState, () => notify(`⚠️ ${ep.name}\n浏览器 2 分钟没响应，可能有弹窗卡住了，请看一眼`));
   return last;
 }
 
+// 单个抖音账号隔离执行：串行锁 → 冷却检查 → 跨号同片指纹防重 → 切入该号隔离浏览器 → 强制核对页面昵称 → 填写并停在待人工点发布
+async function runDouyinTarget(ep, pj, targetId, { allowDuplicate = false, noCooldown = false } = {}) {
+  const target = resolveDouyinTarget(config, targetId);
+  const entry = pj.platforms[targetId];
+  const videoRel = entry?.video || pj.video;
+  const videoAbs = videoRel ? path.join(ep.dir, videoRel) : '';
+  let fingerprint = '';
+  if (videoAbs && fs.existsSync(videoAbs)) {
+    fingerprint = computeVideoFingerprint(videoAbs);
+    if (!allowDuplicate) {
+      const dup = checkDuplicateVideo(db, fingerprint, target.id);
+      if (dup) {
+        const msg = `同一视频已用于 ${nameOf(dup.target_id)}（工程 ${dup.episode_id}），禁止不同抖音号发同片（确需覆写加 --allow-duplicate-video）`;
+        setTask(ep.id, targetId, 'failed', msg);
+        log(ep.id, targetId, 'guard-duplicate', msg);
+        await notify(`⚠️ ${ep.name}\n${nameOf(targetId)}：${msg}`);
+        return null;
+      }
+    }
+  }
+  if (!noCooldown) {
+    const cd = checkDouyinCooldown(db, target.id, config.douyinMinGapMinutes || 0);
+    if (!cd.ok) {
+      const mins = Math.ceil(cd.waitMs / 60000);
+      const msg = `距上一个抖音号（${nameOf(cd.lastTarget)}）发布不足 ${config.douyinMinGapMinutes} 分钟，还需等约 ${mins} 分钟（加 --no-cooldown 可跳过）`;
+      setTask(ep.id, targetId, 'failed', msg);
+      log(ep.id, targetId, 'guard-cooldown', msg);
+      await notify(`⏳ ${ep.name}\n${nameOf(targetId)}：${msg}`);
+      return null;
+    }
+  }
+  const lockOwner = acquireDouyinLock(db, target.id);
+  try {
+    return await drv.withTargetBrowser(target, async () => {
+      let identity;
+      try {
+        identity = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
+        log(ep.id, targetId, 'verify-identity', `已核对页面账号：${identity.nickname || identity.uid || target.name}`);
+      } catch (e) {
+        const notLogin = /未登录|扫码|过期/.test(e.message);
+        setTask(ep.id, targetId, notLogin ? 'not_logged_in' : 'failed', e.message);
+        log(ep.id, targetId, 'verify-identity-fail', e.message);
+        await notify(`${notLogin ? '🔑' : '❌'} ${ep.name}\n${nameOf(targetId)}：${e.message}`);
+        return null;
+      }
+      log(ep.id, targetId, 'start-batch', `${drv.mode} (${target.chromeProfile})`);
+      const last = {};
+      const onState = (s) => {
+        const mappedId = s.id === 'douyin' ? targetId : s.id;
+        const state = mapState(s.status), tail = (s.logs || []).filter(l => l.kind === 'err').slice(-1)[0];
+        const detail = state === 'running' ? strip(s.status) : (state === 'filled' ? '' : (tail ? tail.msg : s.status));
+        last[mappedId] = { state, tabId: s.tabId, logs: s.logs || [] };
+        if (setTask(ep.id, mappedId, state, detail, { tabId: s.tabId })) {
+          log(ep.id, mappedId, 'state', `${s.status} ${detail}`);
+          if (state === 'failed' || state === 'not_logged_in') notify(`❌ ${ep.name}\n${nameOf(mappedId)}：${STATE_CN[state]}，${detail}${helpTip()}`);
+        }
+      };
+      await drv.runBatch(projectForSingleDouyin(ep, pj, targetId), ['douyin'], onState, () => notify(`⚠️ ${ep.name}\n${nameOf(targetId)} 浏览器 2 分钟没响应，请看一眼`));
+      if (last[targetId]) {
+        await after(ep, pj, targetId, last[targetId], identity);
+        if (fingerprint && ['filled', 'awaiting_user', 'scheduled', 'published'].includes(getTask(ep.id, targetId)?.state)) {
+          recordVideoFingerprint(db, fingerprint, target.id, ep.id, videoRel);
+          recordDouyinRun(db, target.id);
+        }
+        const t = getTask(ep.id, targetId);
+        if (t && ['awaiting_user', 'scheduled', 'published'].includes(t.state)) {
+          await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${nameOf(targetId)}：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
+        }
+      }
+      return last;
+    });
+  } finally {
+    releaseDouyinLock(db, lockOwner);
+  }
+}
+
 // 批次跑完后：自动平台回读核对并提交，手动平台交给你自己点
-async function after(ep, pj, id, res) {
+async function after(ep, pj, id, res, douyinIdentity = null) {
   if (!canPublish(id)) return;
+  const base = baseOf(id);
   const p = pj.platforms[id];
   if (res.state !== 'filled') return;
   // 存档：提交前把填好的页面截一张图
-  try { if (id !== 'zsz') { const dir = path.join(ep.dir, '发布档案'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${id}.jpg`), await drv.screenshot(res.tabId)); } } catch (e) { log(ep.id, id, 'screenshot-error', e.message); }
+  try { if (base !== 'zsz') { const dir = path.join(ep.dir, '发布档案'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${id}.jpg`), await drv.screenshot(res.tabId)); } } catch (e) { log(ep.id, id, 'screenshot-error', e.message); }
   try {
-    if (id === 'douyin') {
+    if (base === 'douyin') {
+      const nickTag = douyinIdentity?.nickname ? `（已核对页面昵称「${douyinIdentity.nickname}」）` : '';
       const got = await douyinTopics(res.tabId).catch(() => []);
-      if (got.length !== (p.topics || []).length) { setTask(ep.id, id, 'awaiting_user', `话题只识别了 ${got.length}/${p.topics.length} 个，发之前请补`); return; }
+      if (got.length !== (p.topics || []).length) { setTask(ep.id, id, 'awaiting_user', `话题只识别了 ${got.length}/${(p.topics || []).length} 个，发之前请补${nickTag}`); return; }
+      setTask(ep.id, id, 'awaiting_user', (pj.schedule ? '已设定时，核对后点「定时发布」' : '核对后点发布') + nickTag);
+      return;
     }
-    if (config.manual.includes(id)) { setTask(ep.id, id, 'awaiting_user', pj.schedule ? '已设定时，核对后点「定时发布」' : '核对后点发布'); return; }
-    if (id === 'zsz') {
+    if ((config.manual || []).includes(base)) { setTask(ep.id, id, 'awaiting_user', pj.schedule ? '已设定时，核对后点「定时发布」' : '核对后点发布'); return; }
+    if (base === 'zsz') {
       const cs = await zszCourses(p.title);
       if (cs.length === 1) setTask(ep.id, id, cs[0].vis === 'published' ? 'published' : 'scheduled', cs[0].vis === 'published' ? '已上线' : '转码中，完成后自动上线', { url: SITE.courseUrl(cs[0]) });
       else { setTask(ep.id, id, 'failed', `后台同名课程有 ${cs.length} 节`); await notify(`❌ ${ep.name}\n知识站：同名课程 ${cs.length} 节，请检查`); }
       return;
     }
-    const r = id === 'x' ? await xSubmit(res.tabId, p.text, pj.schedule) : id === 'instagram' ? await igSubmit(res.tabId, p.caption, pj.schedule) : id === 'threads' ? await threadsSubmit(res.tabId, p.text, pj.schedule) : await ytSubmit(res.tabId, p.title, pj.schedule);
+    const r = base === 'x' ? await xSubmit(res.tabId, p.text, pj.schedule) : base === 'instagram' ? await igSubmit(res.tabId, p.caption, pj.schedule) : base === 'threads' ? await threadsSubmit(res.tabId, p.text, pj.schedule) : await ytSubmit(res.tabId, p.title, pj.schedule);
     log(ep.id, id, 'submit', JSON.stringify(r));
     if (r.ok) setTask(ep.id, id, r.state, r.detail || '', { url: r.url });
-    else { setTask(ep.id, id, 'awaiting_user', r.reason); await notify(`⚠️ ${ep.name}\n${NAMES[id]} 没能自动提交：${r.reason}`); }
-  } catch (e) { setTask(ep.id, id, 'awaiting_user', `自动步骤出错：${e.message}`); await notify(`⚠️ ${ep.name}\n${NAMES[id]} 自动步骤出错：${e.message}`); }
+    else { setTask(ep.id, id, 'awaiting_user', r.reason); await notify(`⚠️ ${ep.name}\n${nameOf(id)} 没能自动提交：${r.reason}`); }
+  } catch (e) { setTask(ep.id, id, 'awaiting_user', `自动步骤出错：${e.message}`); await notify(`⚠️ ${ep.name}\n${nameOf(id)} 自动步骤出错：${e.message}`); }
 }
 
 // hub submit <id> <平台>：中控卡住时，把专用 Chrome 里已经填好的发帖页单独提交一次（只限 X / YouTube / Instagram / Threads）
@@ -154,18 +249,32 @@ async function run() {
   if (!fs.existsSync(path.join(dir, 'publish.json'))) throw new Error(`${dir} 里没有 publish.json`);
   const selected = opt('--only');
   const only = selected ? selected.split(',') : null;
+  const douyinOpt = opt('--douyin');
+  const allowDuplicate = args.includes('--allow-duplicate-video');
+  const noCooldown = args.includes('--no-cooldown');
   // 只读销售站不是发布目标，不需要调用发布助手校验。
   if (only?.every(id => !canPublish(id))) { console.log('没有要跑的平台。'); return; }
   const v = await validateProject(dir);
   if (!v.ok) throw new Error(`校验没通过：\n${v.text.slice(-800)}`);
-  const pj = loadProject(dir), ep = { id: pj.id, episode: pj.episode, name: pj.name, dir, schedule: pj.schedule || null };
+  const pj = loadProject(dir);
+  // 支持用 --douyin <账号id/名称> 或 publish.json 的 douyinAccount 把标准 douyin 键定向到指定抖音号
+  const requestedDouyin = douyinOpt || pj.douyinAccount || pj.platforms?.douyin?.account;
+  if (requestedDouyin && pj.platforms?.douyin && !pj.platforms.douyin.skip) {
+    const resolved = resolveDouyinTarget(config, requestedDouyin);
+    if (resolved.id !== 'douyin') {
+      pj.platforms[resolved.id] = { ...pj.platforms.douyin };
+      delete pj.platforms.douyin;
+    }
+  }
+  const ep = { id: pj.id, episode: pj.episode, name: pj.name, dir, schedule: pj.schedule || null };
   upsertEpisode(ep); saveSnapshot(ep.id, pj, true);
   const force = args.includes('--force');
-  let todo = Object.keys(pj.platforms).filter(id => canPublish(id) && !pj.platforms[id].skip && (!only || only.includes(id)));
+  const matchesOnly = (id) => !only || only.includes(id) || only.includes(baseOf(id));
+  let todo = Object.keys(pj.platforms).filter(id => canPublish(id) && !pj.platforms[id].skip && matchesOnly(id));
   // 停用的平台：直接标跳过，不参与这一轮
   const off = todo.filter(id => DISABLED.has(id));
   for (const id of off) setTask(ep.id, id, 'skipped', '已在系统里停用');
-  if (off.length) { todo = todo.filter(id => !DISABLED.has(id)); console.log(`已停用、跳过：${off.map(i => NAMES[i]).join('、')}`); }
+  if (off.length) { todo = todo.filter(id => !DISABLED.has(id)); console.log(`已停用、跳过：${off.map(nameOf).join('、')}`); }
   // 知识站已停用（系统页开关）：不进这一轮
   if (!SITE && todo.includes('zsz')) { setTask(ep.id, 'zsz', 'skipped', '已在系统里停用'); todo = todo.filter(i => i !== 'zsz'); console.log('知识站已停用，跳过'); }
   // X 长文模式（长文 + 视频帖引用长文）：不走插件填写，定时前 25 分钟由守护进程调长文脚本
@@ -177,11 +286,15 @@ async function run() {
 
   // 防重 1：库里已经到位的不再跑
   const locked = todo.filter(id => LOCKED.includes((getTask(ep.id, id) || {}).state));
-  if (locked.length && !force) { console.log(`已到位、跳过：${locked.map(i => NAMES[i]).join('、')}（确实要重跑加 --force）`); todo = todo.filter(i => !locked.includes(i)); }
+  if (locked.length && !force) { console.log(`已到位、跳过：${locked.map(nameOf).join('、')}（确实要重跑加 --force）`); todo = todo.filter(i => !locked.includes(i)); }
   if (!todo.length) { console.log('没有要跑的平台。\n' + table(ep.id)); return; }
 
-  await drv.ensure();
-  if (await drv.busy()) throw new Error('插件里还有一轮在跑，等它结束或先停掉');
+  const nonDouyinTodo = todo.filter(id => !isDouyinTarget(id));
+  const douyinTodo = todo.filter(id => isDouyinTarget(id));
+  if (nonDouyinTodo.length) {
+    await drv.ensure();
+    if (await drv.busy()) throw new Error('插件里还有一轮在跑，等它结束或先停掉');
+  }
 
   // 防重 2：平台上已经有了的不再跑
   if (todo.includes('x')) { const e = await xExisting(pj.platforms.x.text).catch(() => null); if (e) { setTask(ep.id, 'x', e.state, e.detail, { url: e.url }); todo = todo.filter(i => i !== 'x'); console.log('X 上已经有这条，跳过'); } }
@@ -195,7 +308,6 @@ async function run() {
   if (todo.includes('threads')) { const e = await threadsExisting(pj.platforms.threads.text).catch(() => null); if (e) { setTask(ep.id, 'threads', e.state, e.detail, { url: e.url }); todo = todo.filter(i => i !== 'threads'); console.log('Threads 上已经有这条，跳过'); } }
   if (todo.includes('zsz')) { const cs = await zszCourses(pj.platforms.zsz.title).catch(() => []); if (cs.length) { setTask(ep.id, 'zsz', cs[0].vis === 'published' ? 'published' : 'scheduled', '后台已有同名课程', { url: SITE.courseUrl(cs[0]) }); todo = todo.filter(i => i !== 'zsz'); } }
   // 知识站没有定时：建课转码完就直接上线、发 VIP 群通知。定时发布的期推迟到定时前 ZSZ_LEAD 分钟由守护进程建课
-  //（2026-11-12 第 37 期提前将近一天上线）
   if (todo.includes('zsz') && !args.includes('--now') && pj.schedule && Date.parse(pj.schedule) - Date.now() > (ZSZ_LEAD + 10) * 60000) {
     setTask(ep.id, 'zsz', 'pending', `定时前 ${ZSZ_LEAD} 分钟自动建课（知识站没有定时，转码完即上线）`);
     todo = todo.filter(i => i !== 'zsz');
@@ -204,30 +316,38 @@ async function run() {
   if (!todo.length) { await notify(`📋 ${ep.name}\n本轮没有需要现在上传的平台\n${table(ep.id)}`); return; }
 
   for (const id of todo) setTask(ep.id, id, 'pending', '');
-  // 开跑前先查登录（2026-11-15 视频号到开跑才发现掉线，扫码耽误十几分钟）：掉线的立刻发飞书，其他平台照跑，扫完码本轮末尾自动补跑
+  // 开跑前先查登录：非抖音走默认浏览器 checkLogin，多抖音号走各自隔离浏览器核对登录与昵称
   let loggedOut = [];
   try {
-    await drv.ensure();
-    const lr = await drv.checkLogin(todo.filter(i => i !== 'zsz'));
-    loggedOut = todo.filter(i => i !== 'zsz' && lr[i] && !lr[i].ok);
-    if (loggedOut.length) await notify(`🔑 ${ep.name}\n这些平台没登录：${loggedOut.map(i => NAMES[i]).join('、')}\n请现在在专用 Chrome 里扫码，其他平台先跑；扫完 20 分钟内会自动补跑\n${loggedOut.map(i => LOGIN_PAGES[i]).join('\n')}`);
+    const checkNonDouyin = todo.filter(i => i !== 'zsz' && !isDouyinTarget(i));
+    if (checkNonDouyin.length) {
+      await drv.ensure();
+      const lr = await drv.checkLogin(checkNonDouyin);
+      loggedOut.push(...checkNonDouyin.filter(i => lr[i] && !lr[i].ok));
+    }
+    if (loggedOut.length) await notify(`🔑 ${ep.name}\n这些平台没登录：${loggedOut.map(nameOf).join('、')}\n请现在在专用 Chrome 里扫码，其他平台先跑；扫完 20 分钟内会自动补跑\n${loggedOut.map(i => LOGIN_PAGES[baseOf(i)]).join('\n')}`);
   } catch (e) { console.error('开跑前登录检查出错：' + e.message); }
-  await notify(`🚀 开始发布：${ep.name}\n定时：${pj.schedule ? pj.schedule.replace('T', ' ').slice(0, 16) : '立即'}\n本轮：${todo.map(i => NAMES[i]).join('、')}\n顺序：${BATCHES().map(b => b.filter(i => todo.includes(i)).map(i => NAMES[i]).join('+')).filter(Boolean).join(' → ')}`);
+
+  const expandedBatches = serializeDouyinBatches(BATCHES().map(b => b.flatMap(id => id === 'douyin' ? (douyinTodo.length ? douyinTodo : ['douyin']) : [id])), todo);
+  await notify(`🚀 开始发布：${ep.name}\n定时：${pj.schedule ? pj.schedule.replace('T', ' ').slice(0, 16) : '立即'}\n本轮：${todo.map(nameOf).join('、')}\n顺序：${expandedBatches.map(b => b.map(nameOf).join('+')).join(' → ')}`);
 
   const pending = [];
-  for (const b of BATCHES()) {
-    const batch = b.filter(i => todo.includes(i));
-    if (!batch.length) continue;
+  for (const batch of expandedBatches) {
+    if (batch.length === 1 && isDouyinTarget(batch[0])) {
+      try { await runDouyinTarget(ep, pj, batch[0], { allowDuplicate, noCooldown }); }
+      catch (e) { setTask(ep.id, batch[0], 'failed', e.message); await notify(`❌ ${ep.name}\n${nameOf(batch[0])} 没跑起来：${e.message}${helpTip()}`); }
+      continue;
+    }
     let res;
     try { res = await runBatch(ep, pj, batch); }
-    catch (e) { for (const id of batch) setTask(ep.id, id, 'failed', e.message); await notify(`❌ ${ep.name}\n${batch.map(i => NAMES[i]).join('、')} 这一批没跑起来：${e.message}${helpTip()}`); continue; }
+    catch (e) { for (const id of batch) setTask(ep.id, id, 'failed', e.message); await notify(`❌ ${ep.name}\n${batch.map(nameOf).join('、')} 这一批没跑起来：${e.message}${helpTip()}`); continue; }
     for (const id of batch) if (res[id]) pending.push(after(ep, pj, id, res[id]).then(async () => {
       const t = getTask(ep.id, id);
-      if (['awaiting_user', 'scheduled', 'published'].includes(t.state)) await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${NAMES[id]}：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
+      if (['awaiting_user', 'scheduled', 'published'].includes(t.state)) await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${nameOf(id)}：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
     }));
   }
   await Promise.all(pending);
-  // 补跑开跑时没登录的平台：每分钟查一次登录，最多 20 分钟
+  // 补跑开跑时没登录的非抖音平台：每分钟查一次登录，最多 20 分钟
   let retry = loggedOut.filter(i => getTask(ep.id, i)?.state === 'not_logged_in');
   for (let k = 0; retry.length && k < 20; k++) {
     await drv.sleep(60000);
@@ -238,10 +358,10 @@ async function run() {
     let res; try { res = await runBatch(ep, pj, ok); } catch (e) { for (const id of ok) setTask(ep.id, id, 'failed', e.message); continue; }
     await Promise.all(ok.filter(id => res[id]).map(id => after(ep, pj, id, res[id]).then(async () => {
       const t = getTask(ep.id, id);
-      if (['awaiting_user', 'scheduled', 'published'].includes(t.state)) await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${NAMES[id]}（扫码后补跑）：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
+      if (['awaiting_user', 'scheduled', 'published'].includes(t.state)) await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${nameOf(id)}（扫码后补跑）：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
     })));
   }
-  if (retry.length) await notify(`⚠️ ${ep.name}\n${retry.map(i => NAMES[i]).join('、')} 20 分钟内还没登录，没补跑；登录后运行 hub run <目录> --only ${retry.join(',')}`);
+  if (retry.length) await notify(`⚠️ ${ep.name}\n${retry.map(nameOf).join('、')} 20 分钟内还没登录，没补跑；登录后运行 hub run <目录> --only ${retry.join(',')}`);
   await notify(`📋 ${ep.name} 本轮结束\n${table(ep.id)}`);
   await board({ site: false });
 }
@@ -251,9 +371,19 @@ async function sync(ep, ids, quiet = false) {
   const pj = loadProject(ep.dir);
   ids = (ids || Object.keys(pj.platforms)).filter(i => canPublish(i) && pj.platforms[i] && !pj.platforms[i].skip);
   if (!ids.length) return false;
-  await drv.ensure();
   const before = table(ep.id);
-  const r = await drv.links(projectOf(ep, pj), ids);
+  const nonDouyinIds = ids.filter(i => !isDouyinTarget(i));
+  const douyinIds = ids.filter(i => isDouyinTarget(i));
+  const r = {};
+  if (nonDouyinIds.length) {
+    await drv.ensure();
+    Object.assign(r, await drv.links(projectOf(ep, pj), nonDouyinIds));
+  }
+  for (const id of douyinIds) {
+    const target = resolveDouyinTarget(config, id);
+    const sub = await drv.withTargetBrowser(target, () => drv.links(projectForSingleDouyin(ep, pj, id), ['douyin']));
+    if (sub?.douyin) r[id] = sub.douyin;
+  }
   let touchedPlat = false;
   for (const [id, v] of Object.entries(r)) {
     const state = /定时|审核|转码/.test(v.status || '') ? 'scheduled' : v.url || /已发布|已上线/.test(v.status || '') ? 'published' : null;
@@ -271,7 +401,7 @@ async function sync(ep, ids, quiet = false) {
       const m = typeof v.time === 'string' && v.time.match(/(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D+(\d{1,2}):(\d{2})/);
       if (m) t = Date.parse(`${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}T${m[4].padStart(2, '0')}:${m[5]}:00+08:00`);
       if (t && Math.abs(t - Date.parse(pj.schedule)) > 60000 && Date.now() - (+getMeta(`timewarn:${ep.id}:${id}`) || 0) > 60 * 60000 && (setMeta(`timewarn:${ep.id}:${id}`, Date.now()), true)) {
-        await notify(`⚠️ ${ep.name}\n${NAMES[id]}平台上记录的定时是 ${new Date(t + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')}，计划是 ${pj.schedule.slice(0, 16).replace('T', ' ')}，请去作品管理改`);
+        await notify(`⚠️ ${ep.name}\n${nameOf(id)}平台上记录的定时是 ${new Date(t + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')}，计划是 ${pj.schedule.slice(0, 16).replace('T', ' ')}，请去作品管理改`);
       }
     }
   }
@@ -280,11 +410,11 @@ async function sync(ep, ids, quiet = false) {
     saveSnapshot(ep.id, pj, true);
   }
   const tasks = getTasks(ep.id);
-  try { fs.writeFileSync(path.join(ep.dir, '发布记录.json'), JSON.stringify({ updatedAt: new Date().toISOString(), platforms: Object.fromEntries(tasks.map(t => [t.platform, { name: NAMES[t.platform], state: STATE_CN[t.state] || t.state, url: t.url || '', detail: t.detail || '' }])) }, null, 2) + '\n'); } catch (e) { console.error('发布记录没写进 NAS：' + e.message); }
+  try { fs.writeFileSync(path.join(ep.dir, '发布记录.json'), JSON.stringify({ updatedAt: new Date().toISOString(), platforms: Object.fromEntries(tasks.map(t => [t.platform, { name: nameOf(t.platform), state: STATE_CN[t.state] || t.state, url: t.url || '', detail: t.detail || '' }])) }, null, 2) + '\n'); } catch (e) { console.error('发布记录没写进 NAS：' + e.message); }
   try {
     const md = pj.source && path.join(os.homedir(), 'doc', pj.source);
     if (md && fs.existsSync(md)) {
-      const line = '> 已发布：' + tasks.map(t => `${NAMES[t.platform]} ${STATE_CN[t.state] || t.state}${t.url ? ` ${t.url}` : ''}`).join('；') + `（发布中控 ${new Date().toLocaleString('zh-CN', { hour12: false })} 更新）  `;
+      const line = '> 已发布：' + tasks.map(t => `${nameOf(t.platform)} ${STATE_CN[t.state] || t.state}${t.url ? ` ${t.url}` : ''}`).join('；') + `（发布中控 ${new Date().toLocaleString('zh-CN', { hour12: false })} 更新）  `;
       const s = fs.readFileSync(md, 'utf8');
       if (/^> 已发布：.*$/m.test(s)) fs.writeFileSync(md, s.replace(/^> 已发布：.*$/m, line));
     }
@@ -300,18 +430,29 @@ const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10)
 let SKIP_METRICS = [];   // hub metrics --skip xhs：这次不采的平台
 async function collectMetrics(ep) {
   const pj = loadProject(ep.dir), day = today(), lines = []; let total = 0, totalDelta = 0, any = false;
-  const tasks = getTasks(ep.id).filter(t => canPublish(t.platform) && collectors[t.platform] && pj.platforms[t.platform] && t.state === 'published' && !SKIP_METRICS.includes(t.platform));
+  const tasks = getTasks(ep.id).filter(t => canPublish(t.platform) && collectors[baseOf(t.platform)] && pj.platforms[t.platform] && t.state === 'published' && !SKIP_METRICS.includes(t.platform) && !SKIP_METRICS.includes(baseOf(t.platform)));
   if (!tasks.length) return null;
-  await drv.ensure();
+  if (tasks.some(t => !isDouyinTarget(t.platform))) await drv.ensure();
   for (const t of tasks) {
-    const fn = collectors[t.platform], p = pj.platforms[t.platform];
-    let m = null; try { m = await fn({ url: t.url, p, detail: t.detail }); } catch (e) { log(ep.id, t.platform, 'metrics-error', e.message); }
-    if (!m) { lines.push(`${NAMES[t.platform]}：没读到`); continue; }
+    const base = baseOf(t.platform), fn = collectors[base], p = pj.platforms[t.platform];
+    let m = null;
+    try {
+      if (isDouyinTarget(t.platform)) {
+        const target = resolveDouyinTarget(config, t.platform);
+        m = await drv.withTargetBrowser(target, async () => {
+          if (!target.isLegacy) await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
+          return fn({ url: t.url, p, detail: t.detail });
+        });
+      } else {
+        m = await fn({ url: t.url, p, detail: t.detail });
+      }
+    } catch (e) { log(ep.id, t.platform, 'metrics-error', e.message); }
+    if (!m) { lines.push(`${nameOf(t.platform)}：没读到`); continue; }
     saveMetric(day, ep.id, t.platform, m); any = true;
     const prev = prevMetric(ep.id, t.platform, day), d = prev && m.views != null && prev.views != null ? m.views - prev.views : null;
     total += m.views || 0; totalDelta += d || 0;
     const f = (k, v) => v == null ? '' : `｜${k} ${v}`;
-    lines.push(`${NAMES[t.platform]}：播放 ${m.views ?? '-'}${d != null ? `（${d >= 0 ? '+' : ''}${d}）` : ''}${f('赞', m.likes)}${f('评', m.comments)}${f('藏', m.favorites)}${f('转', m.shares)}${Object.entries(m.extra || {}).filter(([, v]) => v).map(([k, v]) => f(k, v)).join('')}`);
+    lines.push(`${nameOf(t.platform)}：播放 ${m.views ?? '-'}${d != null ? `（${d >= 0 ? '+' : ''}${d}）` : ''}${f('赞', m.likes)}${f('评', m.comments)}${f('藏', m.favorites)}${f('转', m.shares)}${Object.entries(m.extra || {}).filter(([, v]) => v).map(([k, v]) => f(k, v)).join('')}`);
     await drv.sleep(3000);   // 一个一个来，放慢
   }
   if (!lines.length) return null;
@@ -342,27 +483,155 @@ async function metricsReport(list, { accounts = true } = {}) {
   else console.log('没有已发布的平台可采集');
 }
 
-async function doctor() {
-  const p = pluginInfo();
-  if (!p.dir) throw new Error(`还没装麦田发布助手：运行 node src/hub.mjs login，在专用 Chrome 里从应用商店添加（${STORE_URL}）`);
-  console.log(`麦田发布助手：${p.source === 'store' ? '商店版' : '本地'} ${p.version || ''}`);
-  await drv.ensure();
-  const only = opt('--only') ? opt('--only').split(',').filter(id => LOGIN_PAGES[id]) : null;
-  const ids = (only || ALL()).filter(canPublish);
-  const r = await drv.checkLogin(ids);
-  const lines = ids.map(id => `${NAMES[id]}：${r[id] && r[id].ok ? '✅ 已登录，上传页正常' : `❌ ${r[id] ? r[id].reason : '没有结果'}`}`);
+async function doctorOneDouyin(target) {
+  try {
+    const idInfo = await drv.withTargetBrowser(target, () => verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv)));
+    return { ok: true, nickname: idInfo.nickname || '', uid: idInfo.uid || '', reason: '' };
+  } catch (e) {
+    return { ok: false, reason: e.message };
+  }
+}
+
+async function doctor(explicitIds = null) {
+  const rawOnly = explicitIds || (opt('--only') ? opt('--only').split(',') : null);
+  const allTargets = ALL_TARGETS();
+  let ids;
+  if (rawOnly) {
+    ids = [];
+    for (const item of rawOnly) {
+      if (item === 'douyin') ids.push(...douyinTargets(config).map(t => t.id));
+      else if (isDouyinTarget(item)) ids.push(resolveDouyinTarget(config, item).id);
+      else if (LOGIN_PAGES[item]) ids.push(item);
+    }
+    ids = [...new Set(ids)].filter(canPublish);
+  } else {
+    ids = allTargets.filter(canPublish);
+  }
+  if (!ids.length) throw new Error('没有可体检的平台或抖音账号');
+
+  const nonDouyin = ids.filter(id => !isDouyinTarget(id));
+  const douyinIds = ids.filter(id => isDouyinTarget(id));
+  const r = {};
+
+  if (nonDouyin.length) {
+    const p = pluginInfo();
+    if (!p.dir) throw new Error(`还没装麦田发布助手：运行 node src/hub.mjs login，在专用 Chrome 里从应用商店添加（${STORE_URL}）`);
+    console.log(`麦田发布助手：${p.source === 'store' ? '商店版' : '本地'} ${p.version || ''}`);
+    await drv.ensure();
+    Object.assign(r, await drv.checkLogin(nonDouyin));
+  }
+  for (const id of douyinIds) {
+    const target = resolveDouyinTarget(config, id);
+    r[id] = await doctorOneDouyin(target);
+  }
+
+  const lines = ids.map(id => {
+    const res = r[id];
+    const nick = res?.nickname ? `（页面昵称：${res.nickname}）` : '';
+    return `${nameOf(id)}：${res && res.ok ? `✅ 已登录，账号核对正常${nick}` : `❌ ${res ? res.reason : '没有结果'}`}`;
+  });
   const bad = ids.filter(id => !(r[id] && r[id].ok));
-  // 状态落盘，给网页「系统 → 平台」和顶栏的灯用（不再只看 keepAlive 那一家）
   const day = new Date().toLocaleDateString('zh-CN');
   for (const id of ids) {
     const ok = !!(r[id] && r[id].ok);
     setMeta(`login:${id}`, ok ? 'ok' : 'out');
-    setMeta(`loginReason:${id}`, ok ? '' : (r[id] ? r[id].reason : '没有结果'));
+    setMeta(`loginReason:${id}`, ok ? (r[id].nickname ? `已核对昵称：${r[id].nickname}` : '') : (r[id] ? r[id].reason : '没有结果'));
     setMeta(`loginDay:${id}`, day);
+    if (r[id]?.nickname) setMeta(`loginNick:${id}`, r[id].nickname);
   }
   console.log(lines.join('\n'));
   if (!args.includes('--quiet') && (args.includes('--notify') || bad.length)) await notify(`🩺 发布中控体检（${drv.mode === 'plugin' ? '插件方式' : '专用 Chrome'}）\n${lines.join('\n')}${bad.length ? helpTip() : ''}`);
   return bad;
+}
+
+async function douyinCli() {
+  const sub = args[1] || 'list';
+  if (sub === 'list') {
+    const targets = douyinAccountsOf(config).filter(a => !a.removed);
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(targets.map(a => {
+        const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
+        const idRow = getDouyinIdentity(db, tid);
+        return {
+          id: a.id, targetId: tid, name: a.name, nickname: a.nickname, uid: a.uid || idRow?.uid || '',
+          verifiedNickname: idRow?.nickname || getMeta(`loginNick:${tid}`) || '',
+          loginState: getMeta(`login:${tid}`) || 'unchecked',
+          loginReason: getMeta(`loginReason:${tid}`) || '',
+          enabled: a.enabled, chromePort: a.chromePort, chromeProfile: a.chromeProfile,
+          ccbagAccount: a.ccbagAccount, note: a.note,
+        };
+      }), null, 2));
+      return;
+    }
+    if (!targets.length) {
+      console.log('还没有单独配置多抖音号（当前走默认单号模式）。用 `hub douyin import-ccbag` 导入本机账号，或 `hub douyin add <id> <名称>` 添加。');
+      return;
+    }
+    for (const a of targets) {
+      const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
+      const idRow = getDouyinIdentity(db, tid);
+      const st = getMeta(`login:${tid}`) === 'ok' ? '已登录' : getMeta(`login:${tid}`) === 'out' ? '未登录' : '未检查';
+      const verified = idRow?.nickname ? ` 实测昵称:${idRow.nickname}` : '';
+      const expect = a.nickname ? ` 期望昵称:${a.nickname}` : '';
+      const cc = a.ccbagAccount ? ` [CCBagB:${a.ccbagAccount}]` : '';
+      console.log(`${a.enabled ? '●' : '○'} ${tid}\t${a.name}${expect}${verified}\t状态:${st}\t端口:${a.chromePort}\t目录:${a.chromeProfile}${cc}${a.note ? `\t备注:${a.note}` : ''}`);
+    }
+    return;
+  }
+  if (sub === 'add') {
+    const id = args[2], name = args[3];
+    if (!id || !name) throw Object.assign(new Error('用法：hub douyin add <账号id> <显示名> [--nickname 期望昵称] [--note 备注]'), { quiet: true });
+    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name: aname, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name: aname, nickname, uid, note, ccbagAccount, enabled }));
+    if (current.some(a => a.id === id)) throw Object.assign(new Error(`抖音账号 ${id} 已存在`), { quiet: true });
+    current.push({ id, name, nickname: opt('--nickname') || '', uid: opt('--uid') || '', note: opt('--note') || '', ccbagAccount: opt('--ccbag') || '', enabled: true });
+    saveDouyinAccounts({ action: 'replace', douyinAccounts: current });
+    const added = douyinAccountsOf(config).find(a => a.id === id);
+    console.log(`已添加抖音账号：${id === 'default' ? 'douyin' : 'douyin@' + id}（${added.name}，端口 ${added.chromePort}，目录 ${added.chromeProfile}）`);
+    return;
+  }
+  if (sub === 'update') {
+    const id = args[2];
+    if (!id) throw Object.assign(new Error('用法：hub douyin update <账号id> [--name 名称] [--nickname 期望昵称] [--note 备注] [--uid UID] [--enable|--disable]'), { quiet: true });
+    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }));
+    const row = current.find(a => a.id === id);
+    if (!row) throw Object.assign(new Error(`找不到抖音账号：${id}`), { quiet: true });
+    if (opt('--name') !== null) row.name = opt('--name');
+    if (opt('--nickname') !== null) row.nickname = opt('--nickname');
+    if (opt('--note') !== null) row.note = opt('--note');
+    if (opt('--uid') !== null) row.uid = opt('--uid');
+    if (args.includes('--enable')) row.enabled = true;
+    if (args.includes('--disable')) row.enabled = false;
+    saveDouyinAccounts({ action: 'replace', douyinAccounts: current });
+    console.log(`已更新抖音账号：${id}（${row.name}，启用：${row.enabled ? '是' : '否'}）`);
+    return;
+  }
+  if (sub === 'remove') {
+    const id = args[2];
+    if (!id) throw Object.assign(new Error('用法：hub douyin remove <账号id>'), { quiet: true });
+    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }));
+    if (!current.some(a => a.id === id)) throw Object.assign(new Error(`找不到抖音账号：${id}`), { quiet: true });
+    saveDouyinAccounts({ action: 'replace', douyinAccounts: current.filter(a => a.id !== id) });
+    console.log(`已移除抖音账号：${id}（资料夹与端口分配已保留，重新添加同 ID 会复用）`);
+    return;
+  }
+  if (sub === 'import-ccbag') {
+    const customPath = args[2] && !args[2].startsWith('--') ? args[2] : undefined;
+    const res = syncDouyinFromCcbag(customPath);
+    console.log(`已从 CCBagB 导入抖音号清单：新增 ${res.added.length} 个（${res.added.join('、') || '无'}），更新 ${res.updated.length} 个，当前共 ${res.douyinAccounts.length} 个抖音账号`);
+    return;
+  }
+  if (sub === 'login') {
+    const target = resolveDouyinTarget(config, args[2]);
+    await drv.openTargetLogin(target, [LOGIN_PAGES.douyin]);
+    console.log(`已为 ${target.name} 打开独立 Chrome（端口 ${target.chromePort}，目录 ${target.chromeProfile}），请扫码登录后运行：node src/hub.mjs douyin doctor ${target.accountId}`);
+    return;
+  }
+  if (sub === 'doctor') {
+    const targets = args[2] && !args[2].startsWith('--') ? [resolveDouyinTarget(config, args[2]).id] : douyinTargets(config).map(t => t.id);
+    await doctor(targets);
+    return;
+  }
+  throw Object.assign(new Error('用法：hub douyin <list|add|update|remove|import-ccbag|login|doctor>'), { quiet: true });
 }
 
 // NAS 没挂上就试着挂一次（用钥匙串里存的密码），返回是否可读
@@ -538,25 +807,42 @@ try {
     upsertEpisode(ep); saveSnapshot(ep.id, pj); for (const id of Object.keys(pj.platforms).filter(canPublish)) if (!getTask(ep.id, id)) setTask(ep.id, id, DISABLED.has(id) ? 'skipped' : 'pending', DISABLED.has(id) ? '已在系统里停用' : '登记的往期');
     await sync(getEpisode(ep.id)); console.log(table(ep.id));
   }
+  else if (cmd === 'douyin') await douyinCli();
+  else if (cmd === 'validate') {
+    const dir = path.resolve(args[1] || '');
+    if (!fs.existsSync(path.join(dir, 'publish.json'))) throw Object.assign(new Error(`${dir} 里没有 publish.json`), { quiet: true });
+    const v = await validateProject(dir);
+    console.log(v.text);
+    if (!v.ok) code = 1;
+  }
   else if (cmd === 'login') {
-    // --only bilibili,channels：只开这几家（系统页按平台登录用）；不带就全开
+    // --only bilibili,channels,douyin@jieguang：只开这几家（系统页按平台/账号登录用）；不带就全开
     const only = opt('--only') ? opt('--only').split(',') : null;
     const loginIds = SITE?.salesOnly && !DISABLED.has('zsz') ? [...ALL(), 'zsz'] : ALL();
-    const ids = only ? loginIds.filter(id => only.includes(id)) : loginIds;
-    if (!ids.length) throw new Error('没有可打开的平台（都被停用了？）');
-    const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
-    await drv.openForLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])]);
-    if (needStore) console.log(`第一步：在专用 Chrome 里的应用商店页面点「添加至 Chrome」，装上麦田发布助手（之后 Chrome 会自动更新它）`);
-    console.log(`专用 Chrome 已打开 ${ids.length} 个平台页面，登录完运行 hub doctor 检查`);
+    const douyinOnly = only ? only.filter(id => isDouyinTarget(id)) : [];
+    const baseOnly = only ? only.filter(id => !isDouyinTarget(id)) : null;
+    const ids = baseOnly ? loginIds.filter(id => baseOnly.includes(id)) : (only ? [] : loginIds.filter(id => id !== 'douyin' || !(config.douyinAccounts?.length)));
+    if (!ids.length && !douyinOnly.length && !(config.douyinAccounts?.length)) throw new Error('没有可打开的平台（都被停用了？）');
+    if (ids.length) {
+      const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
+      await drv.openForLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])]);
+      if (needStore) console.log(`第一步：在专用 Chrome 里的应用商店页面点「添加至 Chrome」，装上麦田发布助手（之后 Chrome 会自动更新它）`);
+      console.log(`专用 Chrome 已打开 ${ids.length} 个平台页面，登录完运行 hub doctor 检查`);
+    }
+    const dyToOpen = only ? douyinOnly.map(id => resolveDouyinTarget(config, id)) : (config.douyinAccounts?.length ? douyinTargets(config) : []);
+    for (const target of dyToOpen) {
+      await drv.openTargetLogin(target, [LOGIN_PAGES.douyin]);
+      console.log(`${target.name}：已打开独立 Chrome（端口 ${target.chromePort}，目录 ${target.chromeProfile}），扫码登录后运行 hub douyin doctor ${target.accountId}`);
+    }
   }
   else if (cmd === 'metrics-accounts') { SKIP_METRICS = (opt('--skip') || '').split(','); await accountMetricsReport(); }
   else if (cmd === 'metrics-login') {
     const { currentAccountTargets } = await import('./account-collect.mjs');
-    const target = currentAccountTargets().find(t => t.id === args[1] && t.platform === 'bilibili');
-    if (!target) throw Object.assign(new Error('请选择已启用的 B站账号'), { quiet: true });
+    const target = currentAccountTargets().find(t => t.id === args[1] && (t.platform === 'bilibili' || t.platform === 'douyin'));
+    if (!target) throw Object.assign(new Error('请选择已启用的 B站或抖音账号'), { quiet: true });
     try { await drv.openTrafficLogin(target); }
     catch (e) { throw Object.assign(e, { quiet: true }); }
-    console.log(`${target.name}：请在专用 Chrome 登录，随后运行 hub metrics`);
+    console.log(`${target.name}：请在专用 Chrome 登录，随后运行 hub metrics-accounts`);
   }
   else if (cmd === 'followers') { await drv.ensure(); console.log(JSON.stringify(await collectFollowers(opt('--only') ? opt('--only').split(',') : null, opt('--skip') ? opt('--skip').split(',') : []), null, 1)); }
   else if (cmd === 'daemon') await daemon();
@@ -567,6 +853,6 @@ try {
     for (const e of list) { console.log(`\n【${e.id}】${e.name}  定时 ${e.schedule || '立即'}\n${table(e.id)}`); if (args.includes('--logs')) console.log(recentLogs(e.id).map(l => `  ${l.ts.slice(11, 19)} ${l.platform} ${l.action} ${l.result}`).join('\n')); }
   } else if (cmd === 'mark') { setTask(args[1], args[2], args[3], (args[4] && !args[4].startsWith('--') ? args[4] : '人工标记'), { url: opt('--url') || undefined }); log(args[1], args[2], 'mark', args[3]); console.log(table(args[1])); }
   else if (cmd === 'notify-test') await notify('发布中控已接通 ✅');
-  else console.log('用法：hub login [--only a,b] | doctor [--only a,b] [--quiet] | run <工程目录> [--only a,b] [--force] | status [id] [--logs] | sync <id> | followers [--skip xhs] | metrics [id] [--skip xhs] | metrics-accounts [--skip a,b] | metrics-login <bilibili[@账号]> | mark <id> <平台> <状态> | submit <id> <instagram|threads|youtube|x> | daemon');
+  else console.log('用法：hub login [--only a,b] | doctor [--only a,b] [--quiet] | douyin <list|add|update|remove|import-ccbag|login|doctor> | validate <工程目录> | run <工程目录> [--only a,b] [--douyin 账号] [--force] | status [id] [--logs] | sync <id> | followers [--skip xhs] | metrics [id] [--skip xhs] | metrics-accounts [--skip a,b] | metrics-login <bilibili|douyin[@账号]> | mark <id> <平台> <状态> | submit <id> <instagram|threads|youtube|x> | daemon');
 } catch (e) { console.error('出错：' + e.message); if (!e.quiet) await notify(`❌ 发布中控出错：${e.message.slice(0, 300)}${helpTip()}`); code = 1; }
 await drv.close(); db.close(); process.exit(code);

@@ -82,11 +82,16 @@ export async function screenshot(tabId) {
   return Buffer.from(r.data, 'base64');
 }
 
-// Scope only account traffic to a second Chrome; normal publishing keeps its
-// existing driver and profile. Explicitly start Chrome even for a cold daemon.
-export async function withTrafficBrowser(target, fn) {
+// Scope target operations (multi-Douyin publishing/doctor/metrics/followers or
+// multi-Bilibili account traffic) to that account's isolated Chrome profile.
+export async function withTargetBrowser(target, fn) {
+  if (!target || (!target.chromePort && !target.chromeProfile)) {
+    await ensure();
+    return fn();
+  }
+  const isCustom = (target.accountId && target.accountId !== 'default') || (target.chromePort && target.chromePort !== (config.chromePort || 9333));
   if (mode === 'plugin') {
-    if (target.accountId && target.accountId !== 'default') throw new Error('B站多账号需要 direct 模式');
+    if (isCustom) throw new Error(`${target.name || target.id} 多账号隔离需要 direct 模式`);
     await ensure();
     return fn();
   }
@@ -94,8 +99,25 @@ export async function withTrafficBrowser(target, fn) {
   return shim.withBrowser(target, async () => { await ensure(); return fn(); });
 }
 
+export async function withTrafficBrowser(target, fn) {
+  if (mode === 'plugin') {
+    if (target.accountId && target.accountId !== 'default') throw new Error(`${target.platform === 'douyin' ? '抖音' : 'B站'}多账号需要 direct 模式`);
+    await ensure();
+    return fn();
+  }
+  const shim = await import('./chrome-shim.mjs');
+  return shim.withBrowser(target, async () => { await ensure(); return fn(); });
+}
+
+export async function openTargetLogin(target, urls) {
+  if (mode === 'plugin') throw new Error('多账号隔离登录请使用 direct 模式');
+  const shim = await import('./chrome-shim.mjs');
+  return shim.withBrowser(target, () => openForLogin(urls));
+}
+
 export async function openTrafficLogin(target) {
   if (mode === 'plugin') throw new Error('账号流量登录请使用 direct 模式，或在现有发布助手浏览器中登录');
   const shim = await import('./chrome-shim.mjs');
-  return shim.withBrowser(target, () => openForLogin(['https://member.bilibili.com/']));
+  const url = target.platform === 'douyin' ? 'https://creator.douyin.com/creator-micro/content/upload' : 'https://member.bilibili.com/';
+  return shim.withBrowser(target, () => openForLogin([url]));
 }
