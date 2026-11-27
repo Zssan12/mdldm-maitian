@@ -3,6 +3,8 @@ config.json.bak
 data/
 node_modules/
 chrome-profile/
+chrome-profiles/
+projects/
 logs/
 scratch/
 state/
