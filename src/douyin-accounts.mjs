@@ -31,16 +31,21 @@ function deterministicPort(accountId, taken) {
   throw new Error(`无法为抖音账号 ${accountId} 分配独立调试端口`);
 }
 
-function collectBilibiliResources(cfg) {
+function collectReservedResources(cfg) {
   const ports = new Set([cfg.chromePort || 9333]);
   const defaultProfile = homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile');
   const profiles = new Set([defaultProfile]);
-  for (const a of cfg.bilibiliAccounts || []) {
-    if (!a || !a.id || a.id === 'default') continue;
-    const p = a.chromePort ?? (20000 + createHash('sha256').update(String(a.id)).digest().readUInt16BE() % 30000);
-    const dir = homePath(a.chromeProfile || `${defaultProfile}-accounts/${a.id}`);
-    ports.add(p);
-    profiles.add(dir);
+  for (const [list, suffix] of [[cfg.bilibiliAccounts || [], 'accounts'], [cfg.xhsAccounts || [], 'xhs']]) {
+    for (const a of list) {
+      if (!a || !a.id || a.id === 'default') continue;
+      const key = suffix === 'xhs' ? `xhs:${a.id}` : String(a.id);
+      const base = suffix === 'xhs' ? PORT_BASE : 20000;
+      const span = suffix === 'xhs' ? PORT_SPAN : 30000;
+      const p = a.chromePort ?? (base + createHash('sha256').update(key).digest().readUInt16BE() % span);
+      const dir = homePath(a.chromeProfile || `${defaultProfile}-${suffix}/${a.id}`);
+      ports.add(p);
+      profiles.add(dir);
+    }
   }
   return { ports, profiles, defaultPort: cfg.chromePort || 9333, defaultProfile };
 }
@@ -51,7 +56,7 @@ export function douyinAccountsOf(cfg = {}) {
   if (!Array.isArray(list)) throw new Error('抖音账号列表无效');
   if (!list.length) return [];
 
-  const { ports: reservedPorts, profiles: reservedProfiles, defaultPort, defaultProfile } = collectBilibiliResources(cfg);
+  const { ports: reservedPorts, profiles: reservedProfiles, defaultPort, defaultProfile } = collectReservedResources(cfg);
   const ids = new Set(), uids = new Set();
   const usedPorts = new Set(reservedPorts), usedProfiles = new Set(reservedProfiles);
 
@@ -164,12 +169,25 @@ export function targetDisplayName(id, cfg = {}) {
       const def = (cfg?.douyinAccounts || []).find(a => a?.id === 'default' && !a.removed);
       if (def?.name && def.name !== '默认账号') return `抖音 · ${def.name}`;
     }
+    if (id === 'xhs') {
+      const def = (cfg?.xhsAccounts || []).find(a => a?.id === 'default' && !a.removed);
+      if (def?.name && def.name !== '默认账号') return `小红书 · ${def.name}`;
+    }
+    if (id === 'bilibili') {
+      const def = (cfg?.bilibiliAccounts || []).find(a => a?.id === 'default' && !a.removed);
+      if (def?.name && def.name !== '默认账号') return `B站 · ${def.name}`;
+    }
     return BASE_NAMES[id];
   }
   if (String(id).startsWith('douyin@')) {
     const accId = id.slice(7);
     const acc = (cfg?.douyinAccounts || []).find(a => a?.id === accId);
     return acc?.name ? `抖音 · ${acc.name}` : `抖音 · ${accId}`;
+  }
+  if (String(id).startsWith('xhs@')) {
+    const accId = id.slice(4);
+    const acc = (cfg?.xhsAccounts || []).find(a => a?.id === accId);
+    return acc?.name ? `小红书 · ${acc.name}` : `小红书 · ${accId}`;
   }
   if (String(id).startsWith('bilibili@')) {
     const accId = id.slice(9);

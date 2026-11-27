@@ -20,7 +20,10 @@
 <script>
 let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
+let X = null, xhsDirty = false;
+let G = null, groupsDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null;
+let trafficGroup = 'all';
 const toasted = new Set();
 let doctorPrimed = false;
 function doctorMsg(a, h) {
@@ -70,22 +73,29 @@ function vTraffic() {
 }
 
 function vAccountTraffic() {
-  const { accounts, videos, statuses, history, direct } = accountTraffic;
+  const { accounts, videos, statuses, history, direct, groups = [] } = accountTraffic;
+  const activeGrp = trafficGroup !== 'all' ? groups.find(g => g.id === trafficGroup) : null;
+  const allowSet = activeGrp ? new Set(activeGrp.targetIds || []) : null;
+  const fAccounts = allowSet ? accounts.filter(a => allowSet.has(a.id)) : accounts;
+  const fStatuses = allowSet ? statuses.filter(st => allowSet.has(st.id)) : statuses;
+  const fVideos = allowSet ? videos.filter(v => allowSet.has(v.platform)) : videos;
   const name = id => accounts.find(a => a.id === id)?.name || id;
   const platform = id => accounts.find(a => a.id === id)?.platform || id;
-  const pageCount = Math.max(1, Math.ceil(videos.length / 50));
+  const pageCount = Math.max(1, Math.ceil(fVideos.length / 50));
   trafficPage = Math.min(trafficPage, pageCount - 1);
-  const rows = videos.slice(trafficPage * 50, (trafficPage + 1) * 50);
-  const total = key => statuses.every(r => r.syncedAt) && videos.every(v => v[key] != null) ? sum(videos, key) : null;
-  const lines = accounts.map(({ id, platform, name }) => ({ platform, name, pts: history.filter(h => h.platform === id && h.views != null).map(h => [Date.parse(h.day + 'T12:00:00+08:00'), h.views]) })).filter(s => s.pts.length > 1);
+  const rows = fVideos.slice(trafficPage * 50, (trafficPage + 1) * 50);
+  const total = key => fStatuses.every(r => r.syncedAt) && fVideos.every(v => v[key] != null) ? sum(fVideos, key) : null;
+  const lines = fAccounts.map(({ id, platform, name }) => ({ platform, name, pts: history.filter(h => h.platform === id && h.views != null).map(h => [Date.parse(h.day + 'T12:00:00+08:00'), h.views]) })).filter(s => s.pts.length > 1);
   after = () => { const el = $('#account-lines'); if (el) drawLines(el, lines); };
   const button = (action, label, css = '') => `<button type="button" class="btn ${css}" data-account-action='${esc(JSON.stringify(action))}' ${action.type === 'metricsAccounts' && busy() ? 'disabled' : ''}>${esc(label)}</button>`;
   const running = O.actions.some(a => a.type === 'metricsAccounts' && !a.done);
   const last = O.actions.find(a => a.type === 'metricsAccounts' && a.done);
+  const groupBar = groups.length ? `<div class="group-pills" style="margin-bottom:14px"><button type="button" class="gp-pill${trafficGroup === 'all' ? ' on' : ''}" data-traffic-group="all">全部分组</button>${groups.map(g => `<button type="button" class="gp-pill${trafficGroup === g.id ? ' on' : ''}" data-traffic-group="${esc(g.id)}">${esc(g.name)}${g.topic ? ` · ${esc(g.topic)}` : ''}</button>`).join('')}</div>` : '';
   return `<div class="h1">流量</div><p class="lead">已发布的账号作品，与发布工程分开。失败时保留上次成功数据。</p>
+  ${groupBar}
   <div class="btns traffic-switch">${button({type:'metricsAccounts'}, running ? '采集中…' : '采集账号流量', 'pri')}${abtn({type:'followers'}, '采集粉丝')}${last && !last.ok ? `<span role="status">${esc(last.tail.trim().split('\n').at(-1) || '采集失败')}</span>` : ''}</div>
-  <div class="grid g3">${tile('作品',fmt(videos.length))}${tile('累计播放',fmt(total('views')))}${tile('累计点赞',fmt(total('likes')))}</div>
-  ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th><th></th></tr></thead><tbody>${statuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td><td>${direct && (st.id.startsWith('bilibili@') || st.id.startsWith('douyin@')) ? button({ type:'metricsLogin', id:st.id }, '打开登录页') : ''}</td></tr>`).join('')}</tbody></table></div></div>
+  <div class="grid g3">${tile('作品',fmt(fVideos.length))}${tile('累计播放',fmt(total('views')))}${tile('累计点赞',fmt(total('likes')))}</div>
+  ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th><th></th></tr></thead><tbody>${fStatuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td><td>${direct && (st.id.startsWith('bilibili@') || st.id.startsWith('douyin@') || st.id.startsWith('xhs@')) ? button({ type:'metricsLogin', id:st.id }, '打开登录页') : ''}</td></tr>`).join('')}</tbody></table></div></div>
   ${sec('作品')}<div class="panel"><div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div></div>
   ${pageCount > 1 ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-page="${trafficPage-1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage+1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage+1}" ${trafficPage === pageCount-1 ? 'disabled' : ''}>下一页</button></div>` : ''}
   ${lines.length ? `${sec('累计播放走势')}<div class="panel"><div class="chartbox" id="account-lines"></div></div>` : ''}
@@ -280,6 +290,128 @@ function readDouyinSettings(form) {
     enabled: row.querySelector('[name="dyEnabled"]').checked,
   })) };
 }
+function xhsSettingsHTML(x) {
+  const rows = (x.xhsAccounts || []).map((a, i) => `<fieldset class="account-row" data-xhs-account>
+    <legend class="sr-only">小红书账号 ${i + 1}</legend>
+    <input class="account-name" name="xhsId" aria-label="小红书账号标识 ${i + 1}" placeholder="账号id(如 default 或 hao2)" value="${esc(a.id || '')}" maxlength="48" required style="max-width:140px">
+    <input class="account-name" name="xhsName" aria-label="小红书账号名称 ${i + 1}" placeholder="显示名(如 借光)" value="${esc(a.name || '')}" maxlength="40" required style="max-width:120px">
+    <input class="account-name" name="xhsNick" aria-label="小红书期望昵称 ${i + 1}" placeholder="期望昵称(可选)" value="${esc(a.nickname || '')}" maxlength="60" style="max-width:150px">
+    <input class="account-name" name="xhsNote" aria-label="小红书账号备注 ${i + 1}" placeholder="定位/备注" value="${esc(a.note || '')}" maxlength="200">
+    <label class="account-enabled"><input type="checkbox" name="xhsEnabled" ${a.enabled !== false ? 'checked' : ''}>启用</label>
+    <button type="button" class="btn" data-remove-xhs-account="${i}" aria-label="移除小红书账号 ${i + 1}">移除</button></fieldset>`).join('');
+  return `<form id="xhs-settings-form"><p class="note" style="margin:0 0 10px">default 使用默认专用浏览器资料夹，其余 ID 自动分配独立资料夹与端口并走本机国内规则。</p><div class="accounts">${rows || '<div class="empty" style="height:48px">还没配置小红书多账号（默认单号模式）</div>'}</div>
+    <div class="settings-footer"><button type="button" class="btn" data-add-xhs-account ${O.driver === 'plugin' ? 'disabled' : ''}>添加小红书号</button><button type="submit" class="btn pri">保存小红书账号</button><span id="xhs-settings-message" role="status" aria-live="polite"></span></div></form>`;
+}
+function readXhsSettings(form) {
+  return { xhsAccounts: [...form.querySelectorAll('[data-xhs-account]')].map(row => ({
+    id: row.querySelector('[name="xhsId"]').value.trim(),
+    name: row.querySelector('[name="xhsName"]').value.trim(),
+    nickname: row.querySelector('[name="xhsNick"]').value.trim(),
+    note: row.querySelector('[name="xhsNote"]').value.trim(),
+    enabled: row.querySelector('[name="xhsEnabled"]').checked,
+  })) };
+}
+function groupSlotOptions(list = [], selected = '') {
+  return `<option value="">未绑定</option>` + list.map(a => `<option value="${esc(a.id)}"${a.id === selected ? ' selected' : ''}>${esc(a.name)} (${esc(a.id)})</option>`).join('');
+}
+function vGroups() {
+  const data = G || { groups: O.groups || [], availableAccounts: { douyin: [], xhs: [], bilibili: [] }, accessUrls: O.accessUrls };
+  const groups = data.groups || [], avail = data.availableAccounts || {};
+  const stChip = (s) => {
+    if (s.disabled) return '<span class="st-chip off"><i>–</i>已停用</span>';
+    if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
+    if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
+    return '<span class="st-chip idle"><i>?</i>未检查</span>';
+  };
+  const groupCards = groups.map(g => `<div class="panel" style="margin-bottom:var(--gap)">
+    <div class="ph">
+      <h3>${esc(g.name)}</h3>
+      ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
+      <span class="note">${esc(g.note || g.id)}</span>
+      <div class="btns" style="margin-left:12px">
+        ${abtn({ type: 'doctor', group: g.id }, '检查本组')}
+        ${abtn({ type: 'login', group: g.id }, '打开本组登录页', 'pri')}
+      </div>
+    </div>
+    <div class="tw"><table><thead><tr><th>平台</th><th>绑定账号</th><th>核对昵称</th><th>登录状态</th><th class="n">粉丝</th><th class="n">作品</th><th class="n">累计播放</th><th>操作</th></tr></thead><tbody>
+      ${(g.slots || []).map(s => `<tr>
+        <td>${logo(s.targetId)}${esc(s.platformName)}</td>
+        <td><b>${esc(s.name)}</b> <small>${esc(s.targetId)}</small></td>
+        <td>${esc(s.verifiedNickname || s.nickname || s.uid || '–')}</td>
+        <td>${stChip(s)}</td>
+        <td class="n">${s.followers == null ? '–' : fmt(s.followers)}</td>
+        <td class="n">${s.videosCount ? fmt(s.videosCount) : '–'}</td>
+        <td class="n">${s.viewsTotal == null ? '–' : fmt(s.viewsTotal)}</td>
+        <td><div class="btns">${abtn({ type: 'doctor', platform: s.targetId }, '检查')}${abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
+      </tr>`).join('')}
+    </tbody></table></div>
+  </div>`).join('') || '<div class="panel empty" style="height:100px">还没有矩阵分组，可以在下面一键创建</div>';
+
+  const editRows = groups.map((g, i) => `<fieldset class="group-edit-row" data-group-row style="border:0;margin:0">
+    <label>分组 ID<input name="gId" value="${esc(g.id)}" maxlength="48" required></label>
+    <label>分组名称<input name="gName" value="${esc(g.name)}" maxlength="40" required></label>
+    <label>内容定位<input name="gTopic" value="${esc(g.topic || '')}" placeholder="如：AI 科普" maxlength="100"></label>
+    <label>抖音号<select name="gDouyin">${groupSlotOptions(avail.douyin || [], g.accounts?.douyin || '')}</select></label>
+    <label>小红书号<select name="gXhs">${groupSlotOptions(avail.xhs || [], g.accounts?.xhs || '')}</select></label>
+    <label>B站号<select name="gBilibili">${groupSlotOptions(avail.bilibili || [], g.accounts?.bilibili || '')}</select></label>
+    <label>备注<input name="gNote" value="${esc(g.note || '')}" maxlength="200"></label>
+    <div class="group-edit-ops">
+      <label class="account-enabled" style="flex-direction:row"><input type="checkbox" name="gEnabled" ${g.enabled !== false ? 'checked' : ''}>启用</label>
+      <button type="button" class="btn" data-remove-group="${i}">移除</button>
+    </div>
+  </fieldset>`).join('');
+
+  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。</p>
+  ${groupCards}
+  ${sec('一键新建矩阵组（自动配齐独立 抖音 + 小红书 + B站 账号）')}
+  <div class="panel"><form id="group-provision-form" class="group-edit-row" style="border-top:0;padding-top:0">
+    <label>新分组 ID（英文/数字）<input name="pId" placeholder="如 tech" maxlength="48" required></label>
+    <label>分组名称<input name="pName" placeholder="如 科技组" maxlength="40" required></label>
+    <label>内容定位<input name="pTopic" placeholder="如 AI 工具测评" maxlength="100"></label>
+    <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
+    <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
+  </form></div>
+  ${sec('编辑现有分组绑定')}
+  <div class="panel"><form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
+    <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button><button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
+  </form></div>`;
+}
+function readGroupsForm(form) {
+  return { groups: [...form.querySelectorAll('[data-group-row]')].map(row => {
+    const accounts = {};
+    const dy = row.querySelector('[name="gDouyin"]').value.trim();
+    const xhs = row.querySelector('[name="gXhs"]').value.trim();
+    const bl = row.querySelector('[name="gBilibili"]').value.trim();
+    if (dy) accounts.douyin = dy;
+    if (xhs) accounts.xhs = xhs;
+    if (bl) accounts.bilibili = bl;
+    return {
+      id: row.querySelector('[name="gId"]').value.trim(),
+      name: row.querySelector('[name="gName"]').value.trim(),
+      topic: row.querySelector('[name="gTopic"]').value.trim(),
+      note: row.querySelector('[name="gNote"]').value.trim(),
+      enabled: row.querySelector('[name="gEnabled"]').checked,
+      accounts,
+    };
+  }) };
+}
+function hostingCardHTML(accessUrls) {
+  const rows = [];
+  if (accessUrls?.local) rows.push({ label: '本机地址', url: accessUrls.local });
+  for (const u of accessUrls?.lan || []) rows.push({ label: '局域网（同 Wi-Fi 设备）', url: u });
+  for (const u of accessUrls?.tailscale || []) rows.push({ label: 'Tailscale（跨网加密直连）', url: u });
+  if (accessUrls?.tunnel) rows.push({ label: 'Cloudflare 公网隧道', url: accessUrls.tunnel });
+  return `${sec('多设备访问与托管方案')}
+  <div class="panel">
+    <div class="btns" style="margin-bottom:10px">${rows.map(r => `<button type="button" class="access-chip" data-copy-url="${esc(r.url)}" title="点击复制网址">${esc(r.label)}：${esc(r.url)}</button>`).join('') || '<span class="note">当前监听本机端口</span>'}</div>
+    <p class="note" style="margin:0 0 8px;text-align:left">首次在新设备打开时在地址后附带网页口令参数（或开启飞书验证码登录）即可记住 1 年。</p>
+    <div class="hosting-list">
+      <div class="hosting-item"><b>方案 A：本机常驻 + 局域网 / Tailscale（推荐）</b>实时读写本地数据库与多账号浏览器状态，Cookie 与隐私数据不出内网，手机/电脑装 Tailscale 外出也能直连。</div>
+      <div class="hosting-item"><b>方案 B：Cloudflare Tunnel 公网入口</b>本机已备有通道能力，手机免装客户端即可打开；必须配合飞书验证码或强口令，不裸奔后台。</div>
+      <div class="hosting-item"><b>方案 C：GitHub Pages / Vercel 静态托管</b>只能托管脱敏后的只读静态页，无法远程拉起本机 Chrome 扫码/发布或直连本地数据库，且不得向公开仓库提交账号配置与 Cookie。</div>
+    </div>
+  </div>`;
+}
 
 // 集成卡片：飞书 / 知识站
 // Older servers exposed the webhook instead of a configured flag. Never render it.
@@ -397,6 +529,7 @@ function vSystem() {
   <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
     ${ps.map(platformRow).join('') || '<div class="empty">没有平台</div>'}</div>
   ${D ? `<details id="douyin-account-settings" class="panel settings-panel" ${douyinDirty ? 'open' : ''}><summary>抖音多账号设置（${(D.douyinAccounts || []).length} 个）</summary>${douyinSettingsHTML(D)}</details>` : ''}
+  ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
   ${sec('集成')}
   <div class="sys-2col sys-itg">
@@ -413,6 +546,7 @@ function vSystem() {
     </div>
   </div>
   ${O.siteOn ? `${sec('收入来源')}<div class="panel"><div class="btns">${abtn({ type: 'board' }, `同步${esc(O.siteName || '知识站')}数据`)}</div></div>` : ''}
+  ${O.accessUrls ? hostingCardHTML(O.accessUrls) : ''}
   ${O.actions?.length ? `<div class="panel system-actions"><h3>操作记录</h3>${O.actions.map(a => `<div class="prow"><span>${esc(a.label)}</span><span>${a.done ? (a.ok ? '完成' : '出错') : '进行中'}</span>${a.done && !a.ok ? `<span class="d">${esc(a.tail)}</span>` : ''}</div>`).join('')}</div>` : ''}
   <div class="sys-2col">
     <div class="panel sys-tasks">
@@ -429,9 +563,16 @@ function vSystem() {
 async function render(forceSettingsRender = false) {
   captureSiteDraft(); captureFsDraft();
   const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split('/')[0], app = $('#app'); after = () => {};
-  if (!O || ((settingsDirty && $('#settings-form') || douyinDirty && $('#douyin-settings-form')) && key === 'system' && !forceSettingsRender)) return;
+  if (!O || ((settingsDirty && $('#settings-form') || douyinDirty && $('#douyin-settings-form') || xhsDirty && $('#xhs-settings-form')) && key === 'system' && !forceSettingsRender)) return;
+  if (groupsDirty && $('#groups-form') && key === 'groups' && !forceSettingsRender) return;
   let body;
   try {
+    if (key === 'groups') {
+      if (!groupsDirty) {
+        const gd = await api('/api/groups').catch(() => null);
+        if (!groupsDirty && gd) G = gd;
+      }
+    }
     if (key === 'system') {
       if (!settingsDirty) {
         const settings = await api('/api/bilibili-accounts').catch(() => null);
@@ -441,20 +582,31 @@ async function render(forceSettingsRender = false) {
         const dy = await api('/api/douyin-accounts').catch(() => null);
         if (!douyinDirty) D = Array.isArray(dy?.douyinAccounts) ? dy : null;
       }
+      if (!xhsDirty) {
+        const xh = await api('/api/xhs-accounts').catch(() => null);
+        if (!xhsDirty) X = Array.isArray(xh?.xhsAccounts) ? xh : null;
+      }
     }
-    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
+    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
-  if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form'))) && key === 'system' && !forceSettingsRender) return;
+  if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form')) || (xhsDirty && $('#xhs-settings-form'))) && key === 'system' && !forceSettingsRender) return;
+  if (groupsDirty && $('#groups-form') && key === 'groups' && !forceSettingsRender) return;
   const visibleForm = $('#settings-form');
   if (key !== 'system' && settingsDirty && visibleForm) S = { ...S, ...readSettings(visibleForm) };
   const visibleDyForm = $('#douyin-settings-form');
   if (key !== 'system' && douyinDirty && visibleDyForm) D = { ...D, ...readDouyinSettings(visibleDyForm) };
+  const visibleXhsForm = $('#xhs-settings-form');
+  if (key !== 'system' && xhsDirty && visibleXhsForm) X = { ...X, ...readXhsSettings(visibleXhsForm) };
+  const visibleGroupsForm = $('#groups-form');
+  if (key !== 'groups' && groupsDirty && visibleGroupsForm && G) G = { ...G, ...readGroupsForm(visibleGroupsForm) };
   const accountSettingsOpen = key === 'system' && $('#account-settings')?.open;
   const douyinSettingsOpen = key === 'system' && $('#douyin-account-settings')?.open;
+  const xhsSettingsOpen = key === 'system' && $('#xhs-account-settings')?.open;
   app.innerHTML = topbar(O, key) + body;
   if (accountSettingsOpen && $('#account-settings')) $('#account-settings').open = true;
   if (douyinSettingsOpen && $('#douyin-account-settings')) $('#douyin-account-settings').open = true;
+  if (xhsSettingsOpen && $('#xhs-account-settings')) $('#xhs-account-settings').open = true;
   after();
   if (fsDraft != null) { const wh = $('#fs-webhook'); if (wh) wh.value = fsDraft; }
 }
@@ -467,8 +619,15 @@ async function load() {
     const off = new Set(platRows.filter(p => p.disabled).map(p => p.id));
     if (!platRows.some(p => p.id === 'wechat')) off.add('wechat');
     const dyRows = platRows.filter(p => !p.disabled && p.id.startsWith('douyin@'));
+    const xhRows = platRows.filter(p => !p.disabled && (p.id === 'xhs' || p.id.startsWith('xhs@')));
+    const blRows = platRows.filter(p => !p.disabled && (p.id === 'bilibili' || p.id.startsWith('bilibili@')));
     for (const r of platRows) if (r.id && r.name) PN[r.id] = r.name;
-    PL = PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')).flatMap(p => p === 'douyin' && dyRows.length ? dyRows.map(r => r.id) : [p]);
+    PL = PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')).flatMap(p => {
+      if (p === 'douyin' && dyRows.length) return dyRows.map(r => r.id);
+      if (p === 'xhs' && xhRows.length > 1) return xhRows.map(r => r.id);
+      if (p === 'bilibili' && blRows.length > 1) return blRows.map(r => r.id);
+      return [p];
+    });
     if (O.siteOn) { if (O.siteName) PN.zsz = O.siteName; if (O.siteLogo) LOGO.zsz = { img: '/site-logo' }; }
     F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total;
     noteDoctorDone(O.health);
@@ -486,9 +645,61 @@ async function refreshAccountTraffic() {
   await render();
 }
 function poll() { clearInterval(timer); timer = setInterval(async () => { await load(); if (!busy()) { clearInterval(timer); timer = null; } }, 4000); }
-document.addEventListener('input', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true; });
-document.addEventListener('change', (e) => { if (e.target.closest?.('#settings-form')) settingsDirty = true; if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true; });
+document.addEventListener('input', (e) => {
+  if (e.target.closest?.('#settings-form')) settingsDirty = true;
+  if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true;
+  if (e.target.closest?.('#xhs-settings-form')) xhsDirty = true;
+  if (e.target.closest?.('#groups-form')) groupsDirty = true;
+});
+document.addEventListener('change', (e) => {
+  if (e.target.closest?.('#settings-form')) settingsDirty = true;
+  if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true;
+  if (e.target.closest?.('#xhs-settings-form')) xhsDirty = true;
+  if (e.target.closest?.('#groups-form')) groupsDirty = true;
+});
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'xhs-settings-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#xhs-settings-message'); button.disabled = true;
+    try {
+      await postJson('/api/xhs-accounts', { action: 'replace', ...readXhsSettings(form) });
+      xhsDirty = false;
+      await load();
+      toast('小红书账号已保存');
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
+  if (e.target.id === 'groups-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#groups-message'); button.disabled = true;
+    try {
+      await postJson('/api/groups', { action: 'replace', ...readGroupsForm(form) });
+      groupsDirty = false;
+      await load();
+      toast('矩阵分组已保存');
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
+  if (e.target.id === 'group-provision-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#group-provision-msg'); button.disabled = true;
+    try {
+      await postJson('/api/groups', {
+        action: 'provision',
+        id: form.querySelector('[name="pId"]').value.trim(),
+        name: form.querySelector('[name="pName"]').value.trim(),
+        topic: form.querySelector('[name="pTopic"]').value.trim(),
+        note: form.querySelector('[name="pNote"]').value.trim(),
+      });
+      groupsDirty = false;
+      await load();
+      toast('已创建矩阵分组及独立账号');
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   if (e.target.id === 'douyin-settings-form') {
     e.preventDefault();
     const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#douyin-settings-message'); button.disabled = true;
@@ -525,6 +736,8 @@ document.addEventListener('click', async (e) => {
     finally { ab.disabled = false; }
     return;
   }
+  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; await render(); return; }
+  const cu = e.target.closest('[data-copy-url]'); if (cu) { try { await navigator.clipboard.writeText(cu.dataset.copyUrl); toast('已复制网址'); } catch {} return; }
   const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
   const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); return; }
   const pk = e.target.closest('[data-pick]'); if (pk) { e.preventDefault(); pick = pk.dataset.pick; render(); return; }
@@ -534,6 +747,12 @@ document.addEventListener('click', async (e) => {
   const dyForm = $('#douyin-settings-form');
   if (dyForm && e.target.closest('[data-add-dy-account]')) { D = { ...D, ...readDouyinSettings(dyForm) }; D.douyinAccounts.push({ id: '', name: '', nickname: '', note: '', uid: '', ccbagAccount: '', enabled: true }); douyinDirty = true; await render(true); $('#douyin-settings-form [data-dy-account]:last-child [name="dyId"]')?.focus(); return; }
   const rmDy = e.target.closest('[data-remove-dy-account]'); if (dyForm && rmDy) { D = { ...D, ...readDouyinSettings(dyForm) }; D.douyinAccounts.splice(+rmDy.dataset.removeDyAccount, 1); douyinDirty = true; await render(true); return; }
+  const xhsForm = $('#xhs-settings-form');
+  if (xhsForm && e.target.closest('[data-add-xhs-account]')) { X = { ...X, ...readXhsSettings(xhsForm) }; X.xhsAccounts.push({ id: '', name: '', nickname: '', note: '', enabled: true }); xhsDirty = true; await render(true); $('#xhs-settings-form [data-xhs-account]:last-child [name="xhsId"]')?.focus(); return; }
+  const rmXhs = e.target.closest('[data-remove-xhs-account]'); if (xhsForm && rmXhs) { X = { ...X, ...readXhsSettings(xhsForm) }; X.xhsAccounts.splice(+rmXhs.dataset.removeXhsAccount, 1); xhsDirty = true; await render(true); return; }
+  const grpForm = $('#groups-form');
+  if (grpForm && e.target.closest('[data-add-group]')) { G = { ...G, ...readGroupsForm(grpForm) }; (G.groups ||= []).push({ id: '', name: '', topic: '', note: '', enabled: true, accounts: {}, slots: [] }); groupsDirty = true; await render(true); $('#groups-form [data-group-row]:last-child [name="gId"]')?.focus(); return; }
+  const rmGrp = e.target.closest('[data-remove-group]'); if (grpForm && rmGrp) { G = { ...G, ...readGroupsForm(grpForm) }; G.groups.splice(+rmGrp.dataset.removeGroup, 1); groupsDirty = true; await render(true); return; }
   const impBtn = e.target.closest('[data-import-ccbag]');
   if (impBtn) {
     impBtn.disabled = true;

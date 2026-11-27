@@ -37,4 +37,10 @@ fi
 [[ -f "$ROOT/config.json" ]] || { echo "先复制 config.example.json 为 config.json 并填好"; exit 1; }
 plist "$PREFIX.daemon" src/hub.mjs daemon daemon.log
 [[ "$1" == "--tunnel" ]] && plist "$PREFIX.tunnel" src/tunnel.mjs "" tunnel.log
+PORT=$(node -e "try{console.log(JSON.parse(require('fs').readFileSync('$ROOT/config.json','utf8')).web?.port||8787)}catch{console.log(8787)}")
+LAN_IP=$(ipconfig getifaddr en0 2>/dev/null || true)
+TS_IP=$(tailscale ip -4 2>/dev/null | head -n 1 || true)
+echo "本机地址：http://127.0.0.1:${PORT}/"
+[[ -n "$LAN_IP" ]] && echo "局域网地址：http://${LAN_IP}:${PORT}/"
+[[ -n "$TS_IP" ]] && echo "Tailscale 地址：http://${TS_IP%%$'\n'*}:${PORT}/"
 echo "重启守护进程：launchctl kickstart -k gui/$UID_/$PREFIX.daemon"

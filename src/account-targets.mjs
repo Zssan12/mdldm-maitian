@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { douyinTargets } from './douyin-accounts.mjs';
+import { xhsTargets } from './xhs-accounts.mjs';
 
 const names = { bilibili: 'B站', douyin: '抖音', xhs: '小红书' };
 const absolute = p => path.resolve(p.replace(/^~(?=\/|$)/, os.homedir()));
@@ -22,6 +23,19 @@ export function accountTargets(cfg) {
           targets.push({
             id: dy.id, platform: 'douyin', accountId: dy.accountId, name: dy.name,
             nickname: dy.nickname, uid: dy.uid, chromePort: dy.chromePort, chromeProfile: dy.chromeProfile,
+          });
+        }
+      } else {
+        targets.push(base);
+      }
+      continue;
+    }
+    if (platform === 'xhs') {
+      if (Array.isArray(cfg.xhsAccounts) && cfg.xhsAccounts.length) {
+        for (const xh of xhsTargets(cfg)) {
+          targets.push({
+            id: xh.id, platform: 'xhs', accountId: xh.accountId, name: xh.name,
+            chromePort: xh.chromePort, chromeProfile: xh.chromeProfile,
           });
         }
       } else {

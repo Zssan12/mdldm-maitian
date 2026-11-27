@@ -2,8 +2,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { douyinAccountsOf, douyinTargets } from './douyin-accounts.mjs';
+import { xhsAccountsOf, xhsTargets } from './xhs-accounts.mjs';
 
-export { douyinAccountsOf, douyinTargets };
+export { douyinAccountsOf, douyinTargets, xhsAccountsOf, xhsTargets };
 
 export const PLATFORM_NAMES = { bilibili: 'B站', douyin: '抖音', xhs: '小红书', channels: '视频号', youtube: 'YouTube', x: 'X', instagram: 'Instagram', threads: 'Threads', zsz: '知识站' };
 export const basePlatform = id => String(id).split('@')[0];
@@ -43,6 +44,7 @@ export function accountsOf(cfg) {
 export function getTargets(cfg) {
   const accounts = accountsOf(cfg), ids = enabledPlatforms(cfg);
   const dyTargets = douyinTargets(cfg);
+  const xhsList = xhsTargets(cfg);
   return ids.flatMap(platform => {
     if (platform === 'bilibili') {
       return accounts.filter(a => a.enabled).map(a => ({
@@ -51,6 +53,7 @@ export function getTargets(cfg) {
       }));
     }
     if (platform === 'douyin') return dyTargets;
+    if (platform === 'xhs') return xhsList;
     return [{ id: platform, platform, name: platform === 'zsz' ? (cfg.site?.name || PLATFORM_NAMES[platform]) : PLATFORM_NAMES[platform], chromePort: cfg.chromePort || 9333, chromeProfile: homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile') }];
   });
 }
@@ -65,5 +68,6 @@ export function settingsView(cfg) {
   return { platforms: Object.entries(PLATFORM_NAMES).map(([id, name]) => ({ id, name: id === 'zsz' ? (cfg.site?.name || name) : name, available: id !== 'zsz' || !!cfg.site?.base, enabled: enabled.includes(id) })), enabledPlatforms: enabled,
     bilibiliAccounts: accountsOf(cfg).filter(a => !a.removed).map(({ id, name, uid, enabled }) => ({ id, name, uid, enabled })),
     douyinAccounts: douyinAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id, name, nickname, uid, note, ccbagAccount, enabled })),
+    xhsAccounts: xhsAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, note, enabled }) => ({ id, name, nickname, note, enabled })),
     driver: process.env.HUB_DRIVER || cfg.driver || 'direct' };
 }

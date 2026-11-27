@@ -5,6 +5,7 @@ import { db } from './db.mjs';
 import { config } from './feishu.mjs';
 import { SITE } from './site.mjs';
 import { douyinTargets, verifyDouyinAccountIdentity, readDouyinPageIdentity } from './douyin-accounts.mjs';
+import { getTargets } from './targets.mjs';
 
 const { evaluate, withTab, sleep } = drv;
 const runInBrowser = (target, fn) => drv.withTargetBrowser ? drv.withTargetBrowser(target, fn) : fn();
@@ -92,6 +93,7 @@ export function saveFollowers(platform, r) {
 }
 export async function collectFollowers(only, skip = []) {
   const out = {}, off = new Set([...(config.disabled || []), ...skip]);
+  const allTargets = getTargets(config);
   for (const [p, fn] of Object.entries(followerCollectors)) {
     if (p === 'douyin') {
       if (off.has('douyin')) continue;
@@ -113,9 +115,18 @@ export async function collectFollowers(only, skip = []) {
       }
       continue;
     }
-    if ((p === 'zsz' && SITE?.salesOnly) || (only && !only.includes(p)) || off.has(p)) continue;
-    try { const r = await fn(); if (!r) { out[p] = '没读到'; continue; } const n = saveFollowers(p, r); out[p] = { total: r.total, backfilled: n }; }
-    catch (e) { out[p] = '出错：' + e.message.slice(0, 80); }
+    if ((p === 'zsz' && SITE?.salesOnly) || off.has(p)) continue;
+    const pTargets = (p === 'bilibili' || p === 'xhs') ? allTargets.filter(t => t.platform === p) : [{ id: p, platform: p }];
+    for (const target of pTargets) {
+      if (off.has(target.id)) continue;
+      if (only && !only.includes(p) && !only.includes(target.id)) continue;
+      try {
+        const r = target.chromePort || target.chromeProfile ? await runInBrowser(target, fn) : await fn();
+        if (!r) { out[target.id] = '没读到'; continue; }
+        const n = saveFollowers(target.id, r);
+        out[target.id] = { total: r.total, backfilled: n };
+      } catch (e) { out[target.id] = '出错：' + e.message.slice(0, 80); }
+    }
   }
   return out;
 }

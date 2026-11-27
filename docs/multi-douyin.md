@@ -55,5 +55,36 @@ node src/hub.mjs web
 - **大屏（`/`）**：展示多平台及各抖音号最新一期发布状态、播放、粉丝趋势与卡片。
 - **流量（`/p#/traffic`）**：支持在「发布工程」与「账号作品」间切换，每个抖音号单独统计作品与播放走势，可直接点「打开登录页」。
 - **系统（`/p#/system`）**：
-  - 平台列表里每个启用的抖音号都有独立的登录灯、实测昵称显示、「检查」和「去登录」按钮；
-  - 折叠面板「抖音多账号设置」支持直接增删改账号、填写发布前期望核对昵称，或一键「从 CCBagB 导入」。
+  - 平台列表里每个启用的抖音号、小红书号、B站号都有独立的登录灯、实测昵称显示、「检查」和「去登录」按钮；
+  - 折叠面板「抖音多账号设置」「小红书多账号设置」「B站账号设置」支持直接增删改账号；
+  - 底部「多设备访问与托管方案」展示本机、局域网、Tailscale 与隧道网址，可一键复制。
+- **分组（`/p#/groups`）**：
+  - 支持「一个抖音号 + 一个小红书 + 一个 B 站」配成矩阵组并标明内容定位；
+  - 支持一键新建矩阵组（自动配齐独立三平台隔离账号），以及按组体检、按组打开登录页。
+
+## 矩阵账号分组命令
+
+```bash
+# 查看现有分组
+node src/hub.mjs group list
+
+# 一键新建矩阵组并自动配齐独立 抖音 + 小红书 + B站 账号
+node src/hub.mjs group add tech 科技组 --topic "AI工具与教程" --provision
+
+# 体检 / 打开整组登录页 / 按组分发
+node src/hub.mjs group doctor tech
+node src/hub.mjs group login tech
+node src/make-publish.mjs <发布素材.md> <工程目录> --group tech
+node src/hub.mjs run <工程目录> --group tech
+```
+
+## 多设备挂载与托管方案对比（GitHub Pages / Vercel vs 本机常驻）
+
+1. **本机 launchd 常驻 + 局域网 / Tailscale（推荐，已落地）**：
+   - 运行 `scripts/install-launchd.sh` 后，守护进程与 Web 后台（`0.0.0.0:8787`）随系统自启、崩溃自动拉起。
+   - 本机（`http://127.0.0.1:8787/?key=<web.key>`）、同一 Wi-Fi 下的手机/平板/电脑（局域网 IP）、跨网开启 Tailscale 的设备（Tailscale IP）均可直白打开查看各分组和各账号状态，实时读写且 Cookie/账号数据不出内网。
+2. **Cloudflare Tunnel（免客户端公网实时访问）**：
+   - 本机已安装 `cloudflared`，配合 `scripts/install-launchd.sh --tunnel` 与 `config.tunnel`（或临时地址）提供 `https://` 公网访问；必须开启飞书验证码登录或保留强访问口令。
+3. **GitHub Pages / Vercel（vexpage）等静态云托管**：
+   - 麦田后台依赖本机 SQLite 数据库、本机 Chrome CDP 调试端口与 `127.0.0.1:7897` 国内规则分流，GitHub Pages / Vercel 无法直接控制本机浏览器执行扫码、体检或采数。
+   - 严禁将包含 `web.key`、`feishuWebhook`、Cookie 或私密运营数据的文件推送到公开 GitHub 仓库或公开静态页。若确实需要纯公网只读展示，只能将脱敏后的静态汇总快照推送到私有 Vercel 项目并开启访问密码保护。

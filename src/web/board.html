@@ -35,7 +35,7 @@ const safeUrl = (u) => /^https?:\/\//.test(u || '') ? esc(u) : '';
 const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const daysBack = (n) => Array.from({ length: n }, (_, i) => dayStr(new Date(Date.now() - (n - 1 - i) * 864e5)));
 if (new URLSearchParams(location.search).get('kiosk')) document.body.classList.add('kiosk');
-let O = null, F = {};
+let O = null, F = {}, ACTIVE_GROUP = 'all';
 const sum = (arr, k) => arr.reduce((s, r) => s + (r[k] || 0), 0);
 const salesMoney = n => n == null ? '–' : '¥' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const salesTotal = (rows, key) => rows.length && rows.every(r => r[key] != null && Number.isFinite(r[key])) ? rows.reduce((n, r) => n + Math.round(r[key] * 100), 0) / 100 : null;
@@ -353,7 +353,62 @@ function loginLight(h) {
   const bad = ps.filter(p => p.state && p.state !== 'ok').length, none = !ps.length || ps.every(p => !p.state);
   if (bad) return ['bad', `平台登录 ${bad} 家掉线`];
   if (none) return ['warn', '平台登录 还没检'];
+  const unchecked = ps.filter(p => !p.state).length;
+  if (unchecked) return ['warn', `平台登录 ${unchecked} 个账号待检查`];
   return ['ok', '平台登录 正常'];
+}
+function groupSectionHTML(groups, accessUrls) {
+  if (!groups || !groups.length) return '';
+  const visible = ACTIVE_GROUP === 'all' ? groups : groups.filter(g => g.id === ACTIVE_GROUP);
+  const pills = [`<button type="button" class="gp-pill${ACTIVE_GROUP === 'all' ? ' on' : ''}" data-group-filter="all">全部 (${groups.length})</button>`,
+    ...groups.map(g => `<button type="button" class="gp-pill${ACTIVE_GROUP === g.id ? ' on' : ''}" data-group-filter="${esc(g.id)}">${esc(g.name)}${g.topic ? ` · ${esc(g.topic)}` : ''}</button>`)].join('');
+  const stChip = (s) => {
+    if (s.disabled) return '<span class="st-chip off"><i>–</i>停用</span>';
+    if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
+    if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
+    return '<span class="st-chip idle"><i>?</i>未检查</span>';
+  };
+  const cards = visible.map(g => `<div class="group-card${g.enabled ? '' : ' is-off'}">
+    <div class="group-card-head">
+      <strong>${esc(g.name)}</strong>
+      ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
+      <a class="group-card-act" href="/p#/groups">管理 ›</a>
+    </div>
+    <div class="group-slots">${(g.slots || []).map(s => `<div class="group-slot">
+      ${logo(s.targetId)}
+      <div class="group-slot-info">
+        <b>${esc(s.name)}</b>
+        <small>${esc(s.verifiedNickname ? `实测:${s.verifiedNickname}` : s.nickname ? `期望:${s.nickname}` : s.loginReason || s.targetId)}</small>
+      </div>
+      <div class="group-slot-metrics">
+        <span>粉 ${s.followers == null ? '–' : kfmt(s.followers)}</span>
+        ${s.videosCount ? `<span>${s.videosCount} 篇</span>` : ''}
+        ${stChip(s)}
+      </div>
+    </div>`).join('')}</div>
+  </div>`).join('');
+  const urls = [];
+  if (accessUrls?.lan?.length) urls.push(`局域网 ${accessUrls.lan[0]}`);
+  if (accessUrls?.tailscale?.length) urls.push(`Tailscale ${accessUrls.tailscale[0]}`);
+  return `<section class="panel groups-section" aria-label="矩阵账号分组">
+    <div class="groups-head">
+      <h3>矩阵账号分组</h3>
+      <div class="group-pills">${pills}</div>
+      <div class="groups-actions">${urls.map(u => `<span class="access-chip" data-copy-url="${esc(u.split(' ').at(-1))}" title="点击复制网址">${esc(u)}</span>`).join('')}<a href="/p#/groups">分组管理 ›</a></div>
+    </div>
+    <div class="group-grid">${cards}</div>
+  </section>`;
+}
+function accessStripHTML(accessUrls) {
+  if (!accessUrls) return '';
+  const items = [
+    { label: '本机', url: accessUrls.local },
+    ...(accessUrls.lan || []).map(u => ({ label: '局域网', url: u })),
+    ...(accessUrls.tailscale || []).map(u => ({ label: 'Tailscale', url: u })),
+    ...(accessUrls.tunnel ? [{ label: '公网隧道', url: accessUrls.tunnel }] : []),
+  ].filter(x => x.url);
+  if (!items.length) return '';
+  return `<div class="panel access-bar"><strong>多设备访问</strong>${items.map(x => `<button type="button" class="access-chip" data-copy-url="${esc(x.url)}" title="点击复制">${esc(x.label)}：${esc(x.url)}</button>`).join('')}<span>${accessUrls.keyRequired ? '首次打开需带口令参数（系统页可查说明）' : ''}</span></div>`;
 }
 function render() {
   const eps = O.episodes, days = O.site.days, h = O.health, now = Date.now();
@@ -361,10 +416,20 @@ function render() {
   const off = new Set((h.platforms || []).filter(p => p.disabled).map(p => p.id));
   if (!(h.platforms || []).some(p => p.id === 'wechat')) off.add('wechat');
   const dyRows = (h.platforms || []).filter(p => !p.disabled && p.id.startsWith('douyin@'));
+  const xhRows = (h.platforms || []).filter(p => !p.disabled && (p.id === 'xhs' || p.id.startsWith('xhs@')));
+  const blRows = (h.platforms || []).filter(p => !p.disabled && (p.id === 'bilibili' || p.id.startsWith('bilibili@')));
   for (const r of h.platforms || []) if (r.id && r.name) PN[r.id] = r.name;
-  const expandDy = (list) => list.flatMap(p => p === 'douyin' && dyRows.length ? dyRows.map(r => r.id) : [p]);
-  PL = expandDy(PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')));
-  FANP = expandDy(FANP_ALL.filter(p => !off.has(p)));
+  const expandPlat = (list) => list.flatMap(p => {
+    if (p === 'douyin' && dyRows.length) return dyRows.map(r => r.id);
+    if (p === 'xhs' && xhRows.length > 1) return xhRows.map(r => r.id);
+    if (p === 'bilibili' && blRows.length > 1) return blRows.map(r => r.id);
+    return [p];
+  });
+  const activeGroupObj = ACTIVE_GROUP !== 'all' ? (O.groups || []).find(g => g.id === ACTIVE_GROUP) : null;
+  const groupSet = activeGroupObj ? new Set(activeGroupObj.targetIds || []) : null;
+  PL = expandPlat(PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')));
+  FANP = expandPlat(FANP_ALL.filter(p => !off.has(p)));
+  const cardPlats = groupSet ? PL.filter(p => groupSet.has(p)) : PL;
   if (O.siteOn) { if (O.siteName) PN.zsz = O.siteName; if (O.siteLogo) LOGO.zsz = { img: '/site-logo' }; }
   F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total;
   // 大卡轮播：没全部发完的期 + 48 小时内刚发的期，按发布时间排；默认停在「最近刚发的」，没有就停在「最快要发的」
@@ -400,27 +465,30 @@ function render() {
   const f0 = O.feed[0];
   $('#screen').innerHTML = `
   <div class="top"><div class="logo">麦田</div><div class="tag">内容与粉丝监控</div>
-    <div class="nav"><a class="on" href="/">大屏</a><a href="/p#/traffic">流量</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a><a href="/p#/system">系统</a></div>
+    <div class="nav"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a><a href="/p#/system">系统</a></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">NAS ${h.nas ? '已挂载' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
     <div class="clock" id="clock"></div></div>
+
+  ${groupSectionHTML(O.groups || [], O.accessUrls)}
 
   <div class="r1">
     <div class="panel hero" id="hero">${hero}</div>
     <div class="panel fans"><div class="ph"><h3>粉丝</h3><span class="note">${FANP.length} 个平台合计，不含知识站</span></div>
       <div class="headline"><div class="val xl">${fmt(fansTotal)}</div><div class="g">${gp('今日', g1.length ? g1.reduce((a, b) => a + b, 0) : null)}${gp('近 7 天', g7.length ? g7.reduce((a, b) => a + b, 0) : null)}${gp('近 30 天', g30.length ? g30.reduce((a, b) => a + b, 0) : null)}</div></div>
       <div class="fans-comp"><div class="comp-bar">${compSegs || '<i></i>'}</div><div class="comp-legend">${compLegend}</div></div>
-      <div class="ph" style="margin:8px 0 2px;flex-wrap:wrap;row-gap:2px"><h3 style="font-size:12px;color:var(--t2);font-weight:500;white-space:nowrap;flex:1 1 100%">粉丝走势 · 近 30 天（各平台堆叠）</h3><span class="note" style="flex:1 1 100%;text-align:left;font-size:9.5px;white-space:nowrap;overflow:hidden">${FANP.filter(p => gainN(p, 2) != null).map(p => `<i class="sw" style="width:7px;height:7px;margin:0 4px 0 8px;background:var(--p-${p})"></i>${PN[p]}`).join('')}</span></div>
+      <div class="ph" style="margin:8px 0 2px;flex-wrap:wrap;row-gap:2px"><h3 style="font-size:12px;color:var(--t2);font-weight:500;white-space:nowrap;flex:1 1 100%">粉丝走势 · 近 30 天（各平台堆叠）</h3><span class="note" style="flex:1 1 100%;text-align:left;font-size:9.5px;white-space:nowrap;overflow:hidden">${FANP.filter(p => gainN(p, 2) != null).map(p => `<i class="sw" style="width:7px;height:7px;margin:0 4px 0 8px;background:var(--p-${String(p).split('@')[0]})"></i>${esc(PN[p] || p)}`).join('')}</span></div>
       <div class="pb chart" id="c-fans"></div>
       <div class="cap"><span class="ht">${noHist.length ? `${noHist.map(p => PN[p]).join('、')}后台不给历史，从今天开始记；涨跌只统计${cover7.map(p => PN[p]).join('、') || '有历史的平台'}` : '全部平台都有记录'}</span></div></div>
     <div class="panel"><div class="ph"><h3>数据分析</h3><span class="note">按规则自动算，每天更新</span></div><div class="pb ins">${insights(cur, ref)}</div></div>
   </div>
 
-  <div class="cards" style="--n:${PL.length}">${PL.map(card).join('')}</div>
+  <div class="cards" style="--n:${cardPlats.length}">${cardPlats.map(card).join('')}</div>
 
   ${O.siteOn && O.siteSalesOnly ? salesDashboard() : ''}
   ${O.siteOn && !O.siteSalesOnly ? `  <a class="panel strip" href="/p#/convert"><h3>${esc(PN.zsz)} · 近 7 天</h3><span>新注册<b>${fmt(sum(l7, 'reg'))}</b></span><span>新会员<b>${fmt(sum(l7, 'vip'))}</b></span><span>订单<b>${fmt(sum(l7, 'orders'))}</b></span><span>收入<b>¥${fmt(sum(l7, 'revenue'))}</b></span>
-    <span class="feedline">${f0 ? `最近动态：${pad(new Date(f0.ts).getHours())}:${pad(new Date(f0.ts).getMinutes())} ${f0.nick ? '「' + esc(f0.nick) + '」' : ''}${esc(f0.platform)} ${esc(f0.action)}${f0.result ? ' · ' + esc(f0.result) : ''}` : ''}</span><span class="go">转化详情 ›</span></a>` : ''}`;
+    <span class="feedline">${f0 ? `最近动态：${pad(new Date(f0.ts).getHours())}:${pad(new Date(f0.ts).getMinutes())} ${f0.nick ? '「' + esc(f0.nick) + '」' : ''}${esc(f0.platform)} ${esc(f0.action)}${f0.result ? ' · ' + esc(f0.result) : ''}` : ''}</span><span class="go">转化详情 ›</span></a>` : ''}
+  ${accessStripHTML(O.accessUrls)}`;
   draw(); tick(); fixTabs(); const h0 = document.querySelector('.hero h2'), busy0 = fitH(); const dur0 = (h0 && parseFloat(getComputedStyle(h0).getPropertyValue('--dur'))) || 12; PAUSE = Date.now() + (busy0 ? Math.max(9000, dur0 * 1000 + 1500) : 9000); if (!render.done) { render.done = true; countUp(); }
 }
 function draw() { if (!O) return; const ins = document.querySelector('.ins'); if (ins && innerWidth > 1100) { [...ins.children].forEach(c => c.style.display = ''); for (let k = ins.children.length - 1; k > 0 && ins.scrollHeight > ins.clientHeight + 2; k--) ins.children[k].style.display = 'none'; } const el = $('#c-fans'); if (!el) return; drawFans(el, daysBack(30), Object.fromEntries(O.episodes.filter(e => e.schedule).map(e => [e.schedule.slice(0, 10), e.nick]))); }
@@ -463,6 +531,15 @@ if (matchMedia('(hover:hover)').matches) {
   });
 }
 load(); setInterval(tick, 1000); setInterval(() => { if (!document.hidden) load(); }, 60000);
+document.addEventListener('click', async (e) => {
+  const gf = e.target.closest && e.target.closest('[data-group-filter]');
+  if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; render(); return; }
+  const cu = e.target.closest && e.target.closest('[data-copy-url]');
+  if (cu) {
+    const u = cu.dataset.copyUrl, old = cu.textContent;
+    try { await navigator.clipboard.writeText(u); cu.textContent = '已复制 ✓'; setTimeout(() => { cu.textContent = old; }, 1500); } catch {}
+  }
+});
 </script>
 </body>
 </html>

@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { accountsOf } from './targets.mjs';
 import { douyinAccountsOf, planCcbagImport } from './douyin-accounts.mjs';
+import { xhsAccountsOf } from './xhs-accounts.mjs';
+import { groupsOf, planGroupProvision, normalizeGroupAccountRef, MATRIX_ALL_PLATFORMS } from './groups.mjs';
 import { config, CFG } from './feishu.mjs';
 import * as drv from './driver.mjs';
 
@@ -180,6 +182,146 @@ export function syncDouyinFromCcbag(ccbagPath) {
   writeConfigAtomic(cfgPath, updated);
   config.douyinAccounts = plan.douyinAccounts;
   return { douyinAccounts: douyinAccountView(updated), added: plan.added, updated: plan.updated };
+}
+
+// ---------- 小红书多账号 ----------
+export class InvalidXhsAccounts extends Error {}
+
+export function xhsAccountView(cfg = config) {
+  return xhsAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, note, enabled }) => ({
+    id, name, nickname, note, enabled,
+  }));
+}
+
+export function replaceXhsAccounts(cfg, body) {
+  const fields = ['id', 'name', 'nickname', 'note', 'enabled'];
+  if (!isObject(body) || body.action !== 'replace' || Object.keys(body).some(k => k !== 'action' && k !== 'xhsAccounts') || !Array.isArray(body.xhsAccounts)) {
+    throw new InvalidXhsAccounts('小红书账号设置格式无效');
+  }
+  const old = cfg.xhsAccounts ?? [];
+  if (!Array.isArray(old)) throw new InvalidXhsAccounts('现有小红书账号设置无效，请检查 config.json');
+  const previous = new Map(old.map(a => [a?.id, a]));
+  const ids = new Set();
+  const next = body.xhsAccounts.map(a => {
+    if (!isObject(a) || Object.keys(a).some(k => !fields.includes(k)) || typeof a.id !== 'string' || typeof a.name !== 'string' || typeof a.enabled !== 'boolean' || ids.has(a.id)) {
+      throw new InvalidXhsAccounts('小红书账号字段无效或账号重复');
+    }
+    if (a.nickname !== undefined && typeof a.nickname !== 'string') throw new InvalidXhsAccounts('小红书期望昵称无效');
+    if (a.note !== undefined && typeof a.note !== 'string') throw new InvalidXhsAccounts('小红书账号备注无效');
+    ids.add(a.id);
+    const prev = previous.get(a.id) || {};
+    const row = {
+      ...prev,
+      id: a.id.trim(),
+      name: a.name.trim(),
+      nickname: (a.nickname ?? prev.nickname ?? '').trim(),
+      note: (a.note ?? prev.note ?? '').trim(),
+      enabled: a.enabled,
+    };
+    delete row.removed;
+    return row;
+  });
+  for (const a of old) {
+    if (!a || !isObject(a)) throw new InvalidXhsAccounts('现有小红书账号设置无效，请检查 config.json');
+    if (!ids.has(a.id)) next.push({ ...a, removed: true });
+  }
+  try { xhsAccountsOf({ ...cfg, xhsAccounts: next }); }
+  catch (e) { throw new InvalidXhsAccounts(e.message); }
+  return next;
+}
+
+export function saveXhsAccounts(body) {
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const next = replaceXhsAccounts(disk, body);
+  const updated = { ...disk, xhsAccounts: next };
+  writeConfigAtomic(cfgPath, updated);
+  config.xhsAccounts = next;
+  return { xhsAccounts: xhsAccountView(updated) };
+}
+
+// ---------- 矩阵账号分组 ----------
+export class InvalidGroups extends Error {}
+
+export function groupConfigView(cfg = config) {
+  return groupsOf(cfg).filter(g => !g.removed).map(({ id, name, topic, note, enabled, accounts }) => ({
+    id, name, topic, note, enabled, accounts,
+  }));
+}
+
+export function replaceGroups(cfg, body) {
+  const fields = ['id', 'name', 'topic', 'note', 'enabled', 'accounts'];
+  if (!isObject(body) || body.action !== 'replace' || Object.keys(body).some(k => k !== 'action' && k !== 'groups') || !Array.isArray(body.groups)) {
+    throw new InvalidGroups('矩阵分组格式无效');
+  }
+  const old = cfg.groups ?? [];
+  if (!Array.isArray(old)) throw new InvalidGroups('现有矩阵分组配置无效，请检查 config.json');
+  const previous = new Map(old.map(g => [g?.id, g]));
+  const ids = new Set();
+  const next = body.groups.map(g => {
+    if (!isObject(g) || Object.keys(g).some(k => !fields.includes(k)) || typeof g.id !== 'string' || typeof g.name !== 'string' || (g.enabled !== undefined && typeof g.enabled !== 'boolean') || ids.has(g.id)) {
+      throw new InvalidGroups('分组字段无效或分组重复');
+    }
+    if (g.topic !== undefined && typeof g.topic !== 'string') throw new InvalidGroups('分组内容定位无效');
+    if (g.note !== undefined && typeof g.note !== 'string') throw new InvalidGroups('分组备注无效');
+    if (g.accounts !== undefined && !isObject(g.accounts)) throw new InvalidGroups('分组账号映射格式无效');
+    const cleanAccounts = {};
+    for (const [plat, ref] of Object.entries(g.accounts || {})) {
+      if (!MATRIX_ALL_PLATFORMS.includes(plat)) throw new InvalidGroups(`分组不支持平台：${plat}`);
+      if (ref == null || String(ref).trim() === '') continue;
+      const norm = normalizeGroupAccountRef(plat, ref);
+      if (norm) cleanAccounts[plat] = norm.accountId;
+    }
+    ids.add(g.id);
+    const prev = previous.get(g.id) || {};
+    const row = {
+      ...prev,
+      id: g.id.trim(),
+      name: g.name.trim(),
+      topic: (g.topic ?? prev.topic ?? '').trim(),
+      note: (g.note ?? prev.note ?? '').trim(),
+      enabled: g.enabled !== false,
+      accounts: cleanAccounts,
+    };
+    delete row.removed;
+    return row;
+  });
+  for (const g of old) {
+    if (!g || !isObject(g)) throw new InvalidGroups('现有矩阵分组配置无效，请检查 config.json');
+    if (!ids.has(g.id)) next.push({ ...g, removed: true });
+  }
+  try { groupsOf({ ...cfg, groups: next }); }
+  catch (e) { throw new InvalidGroups(e.message); }
+  return next;
+}
+
+export function saveGroups(body) {
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const next = replaceGroups(disk, body);
+  const updated = { ...disk, groups: next };
+  writeConfigAtomic(cfgPath, updated);
+  config.groups = next;
+  return { groups: groupConfigView(updated) };
+}
+
+export function provisionGroupAndSave(body) {
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  let updated;
+  try { updated = planGroupProvision(disk, body); }
+  catch (e) { throw new InvalidGroups(e.message); }
+  writeConfigAtomic(cfgPath, updated);
+  config.douyinAccounts = updated.douyinAccounts;
+  config.xhsAccounts = updated.xhsAccounts;
+  config.bilibiliAccounts = updated.bilibiliAccounts;
+  config.groups = updated.groups;
+  return {
+    groups: groupConfigView(updated),
+    douyinAccounts: douyinAccountView(updated),
+    xhsAccounts: xhsAccountView(updated),
+    bilibiliAccounts: bilibiliAccountView(updated),
+  };
 }
 
 // ---------- 测试（只读，用调用方给的字段，不写库） ----------

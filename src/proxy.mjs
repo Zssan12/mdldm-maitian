@@ -297,8 +297,8 @@ export function resolveBrowserProxyPlan(proxyConfig, options = {}, defaultBrowse
   const isIsolated = (defaultBrowser.chromePort && targetPort !== defaultBrowser.chromePort)
     || (defaultBrowser.chromeProfile && targetProfile && targetProfile !== defaultBrowser.chromeProfile);
   const id = String(options.id || '');
-  const isDomesticOnlyPlatform = options.platform === 'douyin' || options.platform === 'bilibili'
-    || id.startsWith('douyin@') || id.startsWith('bilibili@');
+  const isDomesticOnlyPlatform = options.platform === 'douyin' || options.platform === 'bilibili' || options.platform === 'xhs'
+    || id.startsWith('douyin@') || id.startsWith('bilibili@') || id.startsWith('xhs@');
   const useDomesticDirect = options.proxyMode === 'domestic'
     || (options.proxyMode !== 'split' && isIsolated && isDomesticOnlyPlatform);
 

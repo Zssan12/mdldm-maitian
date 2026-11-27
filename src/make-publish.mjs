@@ -18,14 +18,16 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { validateBundle } from './validate.mjs';
+import { applyGroupToPlatforms } from './groups.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const require_ = opt('--require') || process.env.PUBLISH_REQUIRE_TAG || '';   // 每个平台必带的标签（比如账号名），可不填
 const scheduleArg = opt('--schedule');
 const douyinAccountArg = opt('--douyin');
+const groupArg = opt('--group');
 const [mdPath, dir] = args;
-if (!mdPath || !dir) { console.error('用法：node src/make-publish.mjs <发布素材.md> <工程目录> [--douyin 账号id] [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
+if (!mdPath || !dir) { console.error('用法：node src/make-publish.mjs <发布素材.md> <工程目录> [--group 分组id] [--douyin 账号id] [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
 
 const md = readFileSync(mdPath, 'utf8').replace(/\r\n/g, '\n');
 const clean = (s) => s.split('\n').map(l => l.replace(/\s+$/, '')).join('\n').trim();
@@ -109,10 +111,21 @@ if (video) {
   try { durationSec = Math.round(+execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', join(dir, video)]).toString().trim()); } catch { /* 没装 ffprobe */ }
 }
 
+const groupTarget = groupArg || header('分组');
+let resolvedPlatforms = platforms;
+if (groupTarget) {
+  const cfgPath = process.env.MAITIAN_CONFIG || join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
+  if (existsSync(cfgPath)) {
+    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+    resolvedPlatforms = applyGroupToPlatforms(cfg, platforms, groupTarget);
+  }
+}
+
 const out = {
   version: 1,
   id: basename(dir),
   ...(episode ? { episode } : {}),
+  ...(groupTarget ? { group: groupTarget } : {}),
   name: title,
   source: mdPath.replace(/^.*?\/doc\//, ''),
   ...(files.includes('发布素材.md') ? { source_backup: '发布素材.md' } : {}),
@@ -122,7 +135,7 @@ const out = {
   requiredTags: require_ ? [require_] : [],
   ...(schedule ? { schedule } : {}),
   covers,
-  platforms,
+  platforms: resolvedPlatforms,
 };
 // 本机私有扩展（不提交）：可以往 out.platforms 里加自己的平台
 const localExt = join(dirname(fileURLToPath(import.meta.url)), 'make-publish.local.mjs');

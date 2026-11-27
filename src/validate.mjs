@@ -98,11 +98,11 @@ export async function validateBundle(b, files, dir = null) {
   const { validate, PLATFORMS, len, source } = await loadRuleEngine();
   const errors = [], warnings = [];
 
-  // 将 douyin@<id> 规范化到标准 douyin 键逐个送入规则引擎，兼容商店插件 bundle.js
+  // 将 <platform>@<id> 规范化到标准平台键逐个送入规则引擎，兼容商店插件 bundle.js
   const basePlatforms = {};
-  const extraDouyins = [];
+  const extraTargets = [];
   for (const [id, p] of Object.entries(b.platforms || {})) {
-    if (String(id).startsWith('douyin@')) extraDouyins.push([id, p]);
+    if (String(id).includes('@')) extraTargets.push([id, p]);
     else basePlatforms[id] = p;
   }
 
@@ -111,9 +111,10 @@ export async function validateBundle(b, files, dir = null) {
     errors.push(...(r.errors || []));
     warnings.push(...(r.warnings || []));
   }
-  for (const [id, p] of extraDouyins) {
+  for (const [id, p] of extraTargets) {
     if (p?.skip) continue;
-    const r = validate({ ...b, platforms: { douyin: p } }, files);
+    const base = String(id).split('@')[0];
+    const r = validate({ ...b, platforms: { [base]: p } }, files);
     errors.push(...(r.errors || []).map(e => e.includes(id) ? e : `[${id}] ${e}`));
     warnings.push(...(r.warnings || []).map(w => w.includes(id) ? w : `[${id}] ${w}`));
   }

@@ -21,6 +21,32 @@
     { "id": "jieguang", "name": "借光", "nickname": "借光", "note": "主抖音号", "enabled": true },
     { "id": "hao2", "name": "号2", "nickname": "", "note": "副抖音号（扫码后填期望页面昵称）", "enabled": true }
   ],
+  "xhsAccounts": [
+    { "id": "default", "name": "借光", "nickname": "", "note": "借光组小红书（默认资料夹）", "enabled": true },
+    { "id": "hao2", "name": "号2", "nickname": "", "note": "号2 独立小红书", "enabled": true }
+  ],
+  "bilibiliAccounts": [
+    { "id": "default", "name": "借光", "uid": "", "enabled": true },
+    { "id": "hao2", "name": "号2", "uid": "", "enabled": true }
+  ],
+  "groups": [
+    {
+      "id": "jieguang",
+      "name": "借光组",
+      "topic": "借光主内容",
+      "note": "抖音+小红书+B站矩阵第1组",
+      "enabled": true,
+      "accounts": { "douyin": "jieguang", "xhs": "default", "bilibili": "default" }
+    },
+    {
+      "id": "hao2",
+      "name": "号2组",
+      "topic": "号2内容方向",
+      "note": "抖音+小红书+B站矩阵第2组",
+      "enabled": true,
+      "accounts": { "douyin": "hao2", "xhs": "hao2", "bilibili": "hao2" }
+    }
+  ],
 
   "rootPath": "/Volumes/<NAS 共享名>/视频导出",
   "nasUrl": "smb://<用户名>@<NAS 地址>/<共享名>",
