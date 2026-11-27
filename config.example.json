@@ -12,6 +12,7 @@
   "chrome": { "muteAudio": true },
   "proxy": {
     "enabled": false,
+    "listenPort": 17898,
     "domesticPort": 7897,
     "overseasPort": 17897
   },
