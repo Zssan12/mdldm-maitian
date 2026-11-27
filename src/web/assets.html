@@ -180,6 +180,11 @@
     <div class="panel assets-toolbar">
       <div class="assets-filters">
         <input id="tlSearch" class="assets-search" type="search" placeholder="搜索片名 / 项目 / 题材…" />
+        <select id="tlLocation" aria-label="成片位置">
+          <option value="local" selected>仅本机</option>
+          <option value="all">本机+云盘</option>
+          <option value="cloud">仅云盘</option>
+        </select>
         <select id="tlGenre" aria-label="题材筛选"><option value="">全部题材</option></select>
         <div class="stage-chips" id="tlFilterChips">
           <button type="button" class="chip-btn active" data-tl-filter="all">全部成片</button>
@@ -427,6 +432,10 @@ const state = {
   page: 1,
   tlPage: 1,
   tlFilter: 'all',
+  tlProject: '',
+  tlAutoFallback: null,
+  mediaProject: '',
+  projectsByName: {},
   // 来源：沿用 media_hub DEFAULT_PAGE_SIZE = 24
   pageSize: 24,
   meta: { genres: [], stages: [] },
@@ -666,9 +675,12 @@ function renderStackCard(stack, serverNow) {
         <img loading="lazy" src="${API_BASE}/items/${p.id}/thumb" alt="${esc(p.filename)}" />
         <div class="pill-row">
           <span class="mpill latest-pill">${stack.is_unwatched ? '<i class="new-dot" title="未看新片"></i>' : ''}最新 · ${esc(relTime)}</span>
-          ${stack.has_final
-            ? '<span class="mpill ok">✓ 已定稿</span>'
-            : `<span class="mpill ${stageClass(p.stage)}">${esc(p.stage)}</span>`}
+          <div style="display:flex;gap:4px;align-items:center;">
+            ${p.location === 'cloud' ? '<span class="mpill cloud">云端归档</span>' : ''}
+            ${stack.has_final
+              ? '<span class="mpill ok">✓ 已定稿</span>'
+              : `<span class="mpill ${stageClass(p.stage)}">${esc(p.stage)}</span>`}
+          </div>
         </div>
         <div class="pill-bottom">
           ${fmtBadge ? `<span class="mpill fmt">${esc(fmtBadge)}</span>` : '<span></span>'}
@@ -723,15 +735,31 @@ async function toggleFinal(itemId, nextFinal) {
 }
 
 async function loadTimeline() {
+  const loc = byId('tlLocation').value || 'local';
   const qs = new URLSearchParams({
-    location: 'local',
+    location: loc,
     genre: byId('tlGenre').value,
-    search: byId('tlSearch').value.trim(),
+    project: state.tlProject,
+    search: state.tlProject ? '' : byId('tlSearch').value.trim(),
     filter: state.tlFilter,
     page: String(state.tlPage),
     page_size: String(state.pageSize),
   });
   const data = await mapi('/timeline?' + qs.toString());
+  if (state.tlAutoFallback && data.total === 0) {
+    const projMeta = state.tlAutoFallback;
+    state.tlAutoFallback = null;
+    if (loc === 'local' && Number(projMeta.cloud_finals || 0) > 0) {
+      byId('tlLocation').value = 'all';
+      toast(`「${projMeta.project}」成片已归档云盘，已自动切到本机+云盘展示`);
+      return loadTimeline();
+    }
+    if (Number(projMeta.local_count || 0) > 0 || Number(projMeta.cloud_count || 0) > 0) {
+      openProjectMediaFallback(projMeta);
+      return;
+    }
+  }
+  state.tlAutoFallback = null;
   state.tlSummary = {
     total_stacks: data.total_stacks,
     unwatched_count: data.unwatched_count,
@@ -840,11 +868,12 @@ async function loadMedia() {
   const qs = new URLSearchParams({
     location: byId('qLocation').value,
     genre: byId('qGenre').value,
+    project: state.mediaProject,
     stage: byId('qStage').value,
     media_type: byId('qType').value,
     sync_status: byId('qSync').value,
     sort: byId('qSort').value,
-    search: byId('qSearch').value.trim(),
+    search: state.mediaProject ? '' : byId('qSearch').value.trim(),
     page: String(state.page),
     page_size: String(state.pageSize),
   });
@@ -1121,8 +1150,28 @@ async function startUpload() {
   syncUploadButton();
 }
 
+function openProjectMediaFallback(projMeta) {
+  const name = projMeta.project;
+  state.mediaProject = name;
+  byId('qSearch').value = name;
+  byId('qLocation').value = Number(projMeta.local_count || 0) > 0
+    ? (Number(projMeta.cloud_count || 0) > 0 ? 'all' : 'local')
+    : 'cloud';
+  byId('qGenre').value = '';
+  byId('qStage').value = '';
+  byId('qType').value = Number(projMeta.local_videos || 0) > 0 ? 'video' : '';
+  byId('qSync').value = '';
+  byId('qSort').value = 'smart';
+  state.page = 1;
+  renderStageChips();
+  toast(`「${name}」暂无成片记录，已切到全部素材展示相关文件`);
+  switchTab('media');
+}
+
 async function loadProjects() {
   const { projects } = await mapi('/projects');
+  state.projectsByName = {};
+  for (const p of projects) state.projectsByName[p.project] = p;
   byId('projectsBody').innerHTML = projects.map(p => `
     <tr>
       <td><strong>${esc(p.project)}</strong></td>
@@ -1137,8 +1186,20 @@ async function loadProjects() {
   `).join('') || '<tr><td colspan="8" style="color:var(--t3)">暂无项目统计</td></tr>';
   document.querySelectorAll('[data-filter-proj]').forEach(btn => {
     btn.onclick = () => {
-      byId('tlSearch').value = btn.dataset.filterProj;
+      const name = btn.dataset.filterProj;
+      const p = state.projectsByName[name] || { project: name };
+      if (Number(p.local_finals || 0) === 0 && Number(p.cloud_finals || 0) === 0 && (Number(p.local_count || 0) > 0 || Number(p.cloud_count || 0) > 0)) {
+        openProjectMediaFallback(p);
+        return;
+      }
+      byId('tlSearch').value = name;
+      byId('tlGenre').value = '';
+      byId('tlLocation').value = Number(p.local_finals || 0) > 0 ? 'local' : (Number(p.cloud_finals || 0) > 0 ? 'all' : 'local');
+      state.tlProject = name;
+      state.tlAutoFallback = p;
+      state.tlFilter = 'all';
       state.tlPage = 1;
+      renderTlFilterChips();
       switchTab('latest');
     };
   });
@@ -1371,20 +1432,27 @@ function bindEvents() {
   document.querySelectorAll('.subtab').forEach(b => {
     b.onclick = () => switchTab(b.dataset.tab);
   });
-  byId('tlSearch').onkeydown = (e) => { if (e.key === 'Enter') { state.tlPage = 1; loadTimeline(); } };
-  byId('tlGenre').onchange = () => { state.tlPage = 1; loadTimeline(); };
+  byId('tlSearch').oninput = () => { state.tlProject = ''; state.tlAutoFallback = null; };
+  byId('tlSearch').onkeydown = (e) => { if (e.key === 'Enter') { state.tlProject = ''; state.tlAutoFallback = null; state.tlPage = 1; loadTimeline(); } };
+  byId('tlLocation').onchange = () => { state.tlAutoFallback = null; state.tlPage = 1; loadTimeline(); };
+  byId('tlGenre').onchange = () => { state.tlAutoFallback = null; state.tlPage = 1; loadTimeline(); };
   byId('btnTlReset').onclick = () => {
     byId('tlSearch').value = '';
+    byId('tlLocation').value = 'local';
     byId('tlGenre').value = '';
+    state.tlProject = '';
+    state.tlAutoFallback = null;
     state.tlFilter = 'all';
     state.tlPage = 1;
     renderTlFilterChips();
     loadTimeline();
   };
 
+  byId('qSearch').oninput = () => { state.mediaProject = ''; };
   byId('btnApplyFilter').onclick = () => { state.page = 1; renderStageChips(); loadMedia(); };
   byId('btnResetFilter').onclick = () => {
     byId('qSearch').value = '';
+    state.mediaProject = '';
     byId('qLocation').value = 'local';
     byId('qGenre').value = '';
     byId('qStage').value = '';

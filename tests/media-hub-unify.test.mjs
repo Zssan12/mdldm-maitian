@@ -173,13 +173,22 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
   assert.match(html, /全选全部匹配/);
   assert.match(html, /cleanupSelectionBar/);
   assert.match(html, /select_all:\s*true/);
+  assert.match(html, /id="tlLocation"/);
+  assert.match(html, /openProjectMediaFallback/);
   assert.doesNotMatch(html, /127\.0\.0\.1:8790/);
 
-  // 4. board.html and mt.js both expose /assets navigation link
+  // 4. board.html, pages.html and mt.js expose /assets nav link and 「发布工程目录 可读/读不到」 wording
   const boardHtml = fs.readFileSync(path.join(ROOT, 'src/web/board.html'), 'utf8');
+  const pagesHtml = fs.readFileSync(path.join(ROOT, 'src/web/pages.html'), 'utf8');
   const mtJs = fs.readFileSync(path.join(ROOT, 'src/web/mt.js'), 'utf8');
   assert.match(boardHtml, /href="\/assets">素材<\/a>/);
   assert.match(mtJs, /\['\/assets', '素材', 'assets'\]/);
+  assert.match(boardHtml, /发布工程目录 \$\{h\.nas \? '可读' : '读不到'\}/);
+  assert.match(mtJs, /发布工程目录 \$\{h\.nas \? '可读' : '读不到'\}/);
+  assert.match(pagesHtml, /tile\('发布工程目录', h\.nas \? '可读' : '读不到'/);
+  assert.doesNotMatch(boardHtml, /NAS \$\{h\.nas/);
+  assert.doesNotMatch(mtJs, /NAS \$\{h\.nas/);
+  assert.doesNotMatch(pagesHtml, /tile\('NAS',/);
 
   // 5. Proxied GET with query string & cookie stripping (including /timeline and /finals)
   const listRes = await fetch(`${base}/assets/api/items?page=1&sort=smart`, { headers: auth });
