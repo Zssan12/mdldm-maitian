@@ -4,7 +4,7 @@ import https from 'node:https';
 
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH']);
 const FORWARD_REQ_HEADERS = ['content-type', 'content-length', 'range', 'if-range', 'if-modified-since', 'if-none-match', 'accept'];
-const FORWARD_RES_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified'];
+const FORWARD_RES_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified', 'content-disposition'];
 
 function sendJson(res, status, payload) {
   if (res.headersSent || res.writableEnded) return;

@@ -515,6 +515,9 @@ async function handle(req, res) {
 export function startWeb({ retryBind = false, onFatalError = null } = {}) {
   const reqHandler = (req, res) => { handle(req, res).catch((e) => { try { send(res, 500, { error: e.message }); } catch {} }); };
   const srv = http.createServer(reqHandler);
+  // 手机经 Tailscale 上传大视频进云盘，Node 默认 300 秒收完请求体的限制会掐断，放宽到 1 小时
+  const REQUEST_TIMEOUT_MS = 3600_000;
+  srv.requestTimeout = REQUEST_TIMEOUT_MS;
   const extraServers = [];
   initLogin(ROOT);
   let attempts = 0;
@@ -539,6 +542,7 @@ export function startWeb({ retryBind = false, onFatalError = null } = {}) {
     srv.listen(W.port, '127.0.0.1', () => {
       for (const ip of lanAddrs()) {
         const s2 = http.createServer(reqHandler);
+        s2.requestTimeout = REQUEST_TIMEOUT_MS;
         s2.on('error', () => {});
         s2.listen(W.port, ip);
         extraServers.push(s2);

@@ -106,6 +106,17 @@
   .btn.dang{background:var(--crit-bg);color:var(--crit)}.btn.dang:hover{background:#fad5d9}
   .modal-backdrop{position:fixed;inset:0;background:rgba(16,20,28,.58);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
   .modal-backdrop.open{display:flex}
+  .upload-modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:520px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+  .upload-modal label{font-size:12px;font-weight:600;color:var(--t2)}
+  .upload-modal select,.upload-modal input[type=text]{font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:#fff;width:100%;box-sizing:border-box}
+  .upload-pick{display:block;text-align:center;padding:22px 12px;border:2px dashed var(--line2);border-radius:14px;color:var(--t2);font-size:14px;cursor:pointer}
+  .upload-list{display:flex;flex-direction:column;gap:8px}
+  .upload-row{font-size:12.5px;display:flex;flex-direction:column;gap:4px}
+  .upload-row .nm{display:flex;justify-content:space-between;gap:8px;word-break:break-all}
+  .upload-bar{height:6px;border-radius:3px;background:var(--bg);overflow:hidden}
+  .upload-bar i{display:block;height:100%;width:0;background:var(--t1);transition:width .2s}
+  .upload-row.ok .upload-bar i{background:var(--good)}
+  .upload-row.err .nm b{color:var(--crit)}
   .modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:980px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
   .player-box{background:#0e121a;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:300px}
   .player-box video,.player-box img{width:100%;max-height:520px;object-fit:contain;display:block}
@@ -144,6 +155,7 @@
     </div>
     <div class="assets-ops">
       <span id="healthBadge" class="light">加载中…</span>
+      <button type="button" class="btn pri" id="btnOpenUpload">上传素材</button>
       <button type="button" class="btn" id="btnScan">增量扫描</button>
       <button type="button" class="btn" id="btnRefreshCloud">同步云盘</button>
     </div>
@@ -352,6 +364,7 @@
         <button type="button" class="btn" id="btnCloseModal">关闭</button>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;" id="modalStatusActions">
+        <button type="button" class="btn pri" id="btnModalDownload">下载</button>
         <button type="button" class="btn" id="btnModalWatch">标记已看</button>
         <button type="button" class="btn suc" id="btnModalFinal">设为定稿</button>
       </div>
@@ -384,6 +397,24 @@
         <button type="button" class="btn dang" id="btnTrashOne">移入回收区</button>
       </div>
     </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="uploadModal">
+  <div class="upload-modal">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <strong style="font-size:16px">上传素材到云盘</strong>
+      <button type="button" class="btn" id="btnCloseUpload">关闭</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--t2)">直接存进云盘「素材库/仓库/」，和用云盘 App 传是同一位置。</div>
+    <label for="upFolder">放到哪个文件夹</label>
+    <select id="upFolder"><option value="">正在读取云盘文件夹…</option></select>
+    <label for="upNewFolder">新商品？在上面文件夹下新建（可不填）</label>
+    <input id="upNewFolder" type="text" placeholder="例如：溜溜梅" />
+    <label class="upload-pick" for="upFiles" id="upPickLabel">点这里选视频或图片（可多选）</label>
+    <input id="upFiles" type="file" multiple accept="video/*,image/*" class="hidden" />
+    <div class="upload-list" id="upList"></div>
+    <button type="button" class="btn pri" id="btnStartUpload" disabled>开始上传</button>
   </div>
 </div>
 
@@ -991,6 +1022,105 @@ function closeDetail() {
   state.currentStack = null;
 }
 
+async function downloadItem(item) {
+  const url = `${API_BASE}/items/${item.id}/download`;
+  const btn = byId('btnModalDownload');
+  const shareable = window.isSecureContext && navigator.canShare && /iPhone|iPad|iPod/.test(navigator.userAgent);
+  if (!shareable) {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return;
+  }
+  // iPhone 走系统分享面板，可选「存储视频」进相册
+  const old = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = '正在取文件…';
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || ('HTTP ' + res.status));
+    const blob = await res.blob();
+    const file = new File([blob], item.filename, { type: blob.type || 'application/octet-stream' });
+    if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file] });
+    else location.href = url;
+  } catch (e) {
+    if (e.name !== 'AbortError') alert('下载失败：' + e.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = old;
+  }
+}
+
+const upload = { files: [], busy: false };
+
+async function openUpload() {
+  byId('uploadModal').classList.add('open');
+  const sel = byId('upFolder');
+  try {
+    const { folders } = await mapi('/upload/folders');
+    sel.innerHTML = folders.map(f => `<option value="${esc(f)}">仓库/${esc(f)}</option>`).join('') || '<option value="">仓库下还没有文件夹</option>';
+  } catch (e) {
+    sel.innerHTML = `<option value="">读取失败：${esc(e.message)}</option>`;
+  }
+  syncUploadButton();
+}
+
+function syncUploadButton() {
+  byId('btnStartUpload').disabled = upload.busy || !upload.files.length || !(byId('upFolder').value || byId('upNewFolder').value.trim());
+}
+
+function renderUploadList() {
+  byId('upList').innerHTML = upload.files.map((f, i) => `<div class="upload-row" id="upRow${i}"><div class="nm"><span>${esc(f.name)}</span><b>${fmtBytes(f.size)}</b></div><div class="upload-bar"><i></i></div></div>`).join('');
+  byId('upPickLabel').textContent = upload.files.length ? `已选 ${upload.files.length} 个，点这里重选` : '点这里选视频或图片（可多选）';
+}
+
+function uploadOne(file, folder, row) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `${API_BASE}/upload?folder=${encodeURIComponent(folder)}&name=${encodeURIComponent(file.name)}`);
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    const bar = row.querySelector('.upload-bar i');
+    const tag = row.querySelector('.nm b');
+    xhr.upload.onprogress = (ev) => {
+      if (!ev.lengthComputable) return;
+      const pct = Math.round(ev.loaded / ev.total * 100);
+      bar.style.width = pct + '%';
+      tag.textContent = pct < 100 ? `${pct}%` : '传上云盘中…';
+    };
+    xhr.onload = () => {
+      let data = {};
+      try { data = JSON.parse(xhr.responseText); } catch {}
+      if (xhr.status === 200 && data.ok) {
+        row.classList.add('ok');
+        bar.style.width = '100%';
+        tag.textContent = '已进云盘';
+      } else {
+        row.classList.add('err');
+        tag.textContent = data.error || ('失败 HTTP ' + xhr.status);
+      }
+      resolve();
+    };
+    xhr.onerror = () => { row.classList.add('err'); tag.textContent = '网络中断'; resolve(); };
+    xhr.send(file);
+  });
+}
+
+async function startUpload() {
+  const base = byId('upFolder').value;
+  const extra = byId('upNewFolder').value.trim();
+  const folder = [base, extra].filter(Boolean).join('/');
+  upload.busy = true;
+  syncUploadButton();
+  for (let i = 0; i < upload.files.length; i++) {
+    await uploadOne(upload.files[i], folder, byId('upRow' + i));
+  }
+  upload.busy = false;
+  syncUploadButton();
+}
+
 async function loadProjects() {
   const { projects } = await mapi('/projects');
   byId('projectsBody').innerHTML = projects.map(p => `
@@ -1273,6 +1403,13 @@ function bindEvents() {
   byId('btnCloseModal').onclick = closeDetail;
   byId('detailModal').onclick = (e) => { if (e.target === byId('detailModal')) closeDetail(); };
 
+  byId('btnModalDownload').onclick = () => { if (state.currentItem) downloadItem(state.currentItem); };
+  byId('btnOpenUpload').onclick = openUpload;
+  byId('btnCloseUpload').onclick = () => { if (!upload.busy) byId('uploadModal').classList.remove('open'); };
+  byId('upFolder').onchange = syncUploadButton;
+  byId('upNewFolder').oninput = syncUploadButton;
+  byId('upFiles').onchange = (ev) => { upload.files = [...ev.target.files]; renderUploadList(); syncUploadButton(); };
+  byId('btnStartUpload').onclick = startUpload;
   byId('btnModalWatch').onclick = async () => {
     if (!state.currentItem) return;
     await toggleWatched(state.currentItem.id, !state.currentItem.watched_at);
