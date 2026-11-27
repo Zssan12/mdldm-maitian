@@ -96,6 +96,12 @@
   .bar-track{height:7px;background:rgba(0,0,0,.08);border-radius:999px;overflow:hidden}
   .bar-fill{height:100%;background:linear-gradient(90deg,var(--accent),#5e5ce6);border-radius:999px}
   .assets-alert{padding:16px 20px;margin-bottom:16px;border:1px solid rgba(215,0,21,.2);background:var(--crit-bg);color:var(--crit);border-radius:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .cleanup-actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .cleanup-sel-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:9px 14px;border-radius:12px;margin:0 0 10px;font-size:12.5px;background:var(--info-bg);color:var(--info);border:1px solid rgba(10,102,209,.18)}
+  .cleanup-sel-bar.is-all{background:rgba(0,113,227,.1);border-color:rgba(0,113,227,.3);font-weight:500}
+  .cleanup-sel-btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .cleanup-sel-link{font:inherit;font-size:12px;font-weight:600;padding:4px 11px;border-radius:999px;border:1px solid rgba(10,102,209,.28);background:#fff;color:var(--info);cursor:pointer}
+  .cleanup-sel-link:hover{border-color:var(--accent);background:#f7fbff}
   .btn.suc{background:var(--good-bg);color:var(--good)}.btn.suc:hover{background:#d4f0de}
   .btn.dang{background:var(--crit-bg);color:var(--crit)}.btn.dang:hover{background:#fad5d9}
   .modal-backdrop{position:fixed;inset:0;background:rgba(16,20,28,.58);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
@@ -120,6 +126,8 @@
     .assets-kpis .tile .dl{white-space:normal;line-height:1.35}
     .card-actions{gap:4px}
     .act-btn{font-size:11px;padding:5px 6px}
+    .cleanup-actions{margin-left:0;width:100%}
+    .cleanup-actions .btn{flex:1 1 auto;text-align:center}
     .stack-card.is-stacked{box-shadow:0 1px 2px rgba(0,0,0,.04),0 4px 12px rgba(0,0,0,.05),3px 3px 0 -1px #f0f0f3,3px 3px 0 0 rgba(0,0,0,.09)}
   }
 </style>
@@ -262,14 +270,16 @@
         </select>
         <input id="cMinMb" type="number" min="0" step="1" value="0" placeholder="最小 MB" style="width:110px" />
         <button type="button" class="btn" id="btnLoadCleanup">刷新清单</button>
-        <div style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="cleanup-actions">
           <button type="button" class="btn" id="btnSelectAllCleanup">全选当前页</button>
+          <button type="button" class="btn" id="btnSelectAllMatched" disabled>全选全部匹配</button>
           <button type="button" class="btn suc" id="btnTrashSelected">移入隔离回收区（可恢复）</button>
           <button type="button" class="btn dang" id="btnPurgeSelected">永久删除所选（需二次确认）</button>
         </div>
       </div>
     </div>
     <div id="cleanupSummary" style="font-size:12.5px;color:var(--t2);margin:0 2px 10px;"></div>
+    <div id="cleanupSelectionBar" class="cleanup-sel-bar hidden"></div>
     <div class="panel">
       <div class="tw">
         <table>
@@ -396,6 +406,12 @@ const state = {
   currentItem: null,
   currentStack: null,
   cleanupRows: [],
+  cleanupMatchedCount: 0,
+  cleanupMatchedBytes: 0,
+  cleanupReason: 'all',
+  cleanupMinMb: '0',
+  cleanupSelectAll: false,
+  cleanupExcludedIds: new Set(),
 };
 
 const byId = (id) => document.getElementById(id);
@@ -998,13 +1014,144 @@ async function loadProjects() {
   });
 }
 
+const CLEANUP_REASON_LABELS = {
+  all: '全部安全清理建议',
+  cloud_verified: '已上云 MD5 一致',
+  duplicate: '本机同 MD5 重复副本',
+  frame_cache: '逐帧图片序列缓存',
+  stale_attachment: '超 7 天历史频道附件',
+};
+
+function getCleanupSelection() {
+  if (state.cleanupSelectAll) {
+    const excludedCount = state.cleanupExcludedIds.size;
+    let excludedBytes = 0;
+    state.cleanupRows.forEach(r => {
+      if (state.cleanupExcludedIds.has(Number(r.id))) excludedBytes += Number(r.size_bytes || 0);
+    });
+    return {
+      mode: 'all',
+      count: Math.max(0, state.cleanupMatchedCount - excludedCount),
+      bytes: Math.max(0, state.cleanupMatchedBytes - excludedBytes),
+      excludedCount,
+      excludeIds: Array.from(state.cleanupExcludedIds),
+      filterReason: state.cleanupReason,
+      minMb: Number(state.cleanupMinMb || 0),
+    };
+  }
+  const ids = Array.from(document.querySelectorAll('.cleanup-chk:checked')).map(c => Number(c.value));
+  const idSet = new Set(ids);
+  const bytes = state.cleanupRows.reduce((s, r) => s + (idSet.has(Number(r.id)) ? Number(r.size_bytes || 0) : 0), 0);
+  return {
+    mode: 'ids',
+    count: ids.length,
+    bytes,
+    ids,
+    filterReason: state.cleanupReason,
+    minMb: Number(state.cleanupMinMb || 0),
+  };
+}
+
+function updateCleanupSelectionUI() {
+  const btnAll = byId('btnSelectAllMatched');
+  const total = state.cleanupMatchedCount;
+  btnAll.disabled = total <= 0;
+  btnAll.classList.toggle('pri', state.cleanupSelectAll);
+  if (state.cleanupSelectAll) {
+    btnAll.textContent = `取消全选全部 (${total.toLocaleString()} 项)`;
+  } else if (total > 0) {
+    btnAll.textContent = `全选全部匹配 (${total.toLocaleString()} 项 / ${fmtBytes(state.cleanupMatchedBytes)})`;
+  } else {
+    btnAll.textContent = '全选全部匹配';
+  }
+
+  const chks = Array.from(document.querySelectorAll('.cleanup-chk'));
+  const checkedLen = chks.filter(c => c.checked).length;
+  const chkHead = byId('chkHead');
+  chkHead.checked = chks.length > 0 && checkedLen === chks.length;
+  chkHead.indeterminate = checkedLen > 0 && checkedLen < chks.length;
+
+  const sel = getCleanupSelection();
+  const bar = byId('cleanupSelectionBar');
+  if (sel.count <= 0) {
+    bar.classList.add('hidden');
+    bar.classList.remove('is-all');
+    bar.innerHTML = '';
+    return;
+  }
+  bar.classList.remove('hidden');
+  if (sel.mode === 'all') {
+    bar.classList.add('is-all');
+    const exclText = sel.excludedCount ? `（已排除 ${sel.excludedCount} 项）` : '';
+    bar.innerHTML = `
+      <span>已全选当前筛选的全部 <b>${sel.count.toLocaleString()}</b> 项（约 ${fmtBytes(sel.bytes)}）${exclText} · 筛选：${esc(CLEANUP_REASON_LABELS[sel.filterReason] || sel.filterReason)}，最小 ≥ ${esc(String(sel.minMb))} MB</span>
+      <div class="cleanup-sel-btns">
+        <button type="button" class="cleanup-sel-link" id="btnClearCleanupSel">取消全选</button>
+      </div>`;
+  } else {
+    bar.classList.remove('is-all');
+    const promoteBtn = state.cleanupMatchedCount > state.cleanupRows.length
+      ? `<button type="button" class="cleanup-sel-link" id="btnPromoteSelectAll">勾选全部 ${state.cleanupMatchedCount.toLocaleString()} 个匹配项（${fmtBytes(state.cleanupMatchedBytes)}）</button>`
+      : '';
+    bar.innerHTML = `
+      <span>已勾选当前页 <b>${sel.count}</b> 项（${fmtBytes(sel.bytes)}）</span>
+      <div class="cleanup-sel-btns">
+        ${promoteBtn}
+        <button type="button" class="cleanup-sel-link" id="btnClearCleanupSel">清空勾选</button>
+      </div>`;
+    const promote = byId('btnPromoteSelectAll');
+    if (promote) promote.onclick = () => enableCleanupSelectAll();
+  }
+  const clr = byId('btnClearCleanupSel');
+  if (clr) clr.onclick = () => resetCleanupSelection();
+}
+
+function resetCleanupSelection() {
+  state.cleanupSelectAll = false;
+  state.cleanupExcludedIds.clear();
+  byId('chkHead').checked = false;
+  byId('chkHead').indeterminate = false;
+  document.querySelectorAll('.cleanup-chk').forEach(c => { c.checked = false; });
+  updateCleanupSelectionUI();
+}
+
+function enableCleanupSelectAll() {
+  if (!state.cleanupMatchedCount) return;
+  state.cleanupSelectAll = true;
+  state.cleanupExcludedIds.clear();
+  document.querySelectorAll('.cleanup-chk').forEach(c => { c.checked = true; });
+  updateCleanupSelectionUI();
+}
+
+function setCleanupBusy(busy, action) {
+  ['btnLoadCleanup', 'btnSelectAllCleanup', 'btnSelectAllMatched', 'btnTrashSelected', 'btnPurgeSelected'].forEach(id => {
+    byId(id).disabled = busy;
+  });
+  byId('btnTrashSelected').textContent = busy && action === 'trash' ? '正在移入回收区…' : '移入隔离回收区（可恢复）';
+  byId('btnPurgeSelected').textContent = busy && action === 'purge' ? '正在永久删除…' : '永久删除所选（需二次确认）';
+  if (!busy) updateCleanupSelectionUI();
+}
+
+let cleanupReqSeq = 0;
 async function loadCleanup() {
+  const seq = ++cleanupReqSeq;
   const reason = byId('cReason').value;
   const minMb = byId('cMinMb').value || '0';
-  const data = await mapi(`/cleanup/plan?reason=${encodeURIComponent(reason)}&min_mb=${encodeURIComponent(minMb)}&limit=150`);
+  // 来源：沿用空间瘦身页每页展示 150 条上限，全部匹配由 matched_count 与 select_all 接口承担
+  const pageLimit = 150;
+  const data = await mapi(`/cleanup/plan?reason=${encodeURIComponent(reason)}&min_mb=${encodeURIComponent(minMb)}&limit=${pageLimit}`);
+  if (seq !== cleanupReqSeq) return;
   state.cleanupRows = data.candidates || [];
-  byId('cleanupSummary').textContent = `当前筛选返回 ${state.cleanupRows.length} 条；全库可释放总计 ${data.total_reclaim_count} 项 / ${fmtBytes(data.total_reclaim_bytes)}`;
+  state.cleanupMatchedCount = Number(data.matched_count ?? state.cleanupRows.length);
+  state.cleanupMatchedBytes = Number(data.matched_bytes ?? 0);
+  state.cleanupReason = reason;
+  state.cleanupMinMb = minMb;
+  state.cleanupSelectAll = false;
+  state.cleanupExcludedIds.clear();
+  byId('cleanupSummary').textContent =
+    `当前页展示 ${state.cleanupRows.length} 条 · 当前筛选共匹配 ${state.cleanupMatchedCount.toLocaleString()} 项 / ${fmtBytes(state.cleanupMatchedBytes)} · 全库可释放总计 ${Number(data.total_reclaim_count || 0).toLocaleString()} 项 / ${fmtBytes(data.total_reclaim_bytes)}`;
   byId('chkHead').checked = false;
+  byId('chkHead').indeterminate = false;
   byId('cleanupBody').innerHTML = state.cleanupRows.map(r => `
     <tr>
       <td><input type="checkbox" class="cleanup-chk" value="${r.id}" /></td>
@@ -1017,6 +1164,17 @@ async function loadCleanup() {
       <td style="white-space:normal;min-width:220px">${esc(r.safety_note)}${r.cloud_path ? `<div class="mono" style="color:var(--good)">云端: ${esc(r.cloud_path)}</div>` : ''}</td>
     </tr>
   `).join('') || '<tr><td colspan="5" style="color:var(--t3)">当前条件没有待清理项</td></tr>';
+  document.querySelectorAll('.cleanup-chk').forEach(chk => {
+    chk.onchange = () => {
+      const id = Number(chk.value);
+      if (state.cleanupSelectAll) {
+        if (chk.checked) state.cleanupExcludedIds.delete(id);
+        else state.cleanupExcludedIds.add(id);
+      }
+      updateCleanupSelectionUI();
+    };
+  });
+  updateCleanupSelectionUI();
 }
 
 async function loadTrashAndAudit() {
@@ -1182,38 +1340,115 @@ function bindEvents() {
   };
 
   byId('btnLoadCleanup').onclick = loadCleanup;
+  byId('cReason').onchange = () => { resetCleanupSelection(); loadCleanup(); };
+  byId('cMinMb').oninput = () => {
+    if (state.cleanupSelectAll || document.querySelector('.cleanup-chk:checked')) resetCleanupSelection();
+  };
+  byId('cMinMb').onkeydown = (e) => { if (e.key === 'Enter') loadCleanup(); };
   byId('chkHead').onchange = () => {
-    document.querySelectorAll('.cleanup-chk').forEach(c => { c.checked = byId('chkHead').checked; });
+    const checked = byId('chkHead').checked;
+    if (!checked && state.cleanupSelectAll) {
+      resetCleanupSelection();
+      return;
+    }
+    document.querySelectorAll('.cleanup-chk').forEach(c => {
+      c.checked = checked;
+      if (state.cleanupSelectAll && checked) state.cleanupExcludedIds.delete(Number(c.value));
+    });
+    updateCleanupSelectionUI();
   };
   byId('btnSelectAllCleanup').onclick = () => {
+    state.cleanupSelectAll = false;
+    state.cleanupExcludedIds.clear();
     document.querySelectorAll('.cleanup-chk').forEach(c => { c.checked = true; });
-    byId('chkHead').checked = true;
+    updateCleanupSelectionUI();
   };
-  const selectedCleanupIds = () => Array.from(document.querySelectorAll('.cleanup-chk:checked')).map(c => Number(c.value));
+  byId('btnSelectAllMatched').onclick = () => {
+    if (state.cleanupSelectAll) resetCleanupSelection();
+    else enableCleanupSelectAll();
+  };
 
   byId('btnTrashSelected').onclick = async () => {
-    const ids = selectedCleanupIds();
-    if (!ids.length) return toast('请先勾选要释放的条目');
-    const res = await mapi('/cleanup/trash', {
-      method: 'POST',
-      body: JSON.stringify({ ids, reason: byId('cReason').value }),
-    });
-    toast(`已安全移入回收区：${res.moved_count} 个文件，释放 ${fmtBytes(res.moved_bytes)}`);
-    await loadHealthAndStats();
-    await loadCleanup();
+    const sel = getCleanupSelection();
+    if (!sel.count) return toast('请先勾选要释放的条目');
+    const reasonLabel = CLEANUP_REASON_LABELS[sel.filterReason] || sel.filterReason;
+    if (sel.mode === 'all') {
+      const ok = confirm(
+        `确认将当前筛选全部 ${sel.count.toLocaleString()} 个文件（约 ${fmtBytes(sel.bytes)}）移入隔离回收区？\n` +
+        `筛选条件：${reasonLabel}，最小体积 ≥ ${sel.minMb} MB\n` +
+        `移入后仍可在「回收区与审计」无损还原。`
+      );
+      if (!ok) return;
+    }
+    setCleanupBusy(true, 'trash');
+    try {
+      const payload = sel.mode === 'all'
+        ? {
+            select_all: true,
+            filter_reason: sel.filterReason,
+            min_mb: sel.minMb,
+            exclude_ids: sel.excludeIds,
+            reason: sel.filterReason,
+          }
+        : { ids: sel.ids, reason: sel.filterReason };
+      const res = await mapi('/cleanup/trash', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const errCnt = res.errors_count ?? (res.errors ? res.errors.length : 0);
+      toast(`已安全移入回收区：${res.moved_count} 个文件，释放 ${fmtBytes(res.moved_bytes)}${errCnt ? `（跳过/失败 ${errCnt} 个）` : ''}`);
+      await loadHealthAndStats();
+      await loadCleanup();
+    } catch (err) {
+      toast('移入回收区失败：' + err.message);
+    } finally {
+      setCleanupBusy(false, 'trash');
+    }
   };
 
   byId('btnPurgeSelected').onclick = async () => {
-    const ids = selectedCleanupIds();
-    if (!ids.length) return toast('请先勾选条目');
-    if (!confirm(`确认永久删除所选 ${ids.length} 个文件？仅允许已上云一致/重复/逐帧缓存文件，不可恢复！`)) return;
-    const res = await mapi('/cleanup/purge', {
-      method: 'POST',
-      body: JSON.stringify({ ids, confirm: true }),
-    });
-    toast(`永久删除 ${res.purged_count} 个，拦截/失败 ${res.errors.length} 个`);
-    await loadHealthAndStats();
-    await loadCleanup();
+    const sel = getCleanupSelection();
+    if (!sel.count) return toast('请先勾选条目');
+    const reasonLabel = CLEANUP_REASON_LABELS[sel.filterReason] || sel.filterReason;
+    if (sel.mode === 'all') {
+      const step1 = confirm(
+        `危险操作：确认永久删除当前筛选全部 ${sel.count.toLocaleString()} 个匹配文件（约 ${fmtBytes(sel.bytes)}）？\n` +
+        `筛选条件：${reasonLabel}，最小体积 ≥ ${sel.minMb} MB\n` +
+        `仅允许已上云一致/重复/逐帧缓存文件（未上云历史附件会自动拦截），删除后不可恢复！`
+      );
+      if (!step1) return;
+      const typed = prompt(`二次确认：本次将永久删除最多 ${sel.count.toLocaleString()} 个文件且不可恢复！\n请输入「确认删除」继续：`, '');
+      if (typed !== '确认删除') {
+        toast('未输入「确认删除」，已取消永久删除');
+        return;
+      }
+    } else {
+      if (!confirm(`确认永久删除所选 ${sel.count} 个文件（${fmtBytes(sel.bytes)}）？仅允许已上云一致/重复/逐帧缓存文件，不可恢复！`)) return;
+    }
+    setCleanupBusy(true, 'purge');
+    try {
+      const payload = sel.mode === 'all'
+        ? {
+            select_all: true,
+            filter_reason: sel.filterReason,
+            min_mb: sel.minMb,
+            exclude_ids: sel.excludeIds,
+            confirm: true,
+          }
+        : { ids: sel.ids, confirm: true };
+      const res = await mapi('/cleanup/purge', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const errCnt = res.errors_count ?? (res.errors ? res.errors.length : 0);
+      toast(`永久删除 ${res.purged_count} 个（释放 ${fmtBytes(res.purged_bytes || 0)}），拦截/失败 ${errCnt} 个`);
+      await loadHealthAndStats();
+      await loadCleanup();
+    } catch (err) {
+      toast('永久删除失败：' + err.message);
+    } finally {
+      setCleanupBusy(false, 'purge');
+    }
   };
 }
 

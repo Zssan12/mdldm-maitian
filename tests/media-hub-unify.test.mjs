@@ -68,6 +68,30 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
         res.end(JSON.stringify({ item: { id: 7, ...JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } }));
         return;
       }
+      if (req.url.startsWith('/api/cleanup/plan') && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          reason: 'all',
+          matched_count: 320,
+          matched_bytes: 3200000,
+          total_reclaim_count: 320,
+          total_reclaim_bytes: 3200000,
+          candidates: [{ id: 101, filename: 'dup.mp4', path: '/tmp/dup.mp4', project: '测试', stage: '频道附件', size_bytes: 10000, safety_note: '重复副本' }],
+        }));
+        return;
+      }
+      if (req.url === '/api/cleanup/trash' && req.method === 'POST') {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ select_all: Boolean(body.select_all), moved_count: 319, moved_bytes: 3190000, errors_count: 0, errors: [] }));
+        return;
+      }
+      if (req.url === '/api/cleanup/purge' && req.method === 'POST') {
+        const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ select_all: Boolean(body.select_all), purged_count: body.confirm ? 300 : 0, purged_bytes: 3000000, errors_count: 19, errors: [] }));
+        return;
+      }
       if (req.url === '/api/items/7/stream') {
         const range = req.headers.range;
         if (range === 'bytes=4-9') {
@@ -145,6 +169,10 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
   assert.match(html, /最新待看/);
   assert.match(html, /设为定稿/);
   assert.match(html, /const API_BASE = '\/assets\/api'/);
+  assert.match(html, /btnSelectAllMatched/);
+  assert.match(html, /全选全部匹配/);
+  assert.match(html, /cleanupSelectionBar/);
+  assert.match(html, /select_all:\s*true/);
   assert.doesNotMatch(html, /127\.0\.0\.1:8790/);
 
   // 4. board.html and mt.js both expose /assets navigation link
@@ -217,6 +245,39 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
   assert.equal(patchRes.status, 200);
   const patchJson = await patchRes.json();
   assert.equal(patchJson.item.project, '测试项目');
+
+  // 8. Cleanup select_all proxy passthrough + CSRF guard
+  const csrfTrash = await fetch(`${base}/assets/api/cleanup/trash`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+    body: JSON.stringify({ select_all: true, filter_reason: 'all', min_mb: 0 }),
+  });
+  assert.equal(csrfTrash.status, 403);
+
+  const trashAllRes = await fetch(`${base}/assets/api/cleanup/trash`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ select_all: true, filter_reason: 'cloud_verified', min_mb: 5, exclude_ids: [101] }),
+  });
+  assert.equal(trashAllRes.status, 200);
+  const trashAllJson = await trashAllRes.json();
+  assert.equal(trashAllJson.select_all, true);
+  assert.equal(trashAllJson.moved_count, 319);
+  const forwardedTrashBody = JSON.parse(seenRequests.at(-1).body);
+  assert.equal(forwardedTrashBody.select_all, true);
+  assert.equal(forwardedTrashBody.filter_reason, 'cloud_verified');
+  assert.equal(forwardedTrashBody.min_mb, 5);
+  assert.deepEqual(forwardedTrashBody.exclude_ids, [101]);
+
+  const purgeAllRes = await fetch(`${base}/assets/api/cleanup/purge`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ select_all: true, filter_reason: 'all', min_mb: 0, confirm: true }),
+  });
+  assert.equal(purgeAllRes.status, 200);
+  const purgeAllJson = await purgeAllRes.json();
+  assert.equal(purgeAllJson.select_all, true);
+  assert.equal(purgeAllJson.purged_count, 300);
 });
 
 test('media-hub supervisor enforces loopback 127.0.0.1 and manages child lifecycle', async (t) => {
