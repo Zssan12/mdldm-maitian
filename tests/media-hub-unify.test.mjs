@@ -40,6 +40,29 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
         res.end(JSON.stringify({ total: 1, page: 1, page_size: 24, items: [{ id: 7, filename: 'demo.mp4', stage: '高清成片', size_bytes: 1024 }] }));
         return;
       }
+      if (req.url.startsWith('/api/timeline?') && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({
+          total: 1, total_stacks: 1, unwatched_count: 1, final_count: 0, filtered_fragments: 3, page: 1, page_size: 24,
+          stacks: [{ stack_key: '测试::demo', display_title: '测试 · demo', history_count: 1, is_unwatched: true, has_final: false, primary: { id: 7, filename: 'demo_v2.mp4', stage: '高清成片' }, versions: [] }],
+        }));
+        return;
+      }
+      if (req.url.startsWith('/api/finals') && req.method === 'GET') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ finals: [{ id: 7, project: '测试', stack_key: '测试::demo', filename: 'demo_v2.mp4', path: path.join(tmp, 'demo_v2.mp4'), location: 'local', is_final: 1, final_at: '2026-11-28 00:45:00' }] }));
+        return;
+      }
+      if (req.url === '/api/items/7/watch' && req.method === 'POST') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, item: { id: 7, watched_at: '2026-11-28 00:45:00' } }));
+        return;
+      }
+      if (req.url === '/api/items/7/final' && req.method === 'POST') {
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ ok: true, item: { id: 7, is_final: 1, final_at: '2026-11-28 00:45:00' } }));
+        return;
+      }
       if (req.url === '/api/items/7' && req.method === 'PATCH') {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         res.end(JSON.stringify({ item: { id: 7, ...JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') } }));
@@ -114,11 +137,13 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
   assert.equal(redir.headers.get('location'), '/assets');
   assert.match(redir.headers.get('set-cookie') || '', /mt_key=assets-secret-key/);
 
-  // 3. Authenticated /assets HTML includes unified nav and relative /assets/api base (no hardcoded 8790 or 127.0.0.1)
+  // 3. Authenticated /assets HTML includes unified nav, default latest timeline view, and relative /assets/api base (no hardcoded 8790 or 127.0.0.1)
   const pageRes = await fetch(`${base}/assets`, { headers: auth });
   assert.equal(pageRes.status, 200);
   const html = await pageRes.text();
   assert.match(html, /媒体素材库/);
+  assert.match(html, /最新待看/);
+  assert.match(html, /设为定稿/);
   assert.match(html, /const API_BASE = '\/assets\/api'/);
   assert.doesNotMatch(html, /127\.0\.0\.1:8790/);
 
@@ -128,13 +153,23 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
   assert.match(boardHtml, /href="\/assets">素材<\/a>/);
   assert.match(mtJs, /\['\/assets', '素材', 'assets'\]/);
 
-  // 5. Proxied GET with query string & cookie stripping
+  // 5. Proxied GET with query string & cookie stripping (including /timeline and /finals)
   const listRes = await fetch(`${base}/assets/api/items?page=1&sort=smart`, { headers: auth });
   assert.equal(listRes.status, 200);
   const listJson = await listRes.json();
   assert.equal(listJson.items[0].filename, 'demo.mp4');
   assert.equal(seenRequests.at(-1).url, '/api/items?page=1&sort=smart');
   assert.equal(seenRequests.at(-1).cookie, '');
+
+  const tlRes = await fetch(`${base}/assets/api/timeline?location=local`, { headers: auth });
+  assert.equal(tlRes.status, 200);
+  const tlJson = await tlRes.json();
+  assert.equal(tlJson.stacks[0].primary.filename, 'demo_v2.mp4');
+
+  const finalsRes = await fetch(`${base}/assets/api/finals?project=%E6%B5%8B%E8%AF%95`, { headers: auth });
+  assert.equal(finalsRes.status, 200);
+  const finalsJson = await finalsRes.json();
+  assert.equal(finalsJson.finals[0].filename, 'demo_v2.mp4');
 
   // 6. Range 206 streaming proxy
   const rangeRes = await fetch(`${base}/assets/api/items/7/stream`, { headers: { ...auth, range: 'bytes=4-9' } });
@@ -143,13 +178,36 @@ test('unified /assets page, auth gate, ?key redirect, Range streaming proxy, and
   assert.equal(rangeRes.headers.get('accept-ranges'), 'bytes');
   assert.equal(await rangeRes.text(), '456789');
 
-  // 7. Cross-site mutating request blocked; same-origin PATCH works
+  // 7. Cross-site mutating request blocked; same-origin PATCH and POST watch/final work
   const csrfRes = await fetch(`${base}/assets/api/items/7`, {
     method: 'PATCH',
     headers: { ...auth, 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
     body: JSON.stringify({ stage: '高清成片' }),
   });
   assert.equal(csrfRes.status, 403);
+
+  const csrfFinalRes = await fetch(`${base}/assets/api/items/7/final`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+    body: JSON.stringify({ final: true }),
+  });
+  assert.equal(csrfFinalRes.status, 403);
+
+  const watchRes = await fetch(`${base}/assets/api/items/7/watch`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ watched: true }),
+  });
+  assert.equal(watchRes.status, 200);
+  assert.equal((await watchRes.json()).ok, true);
+
+  const finalPostRes = await fetch(`${base}/assets/api/items/7/final`, {
+    method: 'POST',
+    headers: { ...auth, 'content-type': 'application/json' },
+    body: JSON.stringify({ final: true }),
+  });
+  assert.equal(finalPostRes.status, 200);
+  assert.equal((await finalPostRes.json()).item.is_final, 1);
 
   const patchRes = await fetch(`${base}/assets/api/items/7`, {
     method: 'PATCH',
@@ -225,4 +283,22 @@ HTTPServer((a.host, a.port), H).serve_forever()
 
   await sup.stop();
   await assert.rejects(() => fetch(`http://127.0.0.1:${port}/api/health`));
+});
+
+test('fetchFinalAssets resolves locked final cut from media-asset-hub', async (t) => {
+  const { fetchFinalAssets } = await import(`../src/media-hub-proxy.mjs?t=${Date.now()}`);
+  const srv = http.createServer((req, res) => {
+    assert.equal(req.url, '/api/finals?project=%E5%85%A8%E4%BA%BA%E7%B1%BB');
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ finals: [{ id: 42, project: '全人类', filename: 'ep3_hd.mp4', path: '/tmp/ep3_hd.mp4', is_final: 1 }] }));
+  });
+  srv.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  t.after(() => srv.close());
+  const finals = await fetchFinalAssets({
+    project: '全人类',
+    config: { mediaHub: { url: `http://127.0.0.1:${srv.address().port}` } },
+  });
+  assert.equal(finals.length, 1);
+  assert.equal(finals[0].filename, 'ep3_hd.mp4');
 });

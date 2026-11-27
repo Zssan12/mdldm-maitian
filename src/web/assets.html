@@ -12,18 +12,21 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="stylesheet" href="/static/mt.css">
 <style>
-  .assets-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:6px 2px 18px}
+  .assets-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:6px 2px 14px}
   .assets-head .h1{margin:0}
   .assets-head .lead{margin:4px 0 0}
   .assets-ops{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-  .assets-subnav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+  .assets-subnav{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px}
   .subtabs{display:inline-flex;gap:3px;padding:3px;border-radius:999px;background:rgba(0,0,0,.05);max-width:100%;overflow-x:auto}
-  .subtab{font:inherit;font-size:13px;font-weight:500;padding:6px 15px;border-radius:999px;border:0;background:transparent;color:var(--t2);cursor:pointer;white-space:nowrap;transition:background .18s,color .18s}
+  .subtab{font:inherit;font-size:13px;font-weight:500;padding:6px 15px;border-radius:999px;border:0;background:transparent;color:var(--t2);cursor:pointer;white-space:nowrap;transition:background .18s,color .18s;display:inline-flex;align-items:center;gap:6px}
   .subtab:hover{color:var(--t1)}
   .subtab.on{background:#fff;color:var(--t1);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
-  .assets-kpis{margin-bottom:16px}
-  .assets-kpis .tile .val{font-size:28px}
-  .assets-toolbar{padding:14px 16px;margin-bottom:14px;gap:10px}
+  .subtab-badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--accent);color:#fff;line-height:1.4}
+  .subtab-badge.zero{background:rgba(0,0,0,.08);color:var(--t2)}
+  .assets-kpis{margin-bottom:14px}
+  .assets-kpis .tile{padding:14px 18px}
+  .assets-kpis .tile .val{font-size:26px}
+  .assets-toolbar{padding:12px 16px;margin-bottom:12px;gap:10px}
   .assets-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
   .assets-filters input[type="search"],.assets-filters input[type="number"],.assets-filters select{
     font:inherit;font-size:13px;padding:7px 11px;border:1px solid var(--line2);border-radius:10px;background:#fff;color:var(--t1);outline:none;min-width:0
@@ -31,32 +34,61 @@
   .assets-filters input:focus,.assets-filters select:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
   .assets-search{flex:1 1 210px;min-width:180px}
   .stage-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-  .chip-btn{font:inherit;font-size:12px;font-weight:500;padding:4px 12px;border-radius:999px;border:0;background:var(--bg);color:var(--t2);cursor:pointer;transition:background .15s,color .15s}
+  .chip-btn{font:inherit;font-size:12px;font-weight:500;padding:5px 12px;border-radius:999px;border:0;background:var(--bg);color:var(--t2);cursor:pointer;transition:background .15s,color .15s}
   .chip-btn:hover{background:rgba(0,0,0,.09);color:var(--t1)}
   .chip-btn.active{background:var(--t1);color:#fff}
   .assets-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 2px 12px;font-size:12.5px;color:var(--t2)}
-  .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:14px}
-  .media-card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:transform .22s,box-shadow .22s}
+  .tl-section{margin-bottom:22px}
+  .tl-head{display:flex;align-items:baseline;gap:10px;margin:4px 2px 10px}
+  .tl-head h3{margin:0;font-size:17px;font-weight:700;color:var(--t1)}
+  .tl-count{font-size:12px;color:var(--t3);font-weight:500}
+  .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px;align-items:start}
+  .media-card{background:var(--card);border-radius:16px;box-shadow:var(--shadow);overflow:hidden;cursor:pointer;display:flex;flex-direction:column;transition:transform .22s,box-shadow .22s;position:relative}
   .media-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-h)}
+  .stack-card.is-stacked{box-shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05),4px 4px 0 -1px #f0f0f3,4px 4px 0 0 rgba(0,0,0,.09),8px 8px 0 -2px #e8e8ed,8px 8px 0 -1px rgba(0,0,0,.06)}
+  .stack-card.is-stacked:hover{box-shadow:0 2px 4px rgba(0,0,0,.05),0 16px 36px rgba(0,0,0,.09),4px 4px 0 -1px #f0f0f3,4px 4px 0 0 rgba(0,0,0,.1),8px 8px 0 -2px #e8e8ed,8px 8px 0 -1px rgba(0,0,0,.07)}
+  .stack-card.is-final{box-shadow:0 0 0 1.5px rgba(31,157,76,.45),var(--shadow)}
   .thumb-wrap{position:relative;width:100%;aspect-ratio:3/4;background:radial-gradient(circle at 50% 42%,#1d2536 0%,#0f131c 100%);overflow:hidden}
   .thumb-wrap img{width:100%;height:100%;object-fit:contain;display:block}
   .pill-row,.pill-bottom{position:absolute;left:8px;right:8px;display:flex;justify-content:space-between;gap:4px;pointer-events:none}
   .pill-row{top:8px;align-items:flex-start}
   .pill-bottom{bottom:8px;align-items:flex-end}
-  .mpill{font-size:11px;line-height:1.25;padding:3px 8px;border-radius:999px;background:rgba(15,19,28,.76);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;white-space:nowrap;font-weight:500;border:1px solid rgba(255,255,255,.14)}
+  .mpill{font-size:11px;line-height:1.25;padding:3px 8px;border-radius:999px;background:rgba(15,19,28,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);color:#fff;white-space:nowrap;font-weight:500;border:1px solid rgba(255,255,255,.14);display:inline-flex;align-items:center;gap:5px}
+  .mpill.latest-pill{background:rgba(15,19,28,.84)}
   .mpill.stage-final{background:rgba(20,122,61,.88);border-color:rgba(117,240,190,.4)}
   .mpill.stage-preview{background:rgba(10,102,209,.88);border-color:rgba(167,199,255,.4)}
   .mpill.stage-overlay{background:rgba(94,92,230,.88);border-color:rgba(213,196,255,.45)}
-  .mpill.ok{background:rgba(20,122,61,.9);border-color:rgba(117,240,190,.45)}
+  .mpill.ok{background:rgba(20,122,61,.92);border-color:rgba(117,240,190,.5)}
   .mpill.dup{background:rgba(199,106,0,.9);border-color:rgba(255,212,138,.45)}
   .mpill.cloud{background:rgba(94,92,230,.9);border-color:rgba(214,197,255,.45)}
   .mpill.dur{font-variant-numeric:tabular-nums;font-weight:600;background:rgba(12,15,22,.85)}
   .mpill.fmt{font-size:10.5px;color:rgba(255,255,255,.86)}
-  .card-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;flex:1}
-  .card-title{font-size:13px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .mpill.history-pill{pointer-events:auto;cursor:pointer;font:inherit;font-size:11px;font-weight:600;background:rgba(255,255,255,.92);color:var(--t1);border:1px solid rgba(0,0,0,.1);box-shadow:0 2px 8px rgba(0,0,0,.22);transition:transform .15s,background .15s}
+  .mpill.history-pill:hover{background:#fff;transform:scale(1.03)}
+  .new-dot,.unread-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#0a84ff;flex:none;box-shadow:0 0 0 2px rgba(10,132,255,.28)}
+  .card-body{padding:10px 12px 11px;display:flex;flex-direction:column;gap:5px;flex:1}
+  .card-title-row{display:flex;align-items:center;gap:6px;min-width:0}
+  .card-title{font-size:13.5px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
   .card-meta{font-size:12px;color:var(--t2);display:flex;justify-content:space-between;align-items:center;gap:8px}
-  .card-proj{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .card-sub{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:auto;padding-top:2px}
+  .card-proj{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+  .card-sub{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card-actions{display:flex;gap:6px;align-items:center;margin-top:4px;padding-top:7px;border-top:1px solid var(--line)}
+  .act-btn{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;border:1px solid var(--line2);background:#fff;color:var(--t1);cursor:pointer;flex:1;text-align:center;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+  .act-btn:hover{background:var(--bg)}
+  .act-btn.is-done{background:var(--bg);color:var(--t2);border-color:transparent}
+  .act-btn.is-final{background:var(--good-bg);color:var(--good);border-color:rgba(31,157,76,.35)}
+  .act-btn:disabled{opacity:.5;cursor:default}
+  .history-drawer{border-top:1px solid var(--line);background:#fafafc;padding:8px 10px;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow-y:auto}
+  .history-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:10px;background:#fff;border:1px solid var(--line);font-size:11.5px;cursor:pointer;transition:border-color .15s}
+  .history-item:hover{border-color:var(--accent)}
+  .history-item.is-cur{border-color:rgba(0,113,227,.35);background:rgba(0,113,227,.03)}
+  .history-item.is-fin{border-color:rgba(31,157,76,.45);background:rgba(31,157,76,.04)}
+  .history-info{min-width:0;flex:1}
+  .history-name{font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .history-sub{font-size:10.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .history-mini-btn{font:inherit;font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;border:1px solid var(--line2);background:#fff;color:var(--t2);cursor:pointer;flex:none}
+  .history-mini-btn:hover{color:var(--t1);border-color:var(--t2)}
+  .history-mini-btn.on{background:var(--good-bg);color:var(--good);border-color:rgba(31,157,76,.35)}
   .pagination{margin-top:20px;display:flex;justify-content:center;align-items:center;gap:12px}
   .bar-list{display:flex;flex-direction:column;gap:10px;margin-bottom:16px}
   .bar-item{background:var(--bg);border-radius:12px;padding:10px 14px}
@@ -68,10 +100,12 @@
   .btn.dang{background:var(--crit-bg);color:var(--crit)}.btn.dang:hover{background:#fad5d9}
   .modal-backdrop{position:fixed;inset:0;background:rgba(16,20,28,.58);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
   .modal-backdrop.open{display:flex}
-  .modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:940px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
+  .modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:980px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;display:grid;grid-template-columns:1.15fr 1fr;gap:20px}
   .player-box{background:#0e121a;border-radius:14px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:300px}
   .player-box video,.player-box img{width:100%;max-height:520px;object-fit:contain;display:block}
   .play-mode-note{margin-top:8px;font-size:12px;color:var(--t2);display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .modal-versions{margin-top:10px;padding:10px;border-radius:12px;background:var(--bg);display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto}
+  .modal-versions-head{font-size:12px;font-weight:600;color:var(--t2);display:flex;justify-content:space-between}
   .form-row{display:flex;flex-direction:column;gap:4px;margin-bottom:10px}
   .form-row label{font-size:12px;color:var(--t2)}
   .form-row input,.form-row select{font:inherit;font-size:13.5px;padding:8px 11px;border:1px solid var(--line2);border-radius:10px;background:#fff;color:var(--t1);outline:none}
@@ -84,6 +118,9 @@
     .media-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .assets-search{flex:1 1 100%}
     .assets-kpis .tile .dl{white-space:normal;line-height:1.35}
+    .card-actions{gap:4px}
+    .act-btn{font-size:11px;padding:5px 6px}
+    .stack-card.is-stacked{box-shadow:0 1px 2px rgba(0,0,0,.04),0 4px 12px rgba(0,0,0,.05),3px 3px 0 -1px #f0f0f3,3px 3px 0 0 rgba(0,0,0,.09)}
   }
 </style>
 </head>
@@ -95,7 +132,7 @@
   <div class="assets-head">
     <div>
       <h1 class="h1">媒体素材库</h1>
-      <p class="lead">本机成片、原片与云盘素材库统一索引、低内存预览与可恢复瘦身</p>
+      <p class="lead">刚出炉成片按时间倒序、同片多版自动叠堆；支持一键标已看与锁定定稿</p>
     </div>
     <div class="assets-ops">
       <span id="healthBadge" class="light">加载中…</span>
@@ -108,7 +145,8 @@
 
   <div class="assets-subnav">
     <div class="subtabs" role="tablist" aria-label="素材管理视图">
-      <button type="button" class="subtab on" data-tab="media">媒体库</button>
+      <button type="button" class="subtab on" data-tab="latest">最新待看 <span id="unwatchedBadge" class="subtab-badge zero">0</span></button>
+      <button type="button" class="subtab" data-tab="media">全部素材</button>
       <button type="button" class="subtab" data-tab="projects">项目视图</button>
       <button type="button" class="subtab" data-tab="cleanup">空间瘦身</button>
       <button type="button" class="subtab" data-tab="trash">回收区与审计</button>
@@ -117,8 +155,30 @@
 
   <section class="grid g4 assets-kpis" id="kpiGrid"></section>
 
-  <!-- 媒体库视图 -->
-  <section id="tab-media">
+  <!-- 最新待看时间流（默认） -->
+  <section id="tab-latest">
+    <div class="panel assets-toolbar">
+      <div class="assets-filters">
+        <input id="tlSearch" class="assets-search" type="search" placeholder="搜索片名 / 项目 / 题材…" />
+        <select id="tlGenre" aria-label="题材筛选"><option value="">全部题材</option></select>
+        <div class="stage-chips" id="tlFilterChips">
+          <button type="button" class="chip-btn active" data-tl-filter="all">全部成片</button>
+          <button type="button" class="chip-btn" data-tl-filter="unwatched">只看未看</button>
+          <button type="button" class="chip-btn" data-tl-filter="final">只看定稿</button>
+        </div>
+        <button type="button" class="btn" id="btnTlReset">重置</button>
+      </div>
+    </div>
+
+    <div class="assets-meta">
+      <div id="tlMetaInfo">正在加载最新成片…</div>
+    </div>
+    <div id="timelineGroups"></div>
+    <div class="pagination" id="tlPagination"></div>
+  </section>
+
+  <!-- 全部素材视图（原全库筛选） -->
+  <section id="tab-media" class="hidden">
     <div class="panel assets-toolbar">
       <div class="assets-filters">
         <input id="qSearch" class="assets-search" type="search" placeholder="搜索文件名 / 项目 / 路径 / 备注…" />
@@ -274,11 +334,16 @@
       <div class="player-box" id="playerBox"></div>
       <div class="play-mode-note" id="detailPlayMode"></div>
       <div style="margin-top:8px;font-size:12px;color:var(--t2)" id="detailTech"></div>
+      <div class="modal-versions hidden" id="detailVersions"></div>
     </div>
     <div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px;">
         <strong id="detailTitle" style="font-size:15px;word-break:break-all;"></strong>
         <button type="button" class="btn" id="btnCloseModal">关闭</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;" id="modalStatusActions">
+        <button type="button" class="btn" id="btnModalWatch">标记已看</button>
+        <button type="button" class="btn suc" id="btnModalFinal">设为定稿</button>
       </div>
       <div class="form-row">
         <label>路径</label>
@@ -317,11 +382,19 @@
 const API_BASE = '/assets/api';
 const QUICK_STAGES = ['', '高清成片', '低清预览', '原片素材', '透明叠加层', '角色参考', '质检拼图', '配乐音效'];
 const state = {
-  tab: 'media',
+  tab: 'latest',
   page: 1,
+  tlPage: 1,
+  tlFilter: 'all',
+  // 来源：沿用 media_hub DEFAULT_PAGE_SIZE = 24
   pageSize: 24,
   meta: { genres: [], stages: [] },
+  stats: null,
+  tlSummary: null,
+  tlStacksByKey: {},
+  expandedStacks: new Set(),
   currentItem: null,
+  currentStack: null,
   cleanupRows: [],
 };
 
@@ -340,6 +413,28 @@ const fmtDur = (sec) => {
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m}:${String(s).padStart(2, '0')}`;
+};
+const dayKey = (tsSec) => {
+  const d = new Date(Number(tsSec || 0) * 1000);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+};
+const timeBucket = (mtimeSec, nowSec) => {
+  const ref = nowSec ? new Date(nowSec * 1000) : new Date();
+  const today = `${ref.getFullYear()}-${pad(ref.getMonth() + 1)}-${pad(ref.getDate())}`;
+  const yestDate = new Date(ref.getTime() - 86400 * 1000);
+  const yesterday = `${yestDate.getFullYear()}-${pad(yestDate.getMonth() + 1)}-${pad(yestDate.getDate())}`;
+  const k = dayKey(mtimeSec);
+  if (k === today) return '今天';
+  if (k === yesterday) return '昨天';
+  return '更早';
+};
+const fmtRelTime = (mtimeSec, nowSec) => {
+  if (!mtimeSec) return '-';
+  const d = new Date(Number(mtimeSec) * 1000);
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const b = timeBucket(mtimeSec, nowSec);
+  if (b === '今天' || b === '昨天') return `${b} ${hm}`;
+  return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`;
 };
 
 async function mapi(url, opts = {}) {
@@ -390,6 +485,28 @@ function renderStageChips() {
   });
 }
 
+function renderTlFilterChips() {
+  const cur = state.tlFilter;
+  const uw = state.tlSummary ? state.tlSummary.unwatched_count : null;
+  const fc = state.tlSummary ? state.tlSummary.final_count : null;
+  const defs = [
+    ['all', '全部成片'],
+    ['unwatched', uw === null ? '只看未看' : `只看未看 (${uw})`],
+    ['final', fc === null ? '只看定稿' : `只看定稿 (${fc})`],
+  ];
+  byId('tlFilterChips').innerHTML = defs.map(([k, label]) =>
+    `<button type="button" class="chip-btn ${cur === k ? 'active' : ''}" data-tl-filter="${k}">${esc(label)}</button>`
+  ).join('');
+  document.querySelectorAll('[data-tl-filter]').forEach((btn) => {
+    btn.onclick = () => {
+      state.tlFilter = btn.dataset.tlFilter;
+      state.tlPage = 1;
+      renderTlFilterChips();
+      loadTimeline();
+    };
+  });
+}
+
 async function renderTopbar() {
   try {
     const O = await api('/api/overview');
@@ -397,37 +514,52 @@ async function renderTopbar() {
   } catch {}
 }
 
-async function loadHealthAndStats() {
-  const [h, s] = await Promise.all([mapi('/health'), mapi('/stats')]);
-  const hb = byId('healthBadge');
-  hb.className = 'light ok';
-  hb.textContent = `RSS ${h.rss_mb} MB · 缩略图 ${fmtBytes(h.thumb_cache?.bytes)}`;
+function renderKpis() {
+  const s = state.stats;
+  if (!s) return;
   const local = s.local || {};
-  const cloud = s.cloud || {};
   const rec = s.total_reclaim_bytes || 0;
   const verified = (s.reclaimable || {}).cloud_verified_count || 0;
+  const tl = state.tlSummary;
+  const unwatched = tl ? tl.unwatched_count : 0;
+  const totalStacks = tl ? tl.total_stacks : 0;
+  const finalCount = tl ? tl.final_count : 0;
+
+  const badge = byId('unwatchedBadge');
+  badge.textContent = String(unwatched);
+  badge.classList.toggle('zero', unwatched === 0);
+
   byId('kpiGrid').innerHTML = `
+    <div class="panel tile">
+      <div class="lab">最新成片叠堆</div>
+      <div class="val">${totalStacks} 部</div>
+      <div class="dl">${unwatched > 0 ? `<span style="color:var(--accent);font-weight:600">${unwatched} 部待看</span>` : '全部已看'} · 自动折叠历史版</div>
+    </div>
+    <div class="panel tile">
+      <div class="lab">已锁定定稿</div>
+      <div class="val" style="color:var(--good)">${finalCount} 部</div>
+      <div class="dl">标为定稿后发片直接识别最终版</div>
+    </div>
     <div class="panel tile">
       <div class="lab">本机已索引媒体</div>
       <div class="val">${fmtBytes(local.bytes)}</div>
-      <div class="dl">${local.cnt || 0} 个文件 · 视频 ${local.video_cnt || 0} 个 (${fmtBytes(local.video_bytes)})</div>
+      <div class="dl">${local.cnt || 0} 个文件 · 视频 ${local.video_cnt || 0} 个</div>
     </div>
     <div class="panel tile">
       <div class="lab">可安全释放估算</div>
-      <div class="val" style="color:var(--good)">${fmtBytes(rec)}</div>
-      <div class="dl">${s.total_reclaim_count || 0} 个候选项 · 含 ${verified} 个已上云核验</div>
-    </div>
-    <div class="panel tile">
-      <div class="lab">云盘素材库清单</div>
-      <div class="val">${cloud.cnt || 0} 条</div>
-      <div class="dl">已登记体量 ${fmtBytes(cloud.bytes)}</div>
-    </div>
-    <div class="panel tile">
-      <div class="lab">隔离回收区暂存</div>
-      <div class="val">${fmtBytes((s.trashed || {}).bytes)}</div>
-      <div class="dl">${(s.trashed || {}).cnt || 0} 个可无损还原文件</div>
+      <div class="val">${fmtBytes(rec)}</div>
+      <div class="dl">${s.total_reclaim_count || 0} 个候选项 · 含 ${verified} 个已上云</div>
     </div>
   `;
+}
+
+async function loadHealthAndStats() {
+  const [h, s] = await Promise.all([mapi('/health'), mapi('/stats')]);
+  state.stats = s;
+  const hb = byId('healthBadge');
+  hb.className = 'light ok';
+  hb.textContent = `RSS ${h.rss_mb} MB · 缩略图 ${fmtBytes(h.thumb_cache?.bytes)}`;
+  renderKpis();
 
   const maxRoot = Math.max(1, ...(s.by_root || []).map(r => r.bytes));
   byId('rootBars').innerHTML = (s.by_root || []).map(r => `
@@ -439,6 +571,222 @@ async function loadHealthAndStats() {
       <div class="bar-track"><div class="bar-fill" style="width:${Math.max(2, (r.bytes / maxRoot) * 100).toFixed(1)}%"></div></div>
     </div>
   `).join('') || '<div class="empty">暂无根目录统计</div>';
+}
+
+function renderStackCard(stack, serverNow) {
+  const p = stack.primary;
+  const durText = fmtDur(p.duration_sec);
+  const fmtBadge = p.needs_transcode
+    ? `${(p.video_codec || p.ext || 'mov').toUpperCase()} · 兼容预览`
+    : (p.resolution || (p.ext || '').replace('.', '').toUpperCase());
+  const relTime = fmtRelTime(p.mtime, serverNow);
+  const isExpanded = state.expandedStacks.has(stack.stack_key);
+  const hasHistory = stack.history_count > 0;
+  const cardClasses = [
+    'media-card',
+    'stack-card',
+    hasHistory ? 'is-stacked' : '',
+    stack.is_unwatched ? 'is-unwatched' : '',
+    stack.has_final ? 'is-final' : '',
+  ].filter(Boolean).join(' ');
+
+  const historyHtml = hasHistory ? `
+    <div class="history-drawer ${isExpanded ? '' : 'hidden'}" data-history-for="${esc(stack.stack_key)}">
+      ${stack.versions.map((v) => {
+        const vTime = fmtRelTime(v.mtime, serverNow);
+        const rowCls = [
+          'history-item',
+          v.is_primary ? 'is-cur' : '',
+          v.is_final ? 'is-fin' : '',
+        ].filter(Boolean).join(' ');
+        const tagText = v.is_final ? '定稿' : (v.is_primary ? '最新' : v.stage);
+        return `
+          <div class="${rowCls}" data-open-ver="${v.id}" data-stack-key="${esc(stack.stack_key)}">
+            <div class="history-info">
+              <div class="history-name" title="${esc(v.filename)}">${esc(v.filename)}</div>
+              <div class="history-sub">${esc(vTime)} · ${esc(tagText)} · ${fmtBytes(v.size_bytes)}</div>
+            </div>
+            <button type="button" class="history-mini-btn ${v.is_final ? 'on' : ''}" data-ver-final="${v.id}" data-is-final="${v.is_final ? '1' : '0'}">${v.is_final ? '✓ 定稿' : '定此版'}</button>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  ` : '';
+
+  return `
+    <div class="${cardClasses}" data-id="${p.id}" data-stack-key="${esc(stack.stack_key)}">
+      <div class="thumb-wrap">
+        <img loading="lazy" src="${API_BASE}/items/${p.id}/thumb" alt="${esc(p.filename)}" />
+        <div class="pill-row">
+          <span class="mpill latest-pill">${stack.is_unwatched ? '<i class="new-dot" title="未看新片"></i>' : ''}最新 · ${esc(relTime)}</span>
+          ${stack.has_final
+            ? '<span class="mpill ok">✓ 已定稿</span>'
+            : `<span class="mpill ${stageClass(p.stage)}">${esc(p.stage)}</span>`}
+        </div>
+        <div class="pill-bottom">
+          ${fmtBadge ? `<span class="mpill fmt">${esc(fmtBadge)}</span>` : '<span></span>'}
+          <div style="display:flex;gap:4px;align-items:center;">
+            ${durText ? `<span class="mpill dur">${durText}</span>` : ''}
+            ${hasHistory ? `<button type="button" class="mpill history-pill" data-toggle-history="${esc(stack.stack_key)}">历史 ${stack.history_count} 版 ${isExpanded ? '▴' : '▾'}</button>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="card-title-row">
+          ${stack.is_unwatched ? '<span class="unread-dot" aria-label="未看"></span>' : ''}
+          <div class="card-title" title="${esc(p.filename)}">${esc(stack.display_title)}</div>
+        </div>
+        <div class="card-meta">
+          <span class="card-proj" title="${esc(p.filename)}">${esc(p.filename)}</span>
+          <span style="flex-shrink:0">${fmtBytes(p.size_bytes)}</span>
+        </div>
+        <div class="card-sub">${esc(p.genre)} · ${esc(p.stage)}${stack.final_item && !stack.primary_is_final ? ` · 已定稿: ${esc(stack.final_item.filename)}` : ''}</div>
+        <div class="card-actions">
+          <button type="button" class="act-btn ${stack.is_unwatched ? '' : 'is-done'}" data-watch-id="${p.id}" data-watched="${stack.is_unwatched ? '0' : '1'}">${stack.is_unwatched ? '已看' : '✓ 已看'}</button>
+          <button type="button" class="act-btn ${stack.primary_is_final ? 'is-final' : ''}" data-final-id="${p.id}" data-is-final="${stack.primary_is_final ? '1' : '0'}">${stack.primary_is_final ? '✓ 定稿' : (stack.has_final ? '改定此版' : '设为定稿')}</button>
+        </div>
+      </div>
+      ${historyHtml}
+    </div>
+  `;
+}
+
+async function toggleWatched(itemId, nextWatched) {
+  await mapi(`/items/${itemId}/watch`, {
+    method: 'POST',
+    body: JSON.stringify({ watched: nextWatched, stack: true }),
+  });
+  toast(nextWatched ? '已标记已看，消掉新片蓝点' : '已恢复为未看状态');
+  await loadTimeline();
+  if (state.currentItem && state.currentItem.id === itemId) {
+    await refreshModalItem(itemId);
+  }
+}
+
+async function toggleFinal(itemId, nextFinal) {
+  await mapi(`/items/${itemId}/final`, {
+    method: 'POST',
+    body: JSON.stringify({ final: nextFinal }),
+  });
+  toast(nextFinal ? '已锁定为最终定稿（发片将直接认这版）' : '已取消定稿锁定');
+  await loadTimeline();
+  if (state.currentItem && state.currentItem.id === itemId) {
+    await refreshModalItem(itemId);
+  }
+}
+
+async function loadTimeline() {
+  const qs = new URLSearchParams({
+    location: 'local',
+    genre: byId('tlGenre').value,
+    search: byId('tlSearch').value.trim(),
+    filter: state.tlFilter,
+    page: String(state.tlPage),
+    page_size: String(state.pageSize),
+  });
+  const data = await mapi('/timeline?' + qs.toString());
+  state.tlSummary = {
+    total_stacks: data.total_stacks,
+    unwatched_count: data.unwatched_count,
+    final_count: data.final_count,
+    filtered_fragments: data.filtered_fragments,
+  };
+  renderKpis();
+  renderTlFilterChips();
+
+  const totalPages = Math.max(1, Math.ceil(data.total / data.page_size));
+  byId('tlMetaInfo').textContent = `共 ${data.total} 部成片（全库 ${data.total_stacks} 部 · 待看 ${data.unwatched_count} 部 · 已自动过滤 ${data.filtered_fragments} 个中间碎片）`;
+
+  state.tlStacksByKey = {};
+  const buckets = { '今天': [], '昨天': [], '更早': [] };
+  for (const st of data.stacks || []) {
+    state.tlStacksByKey[st.stack_key] = st;
+    const b = timeBucket(st.primary.mtime, data.server_now);
+    buckets[b].push(st);
+  }
+
+  const sections = ['今天', '昨天', '更早']
+    .filter(k => buckets[k].length > 0)
+    .map(k => `
+      <div class="tl-section" data-tl-group="${k}">
+        <div class="tl-head"><h3>${k}</h3><span class="tl-count">${buckets[k].length} 部成片</span></div>
+        <div class="media-grid tl-grid">
+          ${buckets[k].map(st => renderStackCard(st, data.server_now)).join('')}
+        </div>
+      </div>
+    `).join('');
+
+  byId('timelineGroups').innerHTML = sections || '<div class="panel" style="padding:36px;text-align:center;color:var(--t3);">当前条件下没有待看成片（可切到「全部素材」查看全部文件）</div>';
+
+  // Card click -> open player modal
+  document.querySelectorAll('#timelineGroups .stack-card').forEach(card => {
+    card.onclick = (e) => {
+      if (e.target.closest('button') || e.target.closest('.history-drawer')) return;
+      const st = state.tlStacksByKey[card.dataset.stackKey];
+      openDetail(Number(card.dataset.id), st || null);
+    };
+  });
+
+  // Expand / collapse history versions
+  document.querySelectorAll('[data-toggle-history]').forEach(btn => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      const skey = btn.dataset.toggleHistory;
+      if (state.expandedStacks.has(skey)) state.expandedStacks.delete(skey);
+      else state.expandedStacks.add(skey);
+      const drawer = document.querySelector(`.history-drawer[data-history-for="${CSS.escape(skey)}"]`);
+      if (drawer) drawer.classList.toggle('hidden', !state.expandedStacks.has(skey));
+      const st = state.tlStacksByKey[skey];
+      if (st) btn.textContent = `历史 ${st.history_count} 版 ${state.expandedStacks.has(skey) ? '▴' : '▾'}`;
+    };
+  });
+
+  // Open specific version from history drawer
+  document.querySelectorAll('[data-open-ver]').forEach(row => {
+    row.onclick = (e) => {
+      if (e.target.closest('button')) return;
+      e.stopPropagation();
+      const st = state.tlStacksByKey[row.dataset.stackKey];
+      openDetail(Number(row.dataset.openVer), st || null);
+    };
+  });
+
+  // Quick watch button
+  document.querySelectorAll('[data-watch-id]').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      btn.disabled = true;
+      try {
+        const nextWatched = btn.dataset.watched !== '1';
+        await toggleWatched(Number(btn.dataset.watchId), nextWatched);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
+
+  // Quick final button (card or history item)
+  document.querySelectorAll('[data-final-id], [data-ver-final]').forEach(btn => {
+    btn.onclick = async (e) => {
+      e.stopPropagation();
+      btn.disabled = true;
+      try {
+        const id = Number(btn.dataset.finalId || btn.dataset.verFinal);
+        const nextFinal = btn.dataset.isFinal !== '1';
+        await toggleFinal(id, nextFinal);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
+
+  byId('tlPagination').innerHTML = totalPages > 1 ? `
+    <button type="button" class="btn" id="tlPgPrev" ${data.page <= 1 ? 'disabled' : ''}>上一页</button>
+    <span style="font-size:13px;color:var(--t2)">第 ${data.page} / ${totalPages} 页</span>
+    <button type="button" class="btn" id="tlPgNext" ${data.page >= totalPages ? 'disabled' : ''}>下一页</button>
+  ` : '';
+  if (byId('tlPgPrev')) byId('tlPgPrev').onclick = () => { if (state.tlPage > 1) { state.tlPage--; loadTimeline(); } };
+  if (byId('tlPgNext')) byId('tlPgNext').onclick = () => { if (state.tlPage < totalPages) { state.tlPage++; loadTimeline(); } };
 }
 
 async function loadMedia() {
@@ -468,7 +816,7 @@ async function loadMedia() {
           <img loading="lazy" src="${API_BASE}/items/${it.id}/thumb" alt="${esc(it.filename)}" />
           <div class="pill-row">
             <span class="mpill ${stageClass(it.stage)}">${esc(it.stage || it.media_type)}</span>
-            ${sb ? `<span class="mpill ${sb[1]}">${sb[0]}</span>` : ''}
+            ${it.is_final ? '<span class="mpill ok">✓ 定稿</span>' : (sb ? `<span class="mpill ${sb[1]}">${sb[0]}</span>` : '')}
           </div>
           <div class="pill-bottom">
             ${fmtBadge ? `<span class="mpill fmt">${esc(fmtBadge)}</span>` : '<span></span>'}
@@ -476,7 +824,10 @@ async function loadMedia() {
           </div>
         </div>
         <div class="card-body">
-          <div class="card-title" title="${esc(it.filename)}">${esc(it.filename)}</div>
+          <div class="card-title-row">
+            ${!it.watched_at && it.media_type === 'video' ? '<span class="unread-dot"></span>' : ''}
+            <div class="card-title" title="${esc(it.filename)}">${esc(it.filename)}</div>
+          </div>
           <div class="card-meta">
             <span class="card-proj" title="${esc(it.project)}">${esc(it.project || '-')}</span>
             <span style="flex-shrink:0">${fmtBytes(it.size_bytes)}</span>
@@ -487,8 +838,8 @@ async function loadMedia() {
     `;
   }).join('') || '<div class="panel" style="grid-column:1/-1;padding:36px;text-align:center;color:var(--t3);">当前筛选条件下没有媒体条目</div>';
 
-  document.querySelectorAll('.media-card').forEach(card => {
-    card.onclick = () => openDetail(Number(card.dataset.id));
+  document.querySelectorAll('#mediaGrid .media-card').forEach(card => {
+    card.onclick = () => openDetail(Number(card.dataset.id), null);
   });
 
   byId('pagination').innerHTML = `
@@ -511,9 +862,64 @@ function releasePlayer() {
   box.innerHTML = '';
 }
 
-async function openDetail(id) {
+function syncModalActionButtons(item) {
+  const wBtn = byId('btnModalWatch');
+  const fBtn = byId('btnModalFinal');
+  const isWatched = Boolean(item.watched_at);
+  const isFinal = Boolean(item.is_final);
+  wBtn.textContent = isWatched ? '✓ 已看（点此恢复未看）' : '标记已看';
+  wBtn.className = isWatched ? 'btn' : 'btn pri';
+  fBtn.textContent = isFinal ? '✓ 已设为定稿（点此取消）' : '设为定稿';
+  fBtn.className = isFinal ? 'btn suc' : 'btn';
+}
+
+async function refreshModalItem(id) {
   const { item } = await mapi('/items/' + id);
   state.currentItem = item;
+  syncModalActionButtons(item);
+}
+
+function renderModalVersions(stack, activeId) {
+  const box = byId('detailVersions');
+  if (!stack || !stack.versions || stack.versions.length <= 1) {
+    box.classList.add('hidden');
+    box.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    <div class="modal-versions-head"><span>同片历史与版本切换（共 ${stack.versions.length} 版）</span></div>
+    ${stack.versions.map((v) => {
+      const cls = [
+        'history-item',
+        v.id === activeId ? 'is-cur' : '',
+        v.is_final ? 'is-fin' : '',
+      ].filter(Boolean).join(' ');
+      const tags = [
+        v.is_primary ? '最新' : '',
+        v.is_final ? '定稿' : '',
+        v.stage,
+      ].filter(Boolean).join(' · ');
+      return `
+        <div class="${cls}" data-modal-ver="${v.id}">
+          <div class="history-info">
+            <div class="history-name">${esc(v.filename)}</div>
+            <div class="history-sub">${esc(fmtRelTime(v.mtime))} · ${esc(tags)} · ${fmtBytes(v.size_bytes)}</div>
+          </div>
+          <span class="assets-tag">${v.id === activeId ? '当前播放' : '切换'}</span>
+        </div>
+      `;
+    }).join('')}
+  `;
+  box.querySelectorAll('[data-modal-ver]').forEach(el => {
+    el.onclick = () => openDetail(Number(el.dataset.modalVer), stack);
+  });
+}
+
+async function openDetail(id, stack = null) {
+  const { item } = await mapi('/items/' + id);
+  state.currentItem = item;
+  state.currentStack = stack || (item.stack_key ? state.tlStacksByKey[item.stack_key] || null : null);
   releasePlayer();
   const box = byId('playerBox');
   const modeEl = byId('detailPlayMode');
@@ -535,7 +941,7 @@ async function openDetail(id) {
           if (!vEl.dataset.fallbackTried) {
             vEl.dataset.fallbackTried = '1';
             vEl.src = previewUrl;
-            modeEl.innerHTML = `<span class="assets-tag" style="color:#5e5ce6;background:#eeeefd">已切换兼容转码预览</span><span>浏览器不支持原生流解码，已自动转码 H.264</span>`;
+            modeEl.innerHTML = `<span class="assets-tag" style="color:#5e5ce6;background:#eeeefd">已切换兼容转码预览</span><span>浏览器不支持原生流解码，已自动转 H.264</span>`;
           }
         };
       }
@@ -557,6 +963,8 @@ async function openDetail(id) {
   byId('editStage').value = item.stage || '其他媒体';
   byId('editNote').value = item.note || '';
   byId('btnTrashOne').classList.toggle('hidden', item.location !== 'local' || Boolean(item.trashed_at));
+  syncModalActionButtons(item);
+  renderModalVersions(state.currentStack, item.id);
   byId('detailModal').classList.add('open');
 }
 
@@ -564,6 +972,7 @@ function closeDetail() {
   releasePlayer();
   byId('detailModal').classList.remove('open');
   state.currentItem = null;
+  state.currentStack = null;
 }
 
 async function loadProjects() {
@@ -577,15 +986,14 @@ async function loadProjects() {
       <td class="n"><b>${fmtBytes(p.local_bytes)}</b></td>
       <td class="n">${p.synced_count}</td>
       <td class="n">${p.cloud_count}</td>
-      <td><button type="button" class="btn" data-filter-proj="${esc(p.project)}">查看媒体</button></td>
+      <td><button type="button" class="btn" data-filter-proj="${esc(p.project)}">查看成片</button></td>
     </tr>
   `).join('') || '<tr><td colspan="8" style="color:var(--t3)">暂无项目统计</td></tr>';
   document.querySelectorAll('[data-filter-proj]').forEach(btn => {
     btn.onclick = () => {
-      byId('qSearch').value = btn.dataset.filterProj;
-      switchTab('media');
-      state.page = 1;
-      loadMedia();
+      byId('tlSearch').value = btn.dataset.filterProj;
+      state.tlPage = 1;
+      switchTab('latest');
     };
   });
 }
@@ -661,9 +1069,10 @@ async function loadTrashAndAudit() {
 function switchTab(tab) {
   state.tab = tab;
   document.querySelectorAll('.subtab').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  ['media', 'projects', 'cleanup', 'trash'].forEach(t => {
+  ['latest', 'media', 'projects', 'cleanup', 'trash'].forEach(t => {
     byId('tab-' + t).classList.toggle('hidden', t !== tab);
   });
+  if (tab === 'latest') loadTimeline();
   if (tab === 'media') loadMedia();
   if (tab === 'projects') loadProjects();
   if (tab === 'cleanup') loadCleanup();
@@ -674,6 +1083,17 @@ function bindEvents() {
   document.querySelectorAll('.subtab').forEach(b => {
     b.onclick = () => switchTab(b.dataset.tab);
   });
+  byId('tlSearch').onkeydown = (e) => { if (e.key === 'Enter') { state.tlPage = 1; loadTimeline(); } };
+  byId('tlGenre').onchange = () => { state.tlPage = 1; loadTimeline(); };
+  byId('btnTlReset').onclick = () => {
+    byId('tlSearch').value = '';
+    byId('tlGenre').value = '';
+    state.tlFilter = 'all';
+    state.tlPage = 1;
+    renderTlFilterChips();
+    loadTimeline();
+  };
+
   byId('btnApplyFilter').onclick = () => { state.page = 1; renderStageChips(); loadMedia(); };
   byId('btnResetFilter').onclick = () => {
     byId('qSearch').value = '';
@@ -695,6 +1115,15 @@ function bindEvents() {
   byId('btnCloseModal').onclick = closeDetail;
   byId('detailModal').onclick = (e) => { if (e.target === byId('detailModal')) closeDetail(); };
 
+  byId('btnModalWatch').onclick = async () => {
+    if (!state.currentItem) return;
+    await toggleWatched(state.currentItem.id, !state.currentItem.watched_at);
+  };
+  byId('btnModalFinal').onclick = async () => {
+    if (!state.currentItem) return;
+    await toggleFinal(state.currentItem.id, !state.currentItem.is_final);
+  };
+
   byId('btnSaveMeta').onclick = async () => {
     if (!state.currentItem) return;
     await mapi('/items/' + state.currentItem.id, {
@@ -708,7 +1137,8 @@ function bindEvents() {
     });
     toast('分类已更新并锁定（重扫不会覆盖）');
     closeDetail();
-    loadMedia();
+    if (state.tab === 'latest') loadTimeline();
+    else loadMedia();
   };
 
   byId('btnTrashOne').onclick = async () => {
@@ -719,7 +1149,8 @@ function bindEvents() {
     });
     toast(`已移入隔离回收区 (${res.moved_count} 项)`);
     closeDetail();
-    loadMedia();
+    if (state.tab === 'latest') loadTimeline();
+    else loadMedia();
     loadHealthAndStats();
   };
 
@@ -797,13 +1228,15 @@ async function init() {
     const first = keepFirst ? el.options[0].outerHTML : '';
     el.innerHTML = first + items.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
   };
+  fillSelect(byId('tlGenre'), meta.genres, true);
   fillSelect(byId('qGenre'), meta.genres, true);
   fillSelect(byId('qStage'), meta.stages, true);
   fillSelect(byId('editGenre'), meta.genres, false);
   fillSelect(byId('editStage'), meta.stages, false);
   renderStageChips();
+  renderTlFilterChips();
   await loadHealthAndStats();
-  await loadMedia();
+  await loadTimeline();
 }
 
 init().catch(err => {

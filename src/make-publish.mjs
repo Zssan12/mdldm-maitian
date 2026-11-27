@@ -12,13 +12,14 @@
 //   ## 九、Instagram 整节就是配文（链接点不了，话题标签写在末尾）
 //   ## 十一、Threads  整节就是帖子（≤500 字；「> 」开头的说明行会去掉；可选一行「**话题：** xxx」，只能 1 个）
 // 工程目录里：成片.mp4、封面/cover-3x4.png、cover-4x3.png、cover-16x9.jpg（有哪个用哪个）
-import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, linkSync, copyFileSync } from 'node:fs';
 import { join, relative, basename, dirname, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { validateBundle } from './validate.mjs';
 import { applyGroupToPlatforms } from './groups.mjs';
+import { fetchFinalAssets } from './media-hub-proxy.mjs';
 
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
@@ -26,8 +27,9 @@ const require_ = opt('--require') || process.env.PUBLISH_REQUIRE_TAG || '';   //
 const scheduleArg = opt('--schedule');
 const douyinAccountArg = opt('--douyin');
 const groupArg = opt('--group');
+const finalProjectArg = opt('--final');
 const [mdPath, dir] = args;
-if (!mdPath || !dir) { console.error('用法：node src/make-publish.mjs <发布素材.md> <工程目录> [--group 分组id] [--douyin 账号id] [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
+if (!mdPath || !dir) { console.error('用法：node src/make-publish.mjs <发布素材.md> <工程目录> [--group 分组id] [--douyin 账号id] [--final 定稿项目] [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
 
 const md = readFileSync(mdPath, 'utf8').replace(/\r\n/g, '\n');
 const clean = (s) => s.split('\n').map(l => l.replace(/\s+$/, '')).join('\n').trim();
@@ -68,6 +70,19 @@ if (schedule && !/T/.test(schedule)) schedule = schedule.trim().replace(' ', 'T'
 const files = [];
 const walk = (d) => readdirSync(d).forEach(n => { const p = join(d, n); statSync(p).isDirectory() ? walk(p) : files.push(relative(dir, p).split(sep).join('/')); });
 walk(dir);
+let finalAsset = null;
+const finalTarget = finalProjectArg || header('定稿项目');
+if (finalTarget) {
+  const cfgPath = process.env.MAITIAN_CONFIG || join(dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
+  const cfg = existsSync(cfgPath) ? JSON.parse(readFileSync(cfgPath, 'utf8')) : {};
+  const finals = await fetchFinalAssets({ project: finalTarget, config: cfg });
+  finalAsset = finals.find(f => f.location === 'local' && existsSync(f.path)) || finals[0] || null;
+  if (finalAsset && !files.includes('成片.mp4') && existsSync(finalAsset.path)) {
+    const destVideo = join(dir, '成片.mp4');
+    try { linkSync(finalAsset.path, destVideo); } catch { copyFileSync(finalAsset.path, destVideo); }
+    files.push('成片.mp4');
+  }
+}
 const video = files.includes('成片.mp4') ? '成片.mp4' : null;
 const covers = {};
 for (const [k, n] of [['3x4', 'cover-3x4.png'], ['4x3', 'cover-4x3.png'], ['16x9', 'cover-16x9.jpg']]) if (files.includes(`封面/${n}`)) covers[k] = `封面/${n}`;
@@ -130,6 +145,7 @@ const out = {
   source: mdPath.replace(/^.*?\/doc\//, ''),
   ...(files.includes('发布素材.md') ? { source_backup: '发布素材.md' } : {}),
   video,
+  ...(finalAsset ? { finalAsset: { id: finalAsset.id, project: finalAsset.project, stack_key: finalAsset.stack_key, filename: finalAsset.filename, path: finalAsset.path, final_at: finalAsset.final_at } } : {}),
   ...(durationSec ? { durationSec } : {}),
   ...(files.includes('字幕.srt') ? { subtitle: '字幕.srt' } : {}),
   requiredTags: require_ ? [require_] : [],

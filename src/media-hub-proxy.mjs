@@ -22,6 +22,20 @@ export function resolveMediaHubUrl(config = {}) {
   return `http://${host}:${port}`;
 }
 
+/** 从媒体素材库查询已设为定稿的最终版本列表，供发片流程直接认这版。 */
+export async function fetchFinalAssets({ project = '', stackKey = '', config = {} } = {}) {
+  const base = resolveMediaHubUrl(config);
+  const qs = new URLSearchParams();
+  if (project) qs.set('project', project);
+  if (stackKey) qs.set('stack_key', stackKey);
+  const url = `${base}/api/finals${qs.toString() ? `?${qs.toString()}` : ''}`;
+  // 来源：沿用 media-hub-supervisor.mjs 第39行 1500ms 本地回环超时
+  const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+  if (!res.ok) throw new Error(`媒体素材定稿查询失败: HTTP ${res.status}`);
+  const data = await res.json();
+  return Array.isArray(data.finals) ? data.finals : [];
+}
+
 function sameOriginOk(req) {
   if (req.headers['sec-fetch-site'] === 'cross-site') return false;
   const origin = req.headers.origin;
