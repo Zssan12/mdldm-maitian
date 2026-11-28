@@ -109,9 +109,9 @@ test('sync leaves a stored zsz task untouched without a browser call', t => {
   const before = tasks(f); const r = f.run('sync', 'sales', '--only', 'zsz');
   assert.equal(r.status, 0, r.stderr); assert.deepEqual(tasks(f), before); assert.deepEqual(f.calls(), []);
 });
-test('doctor excludes the sales-only site from adapter preflight', t => {
+test('doctor never probes the sales-only site', t => {
   const f = fixture(t); const r = f.run('doctor'); assert.equal(r.status, 0, r.stderr);
-  assert.equal(f.calls().filter(c => c.name === 'checkLogin').length, 1);
+  assert.equal(f.calls().some(c => c.name === 'withTab' && c.args.some(x => String(x).includes('xiaoe'))), false);
   assert.equal(f.calls().some(c => c.name === 'checkLogin' && c.args.includes('zsz')), false);
 });
 test('login can open only the sales admin page', t => {

@@ -38,12 +38,17 @@ function doctorMsg(a, h) {
     if (!p) return `${PN[a.platform] || a.platform}：体检完成`;
     if (p.state === 'ok') return `${p.name || PN[p.id] || p.id}：已登录`;
     if (p.state === 'out') return `${p.name || PN[p.id] || p.id}：未登录${p.reason ? ' · ' + p.reason : ''}`;
+    if (p.state === 'unknown') return `${p.name || PN[p.id] || p.id}：没确认登录${p.reason ? ' · ' + p.reason : ''}`;
     return `${p.name || PN[p.id] || p.id}：还没检查到状态`;
   }
-  const ok = ps.filter(p => p.state === 'ok'), bad = ps.filter(p => p.state && p.state !== 'ok');
+  const ok = ps.filter(p => p.state === 'ok'), bad = ps.filter(p => p.state === 'out'), unsure = ps.filter(p => p.state === 'unknown');
   if (!ps.length) return '体检完成';
-  if (!bad.length) return `体检完成：${ok.length} 家全部已登录`;
-  return `体检完成：${ok.length} 家正常，${bad.length} 家掉线（${bad.map(p => p.name || PN[p.id] || p.id).join('、')}）`;
+  if (!bad.length && !unsure.length) return `体检完成：${ok.length} 家全部已登录`;
+  const parts = [];
+  if (ok.length) parts.push(`${ok.length} 家正常`);
+  if (bad.length) parts.push(`${bad.length} 家掉线（${bad.map(p => p.name || PN[p.id] || p.id).join('、')}）`);
+  if (unsure.length) parts.push(`${unsure.length} 家没确认（${unsure.map(p => p.name || PN[p.id] || p.id).join('、')}）`);
+  return `体检完成：${parts.join('，')}`;
 }
 function noteDoctorDone(h) {
   const docs = (O.actions || []).filter(x => x.type === 'doctor' && x.done && x.endedAt);
@@ -440,6 +445,7 @@ function vGroups() {
     if (s.disabled) return '<span class="st-chip off"><i>–</i>已停用</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
     if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
+    if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
     return '<span class="st-chip idle"><i>?</i>未检查</span>';
   };
   const groupCards = groups.map(g => `<div class="panel" style="margin-bottom:var(--gap)">
@@ -625,7 +631,7 @@ async function saveSite(fields) {
 
 function platformRow(p) {
   const name = p.name || PN[p.id] || p.id;
-  const [style, icon, state] = p.disabled ? ['off', '–', '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : ['idle', '?', '未检查'];
+  const [style, icon, state] = p.disabled ? ['off', '–', '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : p.state === 'unknown' ? ['idle', '?', '未确认'] : ['idle', '?', '未检查'];
   const note = p.disabled ? '停用期间暂停体检和账号数据采集' : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
   const login = p.state === 'ok' ? '打开后台' : '去登录';
   const toggle = p.disabled ? '启用' : '停用';

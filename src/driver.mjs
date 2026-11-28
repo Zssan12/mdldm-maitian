@@ -19,7 +19,14 @@ async function load() {
 }
 
 export async function ensure() { if (mode === 'plugin') return bridge.ensureBridge(); const l = await load(); await l.shim.launchChrome(); }
-export async function evaluate(tabId, expr, timeout) { if (mode === 'plugin') return bridge.evaluate(tabId, expr, timeout); return (await load()).cdp.evaluate(tabId, expr); }
+// 只读页面的 evaluate 不需要插件：直连 CDP Runtime.evaluate（登录态探测、流量采集都靠它，装没装发布助手都该能跑）
+async function directEvaluate(tabId, expr) {
+  const shim = await shimMod();
+  const r = await shim.chrome.debugger.sendCommand({ tabId }, 'Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+  if (r?.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text || '页面脚本执行出错');
+  return r?.result?.value;
+}
+export async function evaluate(tabId, expr, timeout) { if (mode === 'plugin') return bridge.evaluate(tabId, expr, timeout); return directEvaluate(tabId, expr); }
 // 真实鼠标点击（直连模式用插件 cdp.js 的 click；开发桥模式退回元素 .click()）
 export async function click(tabId, expr) {
   if (mode === 'plugin') return bridge.evaluate(tabId, `(()=>{const e=${expr};if(!e)return false;e.click();return true})()`);
@@ -29,8 +36,9 @@ export async function click(tabId, expr) {
 export async function adoptTabs(re) { if (mode === 'plugin') throw new Error('插件方式不支持认领页面，请用专用 Chrome（driver: direct）'); return (await load()).shim.adoptTargets(re); }
 export async function withTab(url, fn, { wait = 8000 } = {}) {
   if (mode === 'plugin') return bridge.withTab(url, fn, { wait });
-  await load(); const t = await chrome.tabs.create({ url, active: false });
-  try { await sleep(wait); return await fn(t.id); } finally { await chrome.tabs.remove(t.id).catch(() => {}); }
+  const shim = await shimMod();
+  const t = await shim.chrome.tabs.create({ url, active: false });
+  try { await sleep(wait); return await fn(t.id); } finally { await shim.chrome.tabs.remove(t.id).catch(() => {}); }
 }
 export async function busy() { if (mode !== 'plugin') return false; const j = await bridge.panel('job', [], 30000); return !!(j && j.running); }
 
@@ -97,8 +105,9 @@ export async function withTargetBrowser(target, fn) {
     await ensure();
     return fn();
   }
+  // 只起浏览器，不装插件：体检、采集这些只读流程不该被「还没装麦田发布助手」卡住；发布流程自己会加载插件
   const shim = await import('./chrome-shim.mjs');
-  return shim.withBrowser(target, async () => { await ensure(); return fn(); });
+  return shim.withBrowser(target, async () => { await shim.launchChrome(); return fn(); });
 }
 
 export async function withTrafficBrowser(target, fn) {
@@ -108,7 +117,7 @@ export async function withTrafficBrowser(target, fn) {
     return fn();
   }
   const shim = await import('./chrome-shim.mjs');
-  return shim.withBrowser(target, async () => { await ensure(); return fn(); });
+  return shim.withBrowser(target, async () => { await shim.launchChrome(); return fn(); });
 }
 
 export async function openTargetLogin(target, urls) {

@@ -350,11 +350,12 @@ document.addEventListener('click', e => { if (e.target.closest('[data-sales-sync
 
 function loginLight(h) {
   const ps = (h.platforms || []).filter(p => !p.disabled);
-  const bad = ps.filter(p => p.state && p.state !== 'ok').length, none = !ps.length || ps.every(p => !p.state);
+  // 只有明确看到登录页才算掉线；「未确认」和没检查过一样按待检查提醒，不算掉线也不算正常
+  const bad = ps.filter(p => p.state === 'out').length, none = !ps.length || ps.every(p => !p.state);
   if (bad) return ['bad', `平台登录 ${bad} 家掉线`];
   if (none) return ['warn', '平台登录 还没检'];
-  const unchecked = ps.filter(p => !p.state).length;
-  if (unchecked) return ['warn', `平台登录 ${unchecked} 个账号待检查`];
+  const unchecked = ps.filter(p => p.state !== 'ok').length;
+  if (unchecked) return ['warn', `平台登录 ${unchecked} 个账号待确认`];
   return ['ok', '平台登录 正常'];
 }
 function groupSectionHTML(groups, accessUrls) {
@@ -366,6 +367,7 @@ function groupSectionHTML(groups, accessUrls) {
     if (s.disabled) return '<span class="st-chip off"><i>–</i>停用</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
     if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
+    if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
     return '<span class="st-chip idle"><i>?</i>未检查</span>';
   };
   const cards = visible.map(g => `<div class="group-card${g.enabled ? '' : ' is-off'}">

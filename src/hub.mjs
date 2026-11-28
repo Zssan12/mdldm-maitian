@@ -28,6 +28,7 @@ import { learnOn, learnUrl, GROUP_URL } from './learn.mjs';
 import { validateProject } from './validate.mjs';
 import { checkProject, fixProject, preflightText } from './preflight.mjs';
 import { STORE_URL, pluginInfo } from './plugin.mjs';
+import { probePlatformLogin } from './login-status.mjs';
 import { xExisting, xSubmit, ytRows, ytSubmit, zszCourses, douyinTopics, igExisting, igSubmit, threadsExisting, threadsSubmit } from './checks.mjs';
 import {
   douyinAccountsOf, douyinTargets, resolveDouyinTarget, targetDisplayName, isDouyinTarget,
@@ -586,9 +587,10 @@ async function metricsReport(list, opts = {}) {
 async function doctorOneDouyin(target) {
   try {
     const idInfo = await drv.withTargetBrowser(target, () => verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv)));
-    return { ok: true, nickname: idInfo.nickname || '', uid: idInfo.uid || '', reason: '' };
+    return { ok: true, state: 'ok', nickname: idInfo.nickname || '', uid: idInfo.uid || '', reason: '' };
   } catch (e) {
-    return { ok: false, reason: e.message };
+    const notLogin = /未登录|扫码|过期/.test(e.message);
+    return { ok: false, state: notLogin ? 'out' : 'unknown', reason: e.message };
   }
 }
 
@@ -596,8 +598,7 @@ async function doctorOneIsolatedNonDouyin(target) {
   const base = target.platform || baseOf(target.id);
   try {
     return await drv.withTargetBrowser(target, async () => {
-      const lr = await drv.checkLogin([base]);
-      const res = lr?.[base] || { ok: false, reason: '没有结果' };
+      const res = await probePlatformLogin(base, LOGIN_PAGES[base]);
       let nickname = '';
       if (res.ok && base === 'bilibili') {
         try {
@@ -605,10 +606,10 @@ async function doctorOneIsolatedNonDouyin(target) {
             drv.evaluate(tab, `(()=>{try{const x=JSON.parse((document.querySelector('pre')||document.body).textContent);return x.code===0&&x.data?.isLogin?String(x.data?.uname||''):''}catch{return ''}})()`), { wait: 2500 });
         } catch {}
       }
-      return { ok: !!res.ok, nickname, reason: res.reason || '' };
+      return { ...res, nickname };
     });
   } catch (e) {
-    return { ok: false, reason: e.message };
+    return { ok: false, state: 'unknown', reason: e.message };
   }
 }
 
@@ -638,14 +639,9 @@ async function doctor(explicitIds = null) {
   const nonDouyin = ids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id));
   const r = {};
 
-  if (nonDouyin.length || isolatedOtherIds.length) {
-    const p = pluginInfo();
-    if (!p.dir) throw new Error(`还没装麦田发布助手：运行 node src/hub.mjs login，在专用 Chrome 里从应用商店添加（${STORE_URL}）`);
-    console.log(`麦田发布助手：${p.source === 'store' ? '商店版' : '本地'} ${p.version || ''}`);
-    if (nonDouyin.length) {
-      await drv.ensure();
-      Object.assign(r, await drv.checkLogin(nonDouyin));
-    }
+  // 登录态探测不依赖麦田发布助手：直接打开上传页看证据（发布助手只管填写，不该决定能不能检查登录）
+  if (nonDouyin.length) {
+    await Promise.all(nonDouyin.map(async id => { r[id] = await probePlatformLogin(id, LOGIN_PAGES[id]); }));
   }
   for (const id of isolatedOtherIds) {
     r[id] = await doctorOneIsolatedNonDouyin(getTarget(config, id));
@@ -658,16 +654,20 @@ async function doctor(explicitIds = null) {
   const lines = ids.map(id => {
     const res = r[id];
     const nick = res?.nickname ? `（页面昵称：${res.nickname}）` : '';
-    return `${nameOf(id)}：${res && res.ok ? `✅ 已登录，账号核对正常${nick}` : `❌ ${res ? res.reason : '没有结果'}`}`;
+    if (res?.state === 'ok') return `${nameOf(id)}：✅ 已登录，账号核对正常${nick}`;
+    if (res?.state === 'out') return `${nameOf(id)}：❌ ${res.reason || '未登录'}`;
+    return `${nameOf(id)}：⚠️ 没确认登录：${res ? res.reason : '没有结果'}`;
   });
-  const bad = ids.filter(id => !(r[id] && r[id].ok));
+  const bad = ids.filter(id => !(r[id] && r[id].state === 'ok'));
   const day = new Date().toLocaleDateString('zh-CN');
   for (const id of ids) {
-    const ok = !!(r[id] && r[id].ok);
-    setMeta(`login:${id}`, ok ? 'ok' : 'out');
-    setMeta(`loginReason:${id}`, ok ? (r[id].nickname ? `已核对昵称：${r[id].nickname}` : '') : (r[id] ? r[id].reason : '没有结果'));
+    const res = r[id] || {};
+    const state = res.state || 'unknown';
+    setMeta(`login:${id}`, state);
+    setMeta(`loginReason:${id}`, state === 'ok' ? (res.nickname ? `已核对昵称：${res.nickname}` : '') : (res.reason || '没有结果'));
     setMeta(`loginDay:${id}`, day);
-    if (r[id]?.nickname) setMeta(`loginNick:${id}`, r[id].nickname);
+    // 「实测昵称」只认这次核实到的；登出或没确认时清空，不拿旧昵称冒充当前登录
+    setMeta(`loginNick:${id}`, state === 'ok' ? (res.nickname || '') : '');
   }
   console.log(lines.join('\n'));
   if (!args.includes('--quiet') && (args.includes('--notify') || bad.length)) await notify(`🩺 发布中控体检（${drv.mode === 'plugin' ? '插件方式' : '专用 Chrome'}）\n${lines.join('\n')}${bad.length ? helpTip() : ''}`);
@@ -969,20 +969,25 @@ async function daemon() {
         await collectMetrics(ep).catch((e) => console.error('加密采样出错：' + e.message));
         await evaluateTrafficAlerts().catch((e) => console.error('流量异常提醒出错：' + e.message));
       }
-      // 登录保活：定期打开一下后台首页（视频号的扫码登录过期快），掉线就提醒，并记下每次保持了多久
+      // 登录保活：定期打开上传页看证据（视频号的扫码登录过期快）。凭证据写状态：看到登录页才算掉线、看到上传控件才算在线，
+      // 浏览器打不开或页面证据不足时写「未确认」——绝不能让旧状态一直冒充现在。
       for (const id of config.keepAlive || []) {
         if (DISABLED.has(id) || !canPublish(id)) continue;
         if (!every(`keep:${id}`, (config.keepAliveMinutes || 60) * MIN)) continue;
-        const ok = await drv.withTab(LOGIN_PAGES[id], async (t) => !/login|passport|signin/i.test((await chrome.tabs.get(t)).url) && !(await drv.evaluate(t, `/扫码登录/.test(document.body.innerText) && /验证码登录|密码登录/.test(document.body.innerText)`).catch(() => false)), { wait: 12000 }).catch(() => null);
-        if (ok === null) continue;
+        const res = await probePlatformLogin(id, LOGIN_PAGES[id]);
         const was = getMeta(`login:${id}`);
-        if (ok && was !== 'ok') { setMeta(`login:${id}`, 'ok'); setMeta(`loginReason:${id}`, ''); setMeta(`loginSince:${id}`, Date.now()); }
-        if (!ok && was !== 'out') {
+        if (res.state === 'ok' && was !== 'ok') { setMeta(`login:${id}`, 'ok'); setMeta(`loginReason:${id}`, ''); setMeta(`loginSince:${id}`, Date.now()); }
+        if (res.state === 'out' && was !== 'out') {
           const since = +getMeta(`loginSince:${id}`) || 0; setMeta(`login:${id}`, 'out');
           // 原因直接挂到平台状态上（系统页那一行动显示），不只留在「最近动态」里
           setMeta(`loginReason:${id}`, since ? `登录过期，这次保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时` : '登录过期，请重新扫码');
           log('', id, 'login-expired', since ? `保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时` : '');
           await notify(`🔑 ${NAMES[id]}登录过期了${since ? `（这次保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时）` : ''}\n发布前请在专用 Chrome 里重新扫码：${LOGIN_PAGES[id]}`);
+        }
+        if (res.state === 'unknown' && was !== 'out' && was !== 'unknown') {
+          setMeta(`login:${id}`, 'unknown');
+          setMeta(`loginReason:${id}`, res.reason || '这次没读到已登录证据');
+          log('', id, 'login-unconfirmed', res.reason || '');
         }
       }
       // X 长文模式：定时前 25 分钟启动长文脚本（每期只启动一次）

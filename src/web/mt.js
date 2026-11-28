@@ -22,11 +22,12 @@ function toast(t, ms = 2600) { const d = document.createElement('div'); d.classN
 // 平台登录灯：只看没停用的平台；没检查过不算掉线（原来只看 keepAlive 那一家，视频号正常就报绿）
 function loginLight(h) {
   const ps = (h.platforms || []).filter(p => !p.disabled);
-  const bad = ps.filter(p => p.state && p.state !== 'ok').length, none = !ps.length || ps.every(p => !p.state);
+  // 只有明确看到登录页才算掉线；「未确认」和没检查过一样按待检查提醒，不算掉线也不算正常
+  const bad = ps.filter(p => p.state === 'out').length, none = !ps.length || ps.every(p => !p.state);
   if (bad) return ['bad', `平台登录 ${bad} 家掉线`];
   if (none) return ['warn', '平台登录 还没检'];
-  const unchecked = ps.filter(p => !p.state).length;
-  if (unchecked) return ['warn', `平台登录 ${unchecked} 个账号待检查`];
+  const unchecked = ps.filter(p => p.state !== 'ok').length;
+  if (unchecked) return ['warn', `平台登录 ${unchecked} 个账号待确认`];
   return ['ok', '平台登录 正常'];
 }
 const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');

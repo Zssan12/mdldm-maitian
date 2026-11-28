@@ -47,7 +47,7 @@ test('System renders named account controls and keeps secrets out of rendered HT
   const { elements, run } = fixture();
   await run('load()');
   const html = elements.get('#app').innerHTML;
-  assert.match(html, /1 个账号待检查/);
+  assert.match(html, /1 个账号待确认/);
   assert.match(html, /最近检查 2026\/11\/20/);
   assert.match(html, /aria-label="检查B站 · 主号"/);
   assert.doesNotMatch(html, /aria-label="检查&lt;副号&gt;"/);
