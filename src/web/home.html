@@ -29,6 +29,11 @@
 .mc{gap:10px}.mc .nm{display:flex;align-items:center;gap:8px}.mc .nm b{font-size:15px;white-space:nowrap}.mc .nm small{margin-left:auto;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mc .off{font-size:13px;color:var(--crit)}
 .chip{font-size:11px;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--t2);white-space:nowrap}.chip.busy{background:var(--warn-bg);color:var(--warn)}.chip.ok{background:var(--good-bg);color:var(--good)}.chip.bad{background:var(--crit-bg);color:var(--crit)}
+.mj-row{display:grid;grid-template-columns:64px 58px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12.5px;color:var(--t2);padding:7px 0;border-top:1px solid var(--line)}.mj-row:first-child{border-top:0}
+.mj-row .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}.mj-row .e{display:block;color:var(--crit);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mj-row time{font-size:11.5px;color:var(--t3);white-space:nowrap}
+.mj-grid{grid-template-columns:minmax(280px,1fr) minmax(0,2fr)}@media(max-width:760px){.mj-grid{grid-template-columns:1fr}}
+.mj-row{grid-template-columns:64px 58px minmax(0,1fr) auto}
+.mj-nums{display:flex;gap:18px;flex-wrap:wrap}.mj-nums div{display:flex;flex-direction:column}.mj-nums b{font-size:24px;font-weight:600;color:var(--t1)}.mj-nums span{font-size:12px;color:var(--t3)}
 .gw-empty{font-size:13px;color:var(--t3);padding:14px 18px}
 .gw-err{color:var(--crit);font-size:13px;padding:14px 18px}
 </style>
@@ -72,6 +77,19 @@ function colabCard(c) {
     <div class="qrow"><span>硬盘</span><span class="qnote">已用 ${GB(c.diskUsed)}</span><span></span></div>
     <div class="qnote" title="${esc(c.name)}">看门狗 ${esc(c.seenAt)} 报 · 内存不上报</div></div>`;
 }
+function museJobsHTML(m) {
+  if (!m) return '';
+  if (!m.ok) return `<div class="panel gw-err">${esc(m.error || '读不到 Muse 任务记录')}</div>`;
+  const ST = { running: ['busy', '生成中'], queued: ['', '排队'], completed: ['ok', '完成'], failed: ['bad', '失败'] };
+  const row = (t, right) => `<div class="mj-row"><span class="chip ${(ST[t.status] || [''])[0]}">${(ST[t.status] || ['', t.status])[1]}</span><span>${esc(t.account || (t.status === 'queued' ? '待分配' : '–'))}</span>
+    <span class="p" title="${esc(t.project)}">${esc(t.kind)} · ${esc(t.project || '–')}${t.error ? `<span class="e" title="${esc(t.error)}">${esc(t.error)}</span>` : ''}</span><time>${right}</time></div>`;
+  const live = [...m.running, ...m.queued];
+  const liveRows = live.length ? live.map(t => row(t, t.status === 'running' ? `已跑 ${dur(Math.max(60, (Date.now() - t.createdAt) / 1000))}` : `等了 ${dur(Math.max(60, (Date.now() - t.createdAt) / 1000))}`)).join('') : '<div class="gw-empty" style="padding:6px 0">现在没有在生成的</div>';
+  const recentRows = m.recent.map(t => row(t, `${ago(t.createdAt)}${t.seconds ? ' · ' + Math.round(t.seconds) + ' 秒' : ''}`)).join('') || '<div class="gw-empty" style="padding:6px 0">还没有记录</div>';
+  return `<div class="gw-grid mj-grid">
+    <div class="panel mc"><div class="mj-nums"><div><b>${m.running.length}</b><span>生成中</span></div><div><b>${m.queued.length}</b><span>排队</span></div><div><b>${m.today.videos}</b><span>今天出片${m.today.capped ? '（≥）' : ''}</span></div><div><b style="${m.today.failed ? 'color:var(--crit)' : ''}">${m.today.failed}</b><span>今天失败</span></div></div>${liveRows}</div>
+    <div class="panel mc"><div class="nm"><b>最近完成和失败</b><small><a href="/p#/system#muse-accounts">账号池详情 ›</a></small></div>${recentRows}</div></div>`;
+}
 let O = null, G = null;
 function render() {
   const app = $('#app');
@@ -84,6 +102,7 @@ function render() {
   const machines = [...(G.machines || []), ...(G.servers || [])];
   app.innerHTML = (O ? topbar(O, 'home') : '') + head +
     `<div class="gw-sec"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}` +
+    (G.museJobs ? `<div class="gw-sec"><h2>Muse 出视频</h2><span>${G.museJobs.ok ? (G.museJobs.running.length + G.museJobs.queued.length ? `${G.museJobs.running.length} 条在生成 · ${G.museJobs.queued.length} 条排队` : '空闲') : ''}</span></div>${museJobsHTML(G.museJobs)}` : '') +
     `<div class="gw-sec"><h2>机器</h2><span>${machines.filter(m => m.online).length}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''}</span></div><div class="gw-grid">${machines.map(machineCard).join('')}</div>` +
     `<div class="gw-sec"><h2>Colab 卡</h2><span>${(G.colab || []).length ? (G.colab.length + ' 张开着') : ''}</span></div>${(G.colab || []).length ? `<div class="gw-grid">${G.colab.map(colabCard).join('')}</div>` : '<div class="panel gw-empty">现在没有开着的 Colab 卡</div>'}`;
 }

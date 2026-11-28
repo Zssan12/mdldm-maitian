@@ -281,6 +281,45 @@ export function readBridgeTasksSummary(tasksPath) {
   }
 }
 
+// z家总览「Muse 出视频」：读 MuseBridge 的任务记录（只读），给出在跑/排队/今天完成失败数和最近几条
+// 不往外带成片地址、会话链接和提示词原文（用户：前端不能看到上游地址）
+const scrubUrl = (s) => String(s || '').replace(/https?:\/\/\S+|sandbox:\/\/\S+/g, '…');
+export function readMuseJobs(tasksPath, now = Date.now(), recentN = 8) {   // 8 条：总览一屏放得下
+  if (!tasksPath || !fs.existsSync(tasksPath)) return { ok: false, error: '没找到 Muse 任务记录' };
+  let list;
+  try {
+    const raw = JSON.parse(fs.readFileSync(tasksPath, 'utf8'));
+    list = Object.values(raw || {}).filter(t => t && typeof t === 'object');
+  } catch (err) { return { ok: false, error: '读 Muse 任务记录失败：' + (err?.message || err) }; }
+  list.sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+  const kindOf = (t) => t.operation === 'extend' ? '续写视频' : String(t.object || '').startsWith('image') ? '图片' : '视频';
+  const view = (t) => ({
+    id: t.id || '',
+    kind: kindOf(t),
+    status: t.status || '',
+    project: t.session_key || '',
+    account: t.account_label || (t.slot ? `Muse-${t.slot}` : ''),
+    createdAt: Number(t.created_at || 0) * 1000 || null,
+    seconds: t.result?.seconds ?? null,
+    error: t.status === 'failed' ? scrubUrl(t.error?.message).slice(0, 80) : '',
+  });
+  const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+  const today = list.filter(t => Number(t.created_at || 0) * 1000 >= day0.getTime());
+  const oldest = list.length ? Number(list[list.length - 1].created_at || 0) * 1000 : 0;
+  return {
+    ok: true,
+    running: list.filter(t => t.status === 'running').map(view),
+    queued: list.filter(t => t.status === 'queued').map(view),
+    today: {
+      completed: today.filter(t => t.status === 'completed').length,
+      failed: today.filter(t => t.status === 'failed').length,
+      videos: today.filter(t => t.status === 'completed' && kindOf(t) !== '图片').length,
+      capped: list.length > 0 && oldest >= day0.getTime(),   // 记录只留最近 200 条（沿用 MuseBridge _save_tasks），今天全在里面时数字可能偏少
+    },
+    recent: list.filter(t => t.status === 'completed' || t.status === 'failed').slice(0, recentN).map(view),
+  };
+}
+
 function normalizeQuota(q) {
   if (!q || typeof q !== 'object') return null;
   return {

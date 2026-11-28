@@ -9,7 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import vm from 'node:vm';
 
-import { collectMuseAccountsStatus, parseProxySpec } from '../src/muse-status.mjs';
+import { collectMuseAccountsStatus, parseProxySpec, readMuseJobs } from '../src/muse-status.mjs';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 
@@ -387,4 +387,27 @@ test('collectMuseAccountsStatus merges 5-slot MuseBridge pool busy, quota, and i
   assert.equal(res.accounts[3].lastTask.id, 'img_s4');
   assert.equal(res.accounts[4].workState, 'cooldown');
   assert.match(res.accounts[4].error, /本周额度已满/);
+});
+
+test('readMuseJobs counts running/queued/today and hides upstream urls', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'musejobs-'));
+  const f = path.join(dir, 'tasks.json');
+  const now = new Date(2026, 10, 28, 22, 0, 0).getTime();
+  const s = (h) => Math.floor(new Date(2026, 10, 28, h, 0, 0).getTime() / 1000);
+  fs.writeFileSync(f, JSON.stringify({
+    a: { id: 'a', object: 'video', status: 'running', created_at: s(21), session_key: 'p1', slot: 2, account_label: 'Muse-2', prompt: 'secret' },
+    b: { id: 'b', object: 'video', status: 'queued', created_at: s(21), session_key: 'p1' },
+    c: { id: 'c', object: 'video', status: 'completed', created_at: s(20), session_key: 'p2', slot: 1, result: { url: 'http://127.0.0.1:18610/v1/media/x.mp4', seconds: 10 } },
+    d: { id: 'd', object: 'image.task', status: 'completed', created_at: s(19), session_key: 'p3' },
+    e: { id: 'e', object: 'video', status: 'failed', created_at: s(18), session_key: 'p4', error: { message: 'boom at https://muse.ai/thread/zzz now' } },
+    old: { id: 'old', object: 'video', status: 'completed', created_at: s(1) - 86400 },
+  }));
+  const m = readMuseJobs(f, now);
+  assert.equal(m.running.length, 1);
+  assert.equal(m.running[0].account, 'Muse-2');
+  assert.equal(m.queued.length, 1);
+  assert.deepEqual([m.today.completed, m.today.videos, m.today.failed, m.today.capped], [2, 1, 1, false]);
+  const txt = JSON.stringify(m);
+  assert.ok(!/muse\.ai|18610|secret/.test(txt), txt);
+  assert.equal(m.recent[0].id, 'c');
 });

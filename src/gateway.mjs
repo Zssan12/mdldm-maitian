@@ -6,6 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
+import { readMuseJobs } from './muse-status.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
@@ -144,13 +145,14 @@ async function roles(c) {
 let CACHE = { at: 0, v: null }, PENDING = null;
 const TTL = 30000;   // 来源：页面 30 秒刷一次，和看板刷新节奏一致
 export async function gatewayData(config) {
-  if (CACHE.v && Date.now() - CACHE.at < TTL) return CACHE.v;
+  const museJobs = config.muse?.enabled === false ? null : readMuseJobs(config.muse?.bridgeTasksPath || path.join(HOME, 'Applications', 'MuseBridge', 'tasks.json'));   // 本地文件，每次现读不进缓存
+  if (CACHE.v && Date.now() - CACHE.at < TTL) return { ...CACHE.v, museJobs };
   if (PENDING) return PENDING;
   const c = cfgOf(config);
   PENDING = (async () => {
     const [mac, win, servers, rl] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c)]);
     const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, ...rl };
-    CACHE = { at: Date.now(), v }; return v;
+    CACHE = { at: Date.now(), v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });
   return PENDING;
 }
