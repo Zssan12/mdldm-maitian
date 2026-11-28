@@ -17,6 +17,7 @@ import { collectors } from './metrics.mjs';
 import { boardSync, syncSalesIfDue } from './board.mjs';
 const board = (o) => boardSync(o).then((r) => { if (r) console.log('看板已同步：' + JSON.stringify(r)); return r; }).catch((e) => { console.error('看板同步出错：' + e.message); });
 import { config, notify } from './feishu.mjs';
+import { evaluateTrafficAlerts } from './traffic-alerts.mjs';
 import { collectFollowers } from './followers.mjs';
 import * as drv from './driver.mjs';
 import { SITE } from './site.mjs';
@@ -552,6 +553,7 @@ async function metricsReport(list, { accounts = true } = {}) {
   }
   const parts = [];
   for (const ep of list) { const r = await collectMetrics(ep).catch((e) => `【${ep.name}】采集出错：${e.message}`); if (r) parts.push(r); }
+  await evaluateTrafficAlerts().catch((e) => console.error('流量异常提醒出错：' + e.message));
   // 粉丝：每天一次，和流量一起采
   const fl = await collectFollowers(null, SKIP_METRICS).catch((e) => ({ 出错: e.message }));   // --skip 的平台粉丝也不采
   const flLine = Object.entries(fl).map(([p, r]) => `${NAMES[p] || p} ${r && r.total != null ? r.total.toLocaleString('en-US') : r}`).join('｜');
@@ -929,6 +931,7 @@ async function daemon() {
         const pub = Date.parse(ep.schedule || ep.created_at); if (!(Date.now() > pub + 30 * MIN && Date.now() < pub + 72 * 3600e3)) continue;
         if (!getTasks(ep.id).some(t => t.state === 'published') || !every(`sample:${ep.id}`, (config.sampleHours || 6) * 60 * MIN)) continue;
         await collectMetrics(ep).catch((e) => console.error('加密采样出错：' + e.message));
+        await evaluateTrafficAlerts().catch((e) => console.error('流量异常提醒出错：' + e.message));
       }
       // 登录保活：定期打开一下后台首页（视频号的扫码登录过期快），掉线就提醒，并记下每次保持了多久
       for (const id of config.keepAlive || []) {

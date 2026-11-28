@@ -23,6 +23,7 @@ let D = null, douyinDirty = false;
 let X = null, xhsDirty = false;
 let G = null, groupsDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false;
+let TA = null, alertDirty = false;
 let trafficGroup = 'all';
 const toasted = new Set();
 let doctorPrimed = false;
@@ -64,12 +65,47 @@ const samplesOf = (e) => PL.map(p => ({ name: PN[p], pts: O.samples.filter(s => 
 let after = () => {};
 let trafficPage = 0, trafficSource = 'projects', accountTraffic = null, trafficRequest = 0;
 
+function vTrafficAlerts() {
+  if (!TA?.config) return '';
+  const c = TA.config, basis = TA.basis || {}, hits = TA.current || [];
+  const hitNames = { low: '明显偏低', surge: '突然暴涨', noData: '没采到数据' };
+  const hitText = hits.length ? hits.map(h => `${hitNames[h.rule] || h.rule}：${esc((h.message || '').split('\n').at(-1) || '')}`).join('<br>') : '当前没有命中；有异常时会发飞书。';
+  return `${sec('异常提醒', '达到条件发飞书；同一次异常恢复前不重复发')}
+  <form class="panel alert-panel" id="traffic-alerts-form">
+    <div class="alert-rules">
+      <div class="alert-rule">
+        <label class="swrow"><input type="checkbox" class="switch" id="alert-low-enabled" ${c.low.enabled ? 'checked' : ''}><span>播放明显偏低 <small>和同平台、同发布天数的中位数比</small></span></label>
+        <label class="lab" for="alert-low-ratio">低到同类同龄的百分之几以下</label>
+        <input class="inp" id="alert-low-ratio" type="number" inputmode="decimal" min="1" max="99" step="1" value="${Math.round(c.low.ratio * 100)}">
+      </div>
+      <div class="alert-rule">
+        <label class="swrow"><input type="checkbox" class="switch" id="alert-surge-enabled" ${c.surge.enabled ? 'checked' : ''}><span>播放突然暴涨 <small>按 24 小时前到现在比较</small></span></label>
+        <label class="lab" for="alert-surge-factor">涨到几倍算暴涨</label>
+        <input class="inp" id="alert-surge-factor" type="number" inputmode="decimal" min="1.1" step="0.1" value="${c.surge.factor}">
+      </div>
+      <div class="alert-rule">
+        <label class="swrow"><input type="checkbox" class="switch" id="alert-nodata-enabled" ${c.noData.enabled ? 'checked' : ''}><span>连续没采到数据 <small>只检查最近 30 天有发布内容的平台</small></span></label>
+        <label class="lab" for="alert-nodata-days">连续几天没数据才提醒</label>
+        <input class="inp" id="alert-nodata-days" type="number" inputmode="numeric" min="1" step="1" value="${c.noData.days}">
+      </div>
+    </div>
+    <div class="alert-foot">
+      <label class="lab" for="alert-cooldown-hours">同一目标恢复后再异常，至少隔几小时再提醒</label>
+      <input class="inp alert-cooldown" id="alert-cooldown-hours" type="number" inputmode="numeric" min="1" step="1" value="${c.cooldownHours}">
+      <div class="btns"><button type="submit" class="btn pri">保存提醒设置</button><span id="traffic-alerts-message" role="status"></span></div>
+    </div>
+    <div class="alert-current" role="status">${hitText}</div>
+    <div class="fine">现有数据：每日流量 ${fmt(basis.metricRows ?? 0)} 条，加密采样 ${fmt(basis.sampleRows ?? 0)} 条。默认阈值为调研示例值，尚无实测依据；采到真实数据后可以直接在这里调。</div>
+  </form>`;
+}
+
 function vTraffic() {
   const hasAccounts = accountTraffic?.statuses?.length;
   const hasProjects = O.episodes.some(e => e.views > 1);
   const sources = hasAccounts && hasProjects ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-source="projects" aria-pressed="${trafficSource === 'projects'}">发布工程</button><button type="button" class="btn" data-traffic-source="account" aria-pressed="${trafficSource === 'account'}">账号作品</button></div>` : '';
-  if (hasAccounts && (trafficSource === 'account' || !hasProjects)) return sources + vAccountTraffic();
-  return sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '');
+  const alerts = vTrafficAlerts();
+  if (hasAccounts && (trafficSource === 'account' || !hasProjects)) return alerts + sources + vAccountTraffic();
+  return alerts + sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '');
 }
 
 function vAccountTraffic() {
@@ -551,7 +587,7 @@ function museSystemSectionHTML(muse) {
     if (a.activeTaskId) detailParts.push(`进行中 ${esc(a.activeTaskId)}${a.activeTaskProgress != null ? ` (${a.activeTaskProgress}%)` : ''}`);
     if (a.quota) {
       const q = a.quota;
-      detailParts.push(`${esc(q.plan || 'Muse')} · 周用 ${q.weeklyUsedPct ?? '–'}%${q.additionalLeft ? ' · ' + esc(q.additionalLeft) : ''}${q.resets ? ' · 重置 ' + esc(q.resets) : ''}`);
+      detailParts.push(`${esc(q.plan || 'Muse')}${q.bonusLeft ? ' · 赠送剩 ' + esc(q.bonusLeft) : ''}`);
     }
     if (a.totalTasks > 0) detailParts.push(`累计 ${a.completedTasks ?? 0}/${a.totalTasks}`);
     if (a.lastTask) detailParts.push(`最近任务 ${esc(a.lastTask.id)} (${esc(a.lastTask.status)})`);
@@ -634,6 +670,7 @@ async function render(forceSettingsRender = false) {
   if (key === 'assets') { location.replace('/assets'); return; }
   if (!O || ((settingsDirty && $('#settings-form') || douyinDirty && $('#douyin-settings-form') || xhsDirty && $('#xhs-settings-form')) && key === 'system' && !forceSettingsRender)) return;
   if (groupsDirty && $('#groups-form') && key === 'groups' && !forceSettingsRender) return;
+  if (alertDirty && $('#traffic-alerts-form') && key === 'traffic' && !forceSettingsRender) return;
   let body;
   try {
     if (key === 'groups') {
@@ -661,6 +698,7 @@ async function render(forceSettingsRender = false) {
   if (h !== (location.hash || '#/traffic')) return;
   if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form')) || (xhsDirty && $('#xhs-settings-form'))) && key === 'system' && !forceSettingsRender) return;
   if (groupsDirty && $('#groups-form') && key === 'groups' && !forceSettingsRender) return;
+  if (alertDirty && $('#traffic-alerts-form') && key === 'traffic' && !forceSettingsRender) return;
   const visibleForm = $('#settings-form');
   if (key !== 'system' && settingsDirty && visibleForm) S = { ...S, ...readSettings(visibleForm) };
   const visibleDyForm = $('#douyin-settings-form');
@@ -685,6 +723,7 @@ async function load() {
     O = await api('/api/overview');
     if (O.muse) MUSE = O.muse;
     I = await api('/api/integrations').catch(() => null);
+    if (!alertDirty) TA = await api('/api/traffic-alerts').catch(() => TA);
     const platRows = O.health.platforms || [];
     const off = new Set(platRows.filter(p => p.disabled).map(p => p.id));
     if (!platRows.some(p => p.id === 'wechat')) off.add('wechat');
@@ -720,14 +759,34 @@ document.addEventListener('input', (e) => {
   if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true;
   if (e.target.closest?.('#xhs-settings-form')) xhsDirty = true;
   if (e.target.closest?.('#groups-form')) groupsDirty = true;
+  if (e.target.closest?.('#traffic-alerts-form')) alertDirty = true;
 });
 document.addEventListener('change', (e) => {
   if (e.target.closest?.('#settings-form')) settingsDirty = true;
   if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true;
   if (e.target.closest?.('#xhs-settings-form')) xhsDirty = true;
   if (e.target.closest?.('#groups-form')) groupsDirty = true;
+  if (e.target.closest?.('#traffic-alerts-form')) alertDirty = true;
 });
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'traffic-alerts-form') {
+    e.preventDefault();
+    const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#traffic-alerts-message'); button.disabled = true;
+    try {
+      const body = {
+        low: { enabled: $('#alert-low-enabled').checked, ratio: Number($('#alert-low-ratio').value) / 100 },
+        surge: { enabled: $('#alert-surge-enabled').checked, factor: Number($('#alert-surge-factor').value) },
+        noData: { enabled: $('#alert-nodata-enabled').checked, days: Number($('#alert-nodata-days').value) },
+        cooldownHours: Number($('#alert-cooldown-hours').value),
+      };
+      TA = await postJson('/api/traffic-alerts', body);
+      alertDirty = false;
+      toast('提醒设置已保存');
+      await load();
+    } catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   if (e.target.id === 'xhs-settings-form') {
     e.preventDefault();
     const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#xhs-settings-message'); button.disabled = true;

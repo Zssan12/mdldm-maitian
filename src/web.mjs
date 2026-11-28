@@ -16,6 +16,7 @@ import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
 import { proxyMediaHub } from './media-hub-proxy.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
 import { gatewayData, bothouseJump } from './gateway.mjs';
+import { trafficAlertConfig, validateTrafficAlertConfig, detectTrafficAlerts, trafficAlertBasis } from './traffic-alerts.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
 let W = config.web || { port: 8787, key: '' };
@@ -452,6 +453,23 @@ async function handle(req, res) {
     child.on('error', error => { output(error.message); finish(false); });
     child.on('close', code => finish(code === 0));
     return send(res, 200, { ok: true });
+  }
+  if (u.pathname === '/api/traffic-alerts') {
+    const view = () => ({ config: trafficAlertConfig(), basis: trafficAlertBasis(), current: detectTrafficAlerts().incidents.map(x => ({ rule: x.rule, target: x.target, message: x.message })) });
+    if (req.method === 'GET') return send(res, 200, view());
+    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+    const a = await readJson(req), checked = validateTrafficAlertConfig(a);
+    if (!checked.ok) return send(res, 400, { error: checked.error });
+    const backup = snapConfig();
+    try {
+      config.trafficAlerts = checked.config;
+      saveConfig(config);
+    } catch (e) {
+      rollbackConfig(backup);
+      return send(res, 500, { error: '写配置失败：' + e.message });
+    }
+    return send(res, 200, { ok: true, ...view() });
   }
   if (u.pathname === '/api/integrations' && req.method === 'GET') return send(res, 200, integrations());
   if (u.pathname === '/api/integrations/feishu' && req.method === 'POST') {
