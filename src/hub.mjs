@@ -916,6 +916,12 @@ async function daemon() {
     setInterval(healthTick, 5 * 60000).unref();   // 来源：沿用守护主循环每轮 5 分钟
     setTimeout(healthTick, 60000).unref();   // 启动 1 分钟后先看一次，等素材服务拉起
   }
+  // 灵感收藏箱：抖音收藏补存视频本体，单独定时器，下载慢也不拖主循环
+  if (!process.env.HUB_NO_INSPIRATION) {
+    const { douyinVideoTick } = await import('./inspiration.mjs');
+    const inspTick = () => douyinVideoTick(config).catch(e => console.error('灵感收藏箱补视频出错：' + e.message));
+    setInterval(inspTick, 5 * 60000).unref();   // 来源：沿用守护主循环每轮 5 分钟
+  }
   console.log(`发布中控守护进程启动（${drv.mode}）`);
   // 开机后 NAS 往往比守护进程晚挂上：等一等，自己挂一次（密码在钥匙串里），5 分钟还不行再报警
   { let ok = false; for (let i = 0; i < 10 && !(ok = await ensureNas()); i++) await drv.sleep(30000);
