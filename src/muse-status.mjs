@@ -245,31 +245,39 @@ export function readAliasmodeStore(dbPath, profilesDir) {
 
 export function readBridgeTasksSummary(tasksPath) {
   if (!tasksPath || !fs.existsSync(tasksPath)) {
-    return { exists: false, total: 0, activeCount: 0, lastTask: null, error: '' };
+    return { exists: false, total: 0, activeCount: 0, lastTask: null, lastTaskBySlot: new Map(), error: '' };
   }
   try {
     const raw = JSON.parse(fs.readFileSync(tasksPath, 'utf8'));
     const list = raw && typeof raw === 'object' ? Object.values(raw).filter(x => x && typeof x === 'object') : [];
     list.sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
-    const latest = list[0] || null;
+    const toTaskView = (t) => ({
+      id: t.id || '',
+      object: t.object || '',
+      status: t.status || '',
+      slot: Number(t.slot) || 1,
+      sessionKey: t.session_key || '',
+      createdAt: Number(t.created_at || 0) || null,
+      errorCode: t.error?.code || '',
+      errorMessage: t.error?.message || '',
+    });
+    const latest = list[0] ? toTaskView(list[0]) : null;
     const activeCount = list.filter(t => t.status === 'queued' || t.status === 'running').length;
+    const lastTaskBySlot = new Map();
+    for (const item of list) {
+      const slot = Number(item.slot) || 1;
+      if (!lastTaskBySlot.has(slot)) lastTaskBySlot.set(slot, toTaskView(item));
+    }
     return {
       exists: true,
       total: list.length,
       activeCount,
-      lastTask: latest ? {
-        id: latest.id || '',
-        object: latest.object || '',
-        status: latest.status || '',
-        sessionKey: latest.session_key || '',
-        createdAt: Number(latest.created_at || 0) || null,
-        errorCode: latest.error?.code || '',
-        errorMessage: latest.error?.message || '',
-      } : null,
+      lastTask: latest,
+      lastTaskBySlot,
       error: '',
     };
   } catch (err) {
-    return { exists: true, total: 0, activeCount: 0, lastTask: null, error: err?.message || '读取任务记录失败' };
+    return { exists: true, total: 0, activeCount: 0, lastTask: null, lastTaskBySlot: new Map(), error: err?.message || '读取任务记录失败' };
   }
 }
 
@@ -381,6 +389,15 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
   const bridgeData = bridgeRes.ok && bridgeRes.data && typeof bridgeRes.data === 'object' ? bridgeRes.data : null;
   const bridgeUp = !!(bridgeData && bridgeData.ok);
+  const bridgeBySlot = new Map();
+  if (Array.isArray(bridgeData?.slots)) {
+    for (const bs of bridgeData.slots) {
+      const sNum = Number(bs?.slot);
+      if (Number.isInteger(sNum) && sNum >= 1 && sNum <= MUSE_ACCOUNT_COUNT) {
+        bridgeBySlot.set(sNum, bs);
+      }
+    }
+  }
   const aliasmodeApiUp = !!(aliasApiRes.ok && aliasApiRes.data?.code === 0);
   const sockExists = fs.existsSync(ccbagSockPath);
 
@@ -429,10 +446,25 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
   // Assemble Slot 1 (CCBaga-B + MuseBridge)
   const s1Tcp = probeResultOf(slot1Proxy);
-  const lastTask = tasksSummary.lastTask;
-  const authExpired = lastTask?.status === 'failed' && lastTask?.errorCode === 'auth_expired';
-  const s1Quota = normalizeQuota(bridgeData?.quota);
-  const s1Busy = !!(bridgeData?.busy || Number(bridgeData?.queued_or_running || 0) > 0);
+  const s1Bridge = bridgeBySlot.get(1) || null;
+  const s1LastTask = tasksSummary.lastTaskBySlot.get(1) || (s1Bridge?.last_task_id ? {
+    id: s1Bridge.last_task_id,
+    object: '',
+    status: s1Bridge.last_task_status || '',
+    slot: 1,
+    sessionKey: '',
+    createdAt: s1Bridge.last_finished_at || null,
+    errorCode: '',
+    errorMessage: '',
+  } : tasksSummary.lastTask);
+  const s1Health = s1Bridge?.health || '';
+  const authExpired = s1Health === 'auth_expired' || (s1LastTask?.status === 'failed' && s1LastTask?.errorCode === 'auth_expired');
+  const s1Quota = normalizeQuota(s1Bridge?.quota ?? bridgeData?.quota);
+  const s1Busy = s1Bridge
+    ? !!s1Bridge.busy
+    : !!(bridgeData?.busy || Number(bridgeData?.queued_or_running || 0) > 0);
+  const s1ActiveTaskId = s1Bridge ? (s1Bridge.active_task_id || null) : (bridgeData?.active_task_id || null);
+  const s1ActiveProgress = s1Bridge?.active_task_progress ?? null;
 
   let s1LoginState = 'offline';
   let s1LoginLabel = '网关离线';
@@ -440,7 +472,7 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     s1LoginState = 'not_logged_in';
     s1LoginLabel = '登录失效';
   } else if (bridgeUp) {
-    if (s1Quota || Number(bridgeData?.threads_count || 0) > 0 || lastTask?.status === 'completed') {
+    if (s1Quota || Number(bridgeData?.threads_count || 0) > 0 || s1LastTask?.status === 'completed') {
       s1LoginState = 'ok';
       s1LoginLabel = '已登录';
     } else {
@@ -454,12 +486,19 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
   const s1WindowState = bridgeUp || sockExists ? 'open' : 'offline';
   const s1WindowLabel = bridgeUp ? '运行中 (MuseBridge)' : sockExists ? '浏览器运行中' : '未启动';
-  const s1WorkState = !bridgeUp ? 'offline' : s1Busy ? 'busy' : 'idle';
+  const s1WorkState = !bridgeUp ? 'offline' : s1Busy ? 'busy' : s1Health === 'cooldown' ? 'cooldown' : 'idle';
   const s1WorkLabel = !bridgeUp
     ? '网关离线'
     : s1Busy
-      ? `忙碌中 (${bridgeData?.queued_or_running || 1}/${bridgeData?.max_queued || 4})`
-      : '空闲';
+      ? (s1ActiveProgress != null ? `忙碌中 ${s1ActiveProgress}%` : `忙碌中 (${bridgeData?.queued_or_running || 1}/${bridgeData?.max_queued || 4})`)
+      : s1Health === 'cooldown'
+        ? '冷却中'
+        : '空闲';
+  const s1Error = !bridgeUp
+    ? (bridgeRes.error || 'MuseBridge 未响应')
+    : (s1Health && s1Health !== 'healthy' && s1Bridge?.isolation_reason)
+      ? s1Bridge.isolation_reason
+      : (s1LastTask?.status === 'failed' ? s1LastTask.errorMessage : '');
 
   const accounts = [{
     slot: 1,
@@ -479,19 +518,27 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     proxy: { ...slot1Proxy, ...s1Tcp },
     quota: s1Quota,
     threadsCount: bridgeData?.threads_count ?? null,
-    activeTaskId: bridgeData?.active_task_id || null,
+    activeTaskId: s1ActiveTaskId,
+    activeTaskProgress: s1ActiveProgress,
     queuedOrRunning: bridgeData?.queued_or_running ?? 0,
     maxQueued: bridgeData?.max_queued ?? 4,
-    lastTask,
+    lastTask: s1LastTask,
+    health: s1Health || 'healthy',
+    isolationReason: s1Bridge?.isolation_reason || '',
+    totalTasks: s1Bridge?.total_tasks ?? 0,
+    completedTasks: s1Bridge?.completed_tasks ?? 0,
+    failedTasks: s1Bridge?.failed_tasks ?? 0,
+    onVirtualScreen: s1Bridge?.on_virtual_screen ?? null,
     lastOpenAt: null,
     verifiedExitIp: slot1Manifest?.verifiedExitIp || '',
-    error: !bridgeUp ? (bridgeRes.error || 'MuseBridge 未响应') : (lastTask?.status === 'failed' ? lastTask.errorMessage : ''),
+    error: s1Error,
     note: slot1Manifest?.note || '',
   }];
 
   // Assemble Slots 2..5 (AliasMode) in parallel for any open debug-port tab checks
   const restAccounts = await Promise.all(rawSlots.map(async ({ slot, m, prof, proxy }) => {
     const pTcp = probeResultOf(proxy);
+    const bSlot = bridgeBySlot.get(slot) || null;
     const configured = !!(m || prof);
     if (!configured) {
       return {
@@ -513,9 +560,16 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
         quota: null,
         threadsCount: null,
         activeTaskId: null,
+        activeTaskProgress: null,
         queuedOrRunning: 0,
         maxQueued: null,
         lastTask: null,
+        health: 'unconfigured',
+        isolationReason: '',
+        totalTasks: 0,
+        completedTasks: 0,
+        failedTasks: 0,
+        onVirtualScreen: null,
         lastOpenAt: null,
         error: '',
         note: '等待新界面与节点配置',
@@ -524,11 +578,26 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
     const profileId = prof?.id || m?.profileId || '';
     const launch = profileId ? aliasStore.launchesByProfile.get(profileId) : null;
-    const alive = !!(launch && isPidAlive(launch.pid));
-    const debugPort = alive && Number(launch.debug_port) > 0 ? Number(launch.debug_port) : null;
+    const alive = !!(launch && isPidAlive(launch.pid)) || !!bSlot?.window_open;
+    const debugPort = (alive && Number(launch?.debug_port) > 0 ? Number(launch.debug_port) : null) ?? (bSlot?.debug_port ?? null);
     const hasAuthSession = !!prof?.cookieInfo?.hasAuthSession;
     const hasVisitCookies = !!prof?.cookieInfo?.hasVisitCookies;
     const lastOpenAt = formatEpoch(prof?.last_open_at);
+    const slotQuota = normalizeQuota(bSlot?.quota);
+    const slotHealth = bSlot?.health || 'healthy';
+    const slotBusy = !!bSlot?.busy;
+    const slotActiveTaskId = bSlot?.active_task_id || null;
+    const slotActiveProgress = bSlot?.active_task_progress ?? null;
+    const slotLastTask = tasksSummary.lastTaskBySlot.get(slot) || (bSlot?.last_task_id ? {
+      id: bSlot.last_task_id,
+      object: '',
+      status: bSlot.last_task_status || '',
+      slot,
+      sessionKey: '',
+      createdAt: bSlot.last_finished_at || null,
+      errorCode: '',
+      errorMessage: '',
+    } : null);
 
     let windowState = 'standby';
     let windowLabel = '待机未启动';
@@ -579,8 +648,29 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       }
     }
 
+    if (slotHealth === 'auth_expired') {
+      loginState = 'not_logged_in';
+      loginLabel = '登录失效 (已隔离)';
+    } else if (slotQuota && loginState === 'session_present') {
+      loginState = 'ok';
+      loginLabel = '已登录 (待机)';
+    }
+
+    if (slotBusy) {
+      workState = 'busy';
+      workLabel = slotActiveProgress != null ? `忙碌中 ${slotActiveProgress}%` : '忙碌中';
+    } else if (slotHealth === 'cooldown' || slotHealth === 'quota_exhausted') {
+      workState = 'cooldown';
+      workLabel = slotHealth === 'quota_exhausted' ? '额度受限 (隔离)' : '冷却中';
+    }
+
     const engineRaw = String(prof?.engine || 'chromium').trim();
     const engineLabel = engineRaw.toLowerCase() === 'firefox' ? 'AliasMode · Firefox' : 'AliasMode · Chromium';
+    const slotError = pTcp.reachable === false && proxy.port
+      ? `代理 ${proxy.port} 不通（${pTcp.error}）`
+      : (slotHealth !== 'healthy' && bSlot?.isolation_reason)
+        ? bSlot.isolation_reason
+        : (slotLastTask?.status === 'failed' ? slotLastTask.errorMessage : '');
 
     return {
       slot,
@@ -598,15 +688,22 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       workState,
       workLabel,
       proxy: { ...proxy, ...pTcp },
-      quota: null,
+      quota: slotQuota,
       threadsCount: null,
-      activeTaskId: null,
+      activeTaskId: slotActiveTaskId,
+      activeTaskProgress: slotActiveProgress,
       queuedOrRunning: 0,
       maxQueued: null,
-      lastTask: null,
+      lastTask: slotLastTask,
+      health: slotHealth,
+      isolationReason: bSlot?.isolation_reason || '',
+      totalTasks: bSlot?.total_tasks ?? 0,
+      completedTasks: bSlot?.completed_tasks ?? 0,
+      failedTasks: bSlot?.failed_tasks ?? 0,
+      onVirtualScreen: bSlot?.on_virtual_screen ?? null,
       lastOpenAt,
       verifiedExitIp: m?.verifiedExitIp || '',
-      error: pTcp.reachable === false && proxy.port ? `代理 ${proxy.port} 不通（${pTcp.error}）` : '',
+      error: slotError,
       note: tabHint || m?.note || '',
     };
   }));
@@ -624,6 +721,9 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     proxyOk: accounts.filter(a => a.proxy.reachable === true).length,
     proxyConfigured: accounts.filter(a => a.proxy.port != null).length,
     bridgeUp,
+    poolMode: bridgeData?.pool ? '5-pool' : 'single',
+    queuedOrRunning: bridgeData?.queued_or_running ?? 0,
+    maxQueued: bridgeData?.max_queued ?? 4,
     aliasmodeApiUp,
     manifestFound: manifest.exists,
   };
@@ -636,7 +736,10 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       url: bridgeUrl,
       ok: bridgeUp,
       error: bridgeUp ? '' : bridgeRes.error,
-      busy: s1Busy,
+      driver: bridgeData?.driver || '',
+      pool: bridgeData?.pool || null,
+      virtualScreen: bridgeData?.virtual_screen || null,
+      busy: !!(bridgeData?.busy),
       activeTaskId: bridgeData?.active_task_id || null,
       queuedOrRunning: bridgeData?.queued_or_running ?? 0,
       maxQueued: bridgeData?.max_queued ?? 4,

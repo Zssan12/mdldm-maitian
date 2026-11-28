@@ -302,3 +302,89 @@ test('Web /api/muse-accounts endpoint and board.html / pages.html render 5 accou
   assert.match(appEl.innerHTML, /Muse-1 &lt;主号&gt;/);
   assert.match(appEl.innerHTML, /#5 Muse-5/);
 });
+
+test('collectMuseAccountsStatus merges 5-slot MuseBridge pool busy, quota, and isolation states', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-muse-pool-'));
+  const profilesDir = path.join(tmp, 'profiles');
+  const dbPath = path.join(tmp, 'profiles.sqlite');
+  const manifestPath = path.join(tmp, 'manifest.json');
+  const tasksPath = path.join(tmp, 'tasks.json');
+  const sockPath = path.join(tmp, 'mcp.sock');
+  fs.writeFileSync(sockPath, '');
+
+  const proxy1 = await startTcpEchoStub();
+  const proxy2 = await startTcpEchoStub();
+  const bridgeSrv = await startHttpJsonStub((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      ok: true,
+      driver: '5-account-pool',
+      busy: true,
+      active_task_id: 'vid_slot2',
+      queued_or_running: 1,
+      max_queued: 10,
+      threads_count: 15,
+      pool: { total_slots: 5, available_slots: 4, busy_slots: 1, open_windows: 2, idle_close_seconds: 120 },
+      slots: [
+        { slot: 1, busy: false, health: 'healthy', quota: { plan: 'Free plan', weekly_used_pct: 100, additional_left: '30B tokens left', fetched_at: 1795846340 } },
+        { slot: 2, busy: true, active_task_id: 'vid_slot2', active_task_progress: 45, window_open: true, debug_port: 9334, on_virtual_screen: true, health: 'healthy', quota: { plan: 'Free plan', weekly_used_pct: 12, resets: '4 Dec', fetched_at: 1795859000 }, total_tasks: 2, completed_tasks: 1 },
+        { slot: 3, busy: false, window_open: false, health: 'auth_expired', isolation_reason: '登录已过期', quota: null },
+        { slot: 4, busy: false, window_open: false, health: 'healthy', quota: { plan: 'Free plan', weekly_used_pct: 0, fetched_at: 1795859100 }, last_task_id: 'img_s4', last_task_status: 'completed' },
+        { slot: 5, busy: false, window_open: false, health: 'quota_exhausted', isolation_reason: '本周额度已满', quota: { plan: 'Free plan', weekly_used_pct: 100, fetched_at: 1795859200 } },
+      ],
+    }));
+  });
+  const aliasApiSrv = await startHttpJsonStub((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ code: 0, msg: 'success' }));
+  });
+
+  const db = makeAliasmodeDb(dbPath, profilesDir);
+  for (const s of [2, 3, 4, 5]) {
+    db.prepare('INSERT INTO profiles (id, engine, name, proxy_json, cookies_json, last_open_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(`prof-${s}`, 'chromium', `Muse-${s}`, JSON.stringify({ type: 'http', host: '127.0.0.1', port: proxy2.address().port }), JSON.stringify([{ domain: '.muse.ai', name: 'hatch_sess' }]), 1795850000, s);
+  }
+  db.close();
+
+  fs.writeFileSync(manifestPath, JSON.stringify({
+    accounts: [
+      { slot: 1, name: 'Muse-1', env: 'ccbag', proxyPort: proxy1.address().port, clash_proxy_node: 'Oracle' },
+      { slot: 2, name: 'Muse-2', env: 'aliasmode', profileId: 'prof-2', proxyPort: proxy2.address().port, clash_proxy_node: 'JP-2' },
+      { slot: 3, name: 'Muse-3', env: 'aliasmode', profileId: 'prof-3', proxyPort: proxy2.address().port, clash_proxy_node: 'JP-3' },
+      { slot: 4, name: 'Muse-4', env: 'aliasmode', profileId: 'prof-4', proxyPort: proxy2.address().port, clash_proxy_node: 'JP-4' },
+      { slot: 5, name: 'Muse-5', env: 'aliasmode', profileId: 'prof-5', proxyPort: proxy2.address().port, clash_proxy_node: 'JP-5' },
+    ],
+  }));
+  fs.writeFileSync(tasksPath, JSON.stringify({
+    vid_slot2: { id: 'vid_slot2', object: 'video', status: 'running', slot: 2, created_at: 1795859010 },
+    img_s4: { id: 'img_s4', object: 'image.task', status: 'completed', slot: 4, created_at: 1795859005 },
+  }));
+
+  t.after(async () => {
+    for (const s of [proxy1, proxy2, bridgeSrv, aliasApiSrv]) await new Promise((r) => s.close(r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const res = await collectMuseAccountsStatus({}, {
+    manifestPath,
+    aliasmodeDbPath: dbPath,
+    aliasmodeProfilesDir: profilesDir,
+    aliasmodeApiUrl: `http://127.0.0.1:${aliasApiSrv.address().port}`,
+    bridgeUrl: `http://127.0.0.1:${bridgeSrv.address().port}`,
+    bridgeTasksPath: tasksPath,
+    ccbagSockPath: sockPath,
+  });
+
+  assert.equal(res.summary.poolMode, '5-pool');
+  assert.equal(res.summary.busy, 1);
+  assert.equal(res.accounts[0].workState, 'idle');
+  assert.equal(res.accounts[1].workState, 'busy');
+  assert.equal(res.accounts[1].activeTaskProgress, 45);
+  assert.equal(res.accounts[1].quota.weeklyUsedPct, 12);
+  assert.equal(res.accounts[1].onVirtualScreen, true);
+  assert.equal(res.accounts[2].loginState, 'not_logged_in');
+  assert.equal(res.accounts[3].quota.weeklyUsedPct, 0);
+  assert.equal(res.accounts[3].lastTask.id, 'img_s4');
+  assert.equal(res.accounts[4].workState, 'cooldown');
+  assert.match(res.accounts[4].error, /本周额度已满/);
+});

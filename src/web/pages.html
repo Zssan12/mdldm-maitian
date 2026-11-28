@@ -528,6 +528,7 @@ function museSysChip(kind, state, label) {
     return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '?'}</i>${esc(label)}</span>`;
   }
   if (state === 'busy') return `<span class="st-chip awaiting_user"><i>⚡</i>${esc(label)}</span>`;
+  if (state === 'cooldown') return `<span class="st-chip scheduled"><i>⏸</i>${esc(label)}</span>`;
   if (state === 'idle') return `<span class="st-chip published"><i>✓</i>${esc(label)}</span>`;
   if (state === 'offline') return `<span class="st-chip not_logged_in"><i>✕</i>${esc(label)}</span>`;
   return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '◌'}</i>${esc(label)}</span>`;
@@ -546,10 +547,13 @@ function museSystemSectionHTML(muse) {
     if (a.profileId) detailParts.push(`环境 ${esc(a.profileId)}`);
     if (a.verifiedExitIp) detailParts.push(`出口 ${esc(a.verifiedExitIp)}`);
     if (a.debugPort) detailParts.push(`CDP :${a.debugPort}`);
+    if (a.onVirtualScreen === true) detailParts.push('虚拟屏');
+    if (a.activeTaskId) detailParts.push(`进行中 ${esc(a.activeTaskId)}${a.activeTaskProgress != null ? ` (${a.activeTaskProgress}%)` : ''}`);
     if (a.quota) {
       const q = a.quota;
       detailParts.push(`${esc(q.plan || 'Muse')} · 周用 ${q.weeklyUsedPct ?? '–'}%${q.additionalLeft ? ' · ' + esc(q.additionalLeft) : ''}${q.resets ? ' · 重置 ' + esc(q.resets) : ''}`);
     }
+    if (a.totalTasks > 0) detailParts.push(`累计 ${a.completedTasks ?? 0}/${a.totalTasks}`);
     if (a.lastTask) detailParts.push(`最近任务 ${esc(a.lastTask.id)} (${esc(a.lastTask.status)})`);
     if (a.lastOpenAt) detailParts.push(`上次打开 ${when(a.lastOpenAt)}`);
     if (a.note) detailParts.push(esc(a.note));
@@ -562,7 +566,7 @@ function museSystemSectionHTML(muse) {
       <td>${detailParts.join(' · ') || '–'}</td>
     </tr>`;
   }).join('');
-  return `${sec('Muse 5 账号池', '1 号 CCBaga-B + 2–5 号 AliasMode（不拉起未开窗口）')}
+  return `${sec('Muse 5 账号池', '1 号 CCBaga-B + 2–5 号 AliasMode 并发池（按需拉起 · 虚拟屏运行 · 空闲关窗）')}
   <div class="panel" id="muse-accounts">
     <div class="muse-head" style="margin-bottom:10px">
       <div class="muse-pills">
@@ -570,7 +574,7 @@ function museSystemSectionHTML(muse) {
         <span class="muse-stat">可用/已登 <b>${fmt(s.readyOrLoggedIn ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
         <span class="muse-stat">窗口已开 <b>${fmt(s.windowOpen ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
         <span class="muse-stat${s.proxyOk === s.proxyConfigured && s.proxyConfigured ? ' ok' : s.proxyConfigured && s.proxyOk === 0 ? ' bad' : ''}">代理连通 <b>${fmt(s.proxyOk ?? 0)}</b>/${fmt(s.proxyConfigured ?? 0)}</span>
-        <span class="muse-stat${b.ok ? ' ok' : ' bad'}">MuseBridge <b>${b.ok ? (b.busy ? '忙碌' : '在线') : '离线'}</b></span>
+        <span class="muse-stat${b.ok ? (s.busy ? ' warn' : ' ok') : ' bad'}">MuseBridge <b>${b.ok ? (s.busy ? `并发忙碌 (${s.busy} 路)` : b.pool ? '5 号并发池在线' : '在线') : '离线'}</b></span>
         <span class="muse-stat">AliasMode API <b>${am.apiUp ? '在线' : '未开'}</b></span>
         <span class="muse-stat">清单 <b>${mf.found ? '已接入' : '待生成'}</b></span>
       </div>
