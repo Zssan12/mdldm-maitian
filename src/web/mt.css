@@ -390,13 +390,14 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 #trend-settings summary{cursor:pointer;font-weight:600;font-size:14px}#trend-settings textarea{width:100%;box-sizing:border-box;font-family:inherit;line-height:1.6}
 .trend-row .d{flex:0 1 auto}@media (max-width:640px){.trend-row .trend-title{flex-basis:100%;order:2}.trend-row .d{order:3;flex:1}.trend-row .btn,.trend-row .pool-note{order:4}}
 /* 成片体检：苹果设置风——一句结论、问题合并成一列、细节收起 */
-.pf-top{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.pf-top>div{flex:1;min-width:180px;display:flex;flex-direction:column;gap:2px}.pf-top b{font-size:17px;font-weight:600;letter-spacing:-.01em}.pf-top span{font-size:13px;color:var(--t2)}
-.pf-top i{flex:none;width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:17px;color:#fff;background:#34c759}.pf-top.bad i{background:#ff3b30}
-.pf-list{margin-top:16px;border-top:1px solid var(--line)}.pf-i{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}.pf-i:last-child{border-bottom:0}
-.pf-i .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#ff9f0a;margin-left:13px}.pf-i.bad .dot{background:#ff3b30}
-.pf-i>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}.pf-i b{font-size:14px;font-weight:500}.pf-i span{font-size:12.5px;color:var(--t3)}.pf-i em{flex:none;font-style:normal;font-size:12.5px;color:var(--t3)}
-.pf-more{margin-top:6px;border-top:1px solid var(--line);padding:10px 0 0}.pf-more>summary{font-size:13px;color:var(--accent);display:inline-flex}.pf-more>summary::after,.pf-more[open]>summary::after{content:"›";margin-left:5px;display:inline-block;transition:transform .2s;color:var(--accent)}.pf-more[open]>summary::after{transform:rotate(90deg)}.pf-more[open]>summary{margin-bottom:8px}
-.pf-kv{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:12.5px;color:var(--t3);flex-wrap:wrap}.pf-kv .lg{--s:20px}.pf-kv b{color:var(--t1);font-weight:500;min-width:64px}.pf-kv>span:last-child{flex:1;min-width:0}.pf-kv>span.bad{color:var(--t2)}
+.pf-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.pf-top>div{flex:1;min-width:180px;display:flex;flex-direction:column;gap:1px}.pf-top b{font-size:16px;font-weight:600;letter-spacing:-.01em}.pf-top span{font-size:13px;color:var(--t2)}
+.pf-top i{flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:700;font-size:15px;color:#fff;background:#34c759}.pf-top.bad i{background:#ff3b30}
+#preflight{padding:14px 18px}
+.pf-list{margin-top:10px;border-top:1px solid var(--line)}.pf-i{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}.pf-i:last-child{border-bottom:0}
+.pf-i .dot{flex:none;width:8px;height:8px;border-radius:50%;background:#ff9f0a;margin-left:10px}.pf-i.bad .dot{background:#ff3b30}
+.pf-i>div{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;column-gap:8px}.pf-i b{font-size:14px;font-weight:500}.pf-i span{font-size:12.5px;color:var(--t3)}.pf-i em{flex:none;font-style:normal;font-size:12.5px;color:var(--t3)}
+.pf-more{margin-top:2px;border-top:1px solid var(--line);padding:8px 0 0}.pf-more>summary{font-size:13px;color:var(--accent);display:inline-flex}.pf-more>summary::after,.pf-more[open]>summary::after{content:"›";margin-left:5px;display:inline-block;transition:transform .2s;color:var(--accent)}.pf-more[open]>summary::after{transform:rotate(90deg)}.pf-more[open]>summary{margin-bottom:4px}
+.pf-kv{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12.5px;color:var(--t3);flex-wrap:wrap}.pf-kv .lg{--s:20px}.pf-kv b{color:var(--t1);font-weight:500;min-width:64px}.pf-kv>span:not(.lg){flex:1;min-width:0}.pf-kv>span.bad{color:var(--t2)}
 /* 对标账号盯梢 */
 .bm-add{gap:8px;margin-bottom:14px}.bm-addrow{display:flex;gap:8px;flex-wrap:wrap}.bm-addrow .inp{flex:1 1 260px;min-width:0}
 #bench-message{color:var(--crit);font-size:13px}#bench-message:empty{display:none}
@@ -414,3 +415,4 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 .bm-spark{color:var(--accent);margin-left:auto}
 .bm-save{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bm-tx summary{cursor:pointer;font-size:12px;color:var(--accent)}.bm-tx pre{white-space:pre-wrap;font:12px/1.6 inherit;max-height:260px;overflow:auto;background:var(--line);padding:10px;border-radius:10px;margin:6px 0 0}
+.pf-kv .btn.pf-mini,.pf-hid .btn.pf-mini{flex:none;height:auto;min-height:0;padding:1px 8px;font-size:12px;border-radius:10px;background:none;color:var(--t3);box-shadow:none;border:1px solid var(--line)}.pf-kv .btn.pf-mini:hover{color:var(--accent)}.pf-hid>span{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}

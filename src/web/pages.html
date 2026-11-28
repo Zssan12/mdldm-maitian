@@ -346,7 +346,9 @@ async function paintPreflight(id) {
   let r = pfCache[id];
   if (!r) { try { r = pfCache[id] = await api('/api/preflight?id=' + encodeURIComponent(id)); setTimeout(() => { delete pfCache[id]; }, 30000); } catch (err) { box.innerHTML = `<div class="empty" style="height:48px">体检没跑成：${esc(err.message)}</div>`; return; } }
   if (!$('#preflight')) return;
-  if (!r.platforms.length) { box.innerHTML = `<div class="empty" style="height:48px">${esc(r.note || '这一期没有要发视频的平台')}</div>`; return; }
+  // 不发的平台：点「不发」走系统页同一个停用开关，体检、登录检查和发布都不再管它；「恢复」再打开
+  const hid = (r.hidden || []).length ? `<div class="pf-kv pf-hid"><b>不发的平台</b><span>${r.hidden.map(b => `${esc(PN[b] || b)} ${abtn({ type: 'toggle-platform', platform: b, on: true }, '恢复', 'pf-mini')}`).join(' ')}</span></div>` : '';
+  if (!r.platforms.length) { box.innerHTML = `<div class="empty" style="height:40px">${esc(r.note || '这一期没有要发视频的平台')}</div>${hid}`; return; }
   const pname = (p) => p.name + (p.id.includes('@') ? `（${p.id.split('@')[1]}）` : '');
   const groups = new Map();
   for (const p of r.platforms) for (const i of p.issues) { const g = groups.get(i.code) || groups.set(i.code, { ...i, texts: new Set(), ps: [] }).get(i.code); if (i.level === 'bad') g.level = 'bad'; g.fix = g.fix || i.fix; g.texts.add(i.text); g.ps.push(pname(p)); }
@@ -357,8 +359,8 @@ async function paintPreflight(id) {
   const top = `<div class="pf-top ${bad.length ? 'bad' : 'ok'}"><i>${bad.length ? '!' : '✓'}</i><div><b>${head}</b><span>${sub}</span></div>${r.fixable.length ? abtn({ type: 'preflight-fix', id }, '一键修复', 'pri', `给 ${r.fixable.map(x => PN[x] || x).join('、')} 转出合规版成片并改用它？原片保留。`) : ''}</div>`;
   const rows = list.map(g => { const t = PF_T[g.code] || [...g.texts][0], one = g.texts.size === 1 ? [...g.texts][0].replace(new RegExp('^' + t + '[：:\\s]*'), '') : ''; return `<div class="pf-i ${g.level}"><span class="dot"></span><div><b>${esc(t)}</b><span>${[g.ps.length === r.platforms.length ? '所有平台' : g.ps.join('、'), one].filter(Boolean).map(esc).join(' · ')}</span></div><em>${g.fix ? '可一键修' : g.level === 'bad' ? '要改片' : '提醒'}</em></div>`; }).join('');
   const vids = Object.entries(r.videos).map(([rel, v]) => `<div class="pf-kv"><b>${esc(rel)}</b><span>${v.error ? esc(v.error) : `${v.width}×${v.height} · ${Math.floor(v.duration / 60)}:${String(Math.round(v.duration % 60)).padStart(2, '0')} · ${(v.bytes / 1048576).toFixed(0)}MB · 响度 ${v.lufs ?? '–'} LUFS · 峰值 ${v.peak ?? '–'} dBTP · 开头黑屏 ${v.black} 秒 · 开头静音 ${v.silence} 秒`}</span></div>`).join('');
-  const plats = r.platforms.map(p => { const bd = p.issues.some(i => i.level === 'bad'); return `<div class="pf-kv">${logo(p.base)}<b>${esc(pname(p))}</b><span class="${bd ? 'bad' : ''}">${p.issues.length ? p.issues.map(i => esc(PF_T[i.code] || i.text)).join('、') : '合格'}</span></div>`; }).join('');
-  box.innerHTML = `${top}${rows ? `<div class="pf-list">${rows}</div>` : ''}<details class="pf-more"><summary>成片参数和各平台结果</summary>${vids}${plats}</details>`;
+  const plats = r.platforms.map(p => { const bd = p.issues.some(i => i.level === 'bad'); return `<div class="pf-kv">${logo(p.base)}<b>${esc(pname(p))}</b><span class="${bd ? 'bad' : ''}">${p.issues.length ? p.issues.map(i => esc(PF_T[i.code] || i.text)).join('、') : '合格'}</span>${abtn({ type: 'toggle-platform', platform: p.base, on: false }, '不发', 'pf-mini', `不发${p.name}了？体检、登录检查和发布都不再管它，以后在这里或系统页「平台」里恢复。`)}</div>`; }).join('');
+  box.innerHTML = `${top}${rows ? `<div class="pf-list">${rows}</div>` : ''}<details class="pf-more"><summary>成片参数和各平台结果</summary>${vids}${plats}${hid}</details>`;
 }
 
 function settingsHTML(s) {
@@ -1147,6 +1149,7 @@ document.addEventListener('click', async (e) => {
     if (a.type === 'toggle-platform') {
       await postJson('/api/platform-toggle', { platform: a.platform, on: a.on });
       toast(a.on ? '已启用' : '已停用');
+      for (const k in pfCache) delete pfCache[k];   // 体检按平台开关算，开关一变旧结果作废
       await load();
       return;
     }

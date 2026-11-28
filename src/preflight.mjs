@@ -125,13 +125,18 @@ function platformIssues(base, m) {
 }
 
 const readPj = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'publish.json'), 'utf8'));
-const activeTargets = (pj) => Object.entries(pj.platforms || {}).filter(([, p]) => p && !p.skip)
+const allTargets = (pj) => Object.entries(pj.platforms || {}).filter(([, p]) => p && !p.skip)
   .map(([id, p]) => ({ id, base: String(id).split('@')[0], rel: p.video || pj.video })).filter(t => t.rel && PLATFORM_SPECS[t.base]);
+// 系统页停用的平台（config.disabled）不发，也就不体检；每次现读配置文件，网页里一停用马上生效
+const CFG = process.env.MAITIAN_CONFIG || path.join(ROOT, 'config.json');
+const disabledSet = () => { try { return new Set(JSON.parse(fs.readFileSync(CFG, 'utf8')).disabled || []); } catch { return new Set(); } };
+const isOff = (t, off) => off.has(t.id) || off.has(t.base);
 
 // 一期工程的体检：每个成片一份数据，每个平台一行结论
 export async function checkProject(dir) {
   dir = path.resolve(dir);
-  const pj = readPj(dir), targets = activeTargets(pj), videos = {};
+  const pj = readPj(dir), off = disabledSet(), all = allTargets(pj), targets = all.filter(t => !isOff(t, off)), videos = {};
+  const hidden = [...new Set(all.filter(t => isOff(t, off)).map(t => t.base))];
   for (const rel of new Set(targets.map(t => t.rel))) {
     const abs = path.resolve(dir, rel);
     if (!abs.startsWith(dir + path.sep) || !fs.existsSync(abs)) { videos[rel] = { error: '找不到成片文件' }; continue; }
@@ -143,7 +148,7 @@ export async function checkProject(dir) {
     return { ...t, name, issues: [...v.issues, ...platformIssues(t.base, v)] };
   });
   const bad = platforms.filter(p => p.issues.some(i => i.level === 'bad'));
-  return { ok: !bad.length, videos, platforms, badCount: bad.length, fixable: platforms.filter(p => p.issues.some(i => i.fix)).map(p => p.id) };
+  return { ok: !bad.length, videos, platforms, hidden, badCount: bad.length, fixable: platforms.filter(p => p.issues.some(i => i.fix)).map(p => p.id) };
 }
 
 // 给 validate 用：每个平台每个问题一行
