@@ -155,6 +155,7 @@
     </div>
     <div class="assets-ops">
       <span id="healthBadge" class="light">加载中…</span>
+      <span id="cloudSyncBadge" class="light">云盘同步：等待中…</span>
       <button type="button" class="btn pri" id="btnOpenUpload">上传素材</button>
       <button type="button" class="btn" id="btnScan">增量扫描</button>
       <button type="button" class="btn" id="btnRefreshCloud">同步云盘</button>
@@ -609,8 +610,42 @@ function renderKpis() {
   `;
 }
 
+function renderCloudSync(cs) {
+  const el = byId('cloudSyncBadge');
+  if (!cs) return;
+  const hm = cs.last_ok_at ? new Date(cs.last_ok_at * 1000).toTimeString().slice(0, 5) : '';
+  if (cs.running) {
+    el.className = 'light warn';
+    el.textContent = '云盘同步中…' + (hm ? `（上次 ${hm}）` : '');
+  } else if (cs.last_error) {
+    el.className = 'light bad';
+    el.textContent = '云盘自动同步失败' + (hm ? `（上次成功 ${hm}）` : '（还没成功过）');
+    el.title = cs.last_error;
+  } else if (hm) {
+    el.className = 'light ok';
+    el.textContent = `云盘已自动同步 · 上次 ${hm}`;
+    el.title = cs.interval_sec > 0 ? `每 ${Math.round(cs.interval_sec / 60)} 分钟自动检查一次云盘` : '自动同步已关闭';
+  }
+}
+
+async function pollCloudSync() {
+  try {
+    const h = await mapi('/health');
+    const cs = h.cloud_sync;
+    renderCloudSync(cs);
+    if (!cs) return;
+    const changed = state.cloudChangedAt !== undefined && cs.last_changed_at !== state.cloudChangedAt;
+    state.cloudChangedAt = cs.last_changed_at;
+    if (changed) {
+      await loadHealthAndStats();
+      switchTab(state.tab);
+    }
+  } catch {}
+}
+
 async function loadHealthAndStats() {
   const [h, s] = await Promise.all([mapi('/health'), mapi('/stats')]);
+  renderCloudSync(h.cloud_sync);
   state.stats = s;
   const hb = byId('healthBadge');
   hb.className = 'light ok';
@@ -1677,6 +1712,11 @@ async function init() {
   renderTlFilterChips();
   await loadHealthAndStats();
   await loadTimeline();
+  if (!state.cloudPollTimer) {
+    await pollCloudSync();
+    // 来源：沿用素材服务 AUTO_SCAN_INTERVAL_SEC 的 30 秒轮询节奏
+    state.cloudPollTimer = setInterval(pollCloudSync, 30000);
+  }
 }
 
 init().catch(err => {
