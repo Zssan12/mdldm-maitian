@@ -69,8 +69,8 @@ function vTrafficAlerts() {
   if (!TA?.config) return '';
   const c = TA.config, basis = TA.basis || {}, hits = TA.current || [];
   const hitNames = { low: '明显偏低', surge: '突然暴涨', noData: '没采到数据' };
-  const hitText = hits.length ? hits.map(h => `${hitNames[h.rule] || h.rule}：${esc((h.message || '').split('\n').at(-1) || '')}`).join('<br>') : '当前没有命中；有异常时会发飞书。';
-  return `${sec('异常提醒', '达到条件发飞书；同一次异常恢复前不重复发')}
+  const hitText = hits.length ? hits.map(h => `${hitNames[h.rule] || h.rule}：${esc((h.message || '').split('\n').at(-1) || '')}`).join('<br>') : '当前没有命中；有异常时会发 Discord。';
+  return `${sec('异常提醒', '达到条件发 Discord；同一次异常恢复前不重复发')}
   <form class="panel alert-panel" id="traffic-alerts-form">
     <div class="alert-rules">
       <div class="alert-rule">
