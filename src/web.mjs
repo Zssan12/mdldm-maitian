@@ -6,7 +6,8 @@ import { SITE, siteOn, refreshSite, matchesSiteData } from './site.mjs';
 import { applyFeishuPatch, applySitePatch, saveConfig, testSite } from './config-admin.mjs';
 import { learnOn, learnUrl } from './learn.mjs';
 import { buildSalesSummary, salesDateRange } from './sales.mjs';
-import { review } from './review.mjs';
+import { review, reviewAndLearn, ageNow } from './review.mjs';
+import { notifyDiscord } from './discord.mjs';
 import { accessEmail } from './access.mjs';
 import { initLogin, sessionOk, handleLogin } from './login.mjs';
 import { douyinTargets, targetDisplayName, isDouyinTarget, getDouyinIdentity } from './douyin-accounts.mjs';
@@ -516,6 +517,12 @@ async function handle(req, res) {
       send(res, 200, { ok: true, disabled: config.disabled });
     });
     return;
+  }
+  if (u.pathname === '/api/review' && req.method === 'POST') {   // 一键复盘：按现在的天数出这一期复盘，记进经验清单，发 Discord
+    const a = await readJson(req), ep = a.id && getEpisode(a.id);
+    if (!ep) return send(res, 404, { error: '没有这一期' });
+    const out = reviewAndLearn(ep, ageNow(ep)), sent = await notifyDiscord(out.text);
+    return send(res, 200, { ok: sent.ok, error: sent.ok ? '' : sent.error, text: out.text, learned: !!out.lesson });
   }
   if (u.pathname === '/api/action' && req.method === 'POST') {
     let body = ''; req.on('data', d => body += d); req.on('end', () => {

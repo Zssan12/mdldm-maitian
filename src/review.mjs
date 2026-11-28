@@ -3,6 +3,7 @@ import { db, getMeta, episodes, getTasks, NAMES } from './db.mjs';
 import { config } from './feishu.mjs';
 import { SITE, matchesSiteData } from './site.mjs';
 import { douyinTargets, targetDisplayName } from './douyin-accounts.mjs';
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const BASE_PL = ['bilibili', 'douyin', 'xhs', 'channels', 'youtube', 'x', 'instagram', 'threads', 'zsz'].filter(p => p !== 'zsz' || !SITE?.salesOnly);
 const activePlatforms = () => {
@@ -127,13 +128,63 @@ export function weekly(now = Date.now()) {
   return { key: dayOf(from), text: L.join('\n') };
 }
 
+// 复盘里的「好在哪、差在哪、下次怎么改」：只按数字比（和上一期同龄比、各平台比），写进经验清单给做下一期视频的人读
+const WD = ['日', '一', '二', '三', '四', '五', '六'];
+const whenOf = (ep) => { const d = new Date(pubAt(ep) + 8 * 3600e3); return `周${WD[d.getUTCDay()]} ${d.toISOString().slice(11, 16)}`; };
+export function lesson(r) {
+  const { ep, ageDays, cur, prev } = r;
+  const good = [], bad = [], next = [];
+  const sorted = [...cur.rows].sort((a, b) => b.m.views - a.m.views), best = sorted[0];
+  const bestRate = cur.rows.filter(x => x.m.views >= 100).sort((a, b) => inter(b.m) / b.m.views - inter(a.m) / a.m.views)[0];
+  if (best && best.m.views) good.push(`播放主要来自${nameOf(best.p)}（${fmt(best.m.views)}，占 ${pct(best.m.views, cur.views, 0)}）`);
+  if (bestRate) good.push(`互动率最高的是${nameOf(bestRate.p)}（${pct(inter(bestRate.m), bestRate.m.views)}）`);
+  const pe = prev && getEpisodeById(prev.id);
+  if (prev && prev.views) {
+    const k = cur.views / prev.views;
+    if (k >= 1) { good.push(`比上一期「${prev.nick}」同龄多，是它的 ${k.toFixed(1)} 倍`); next.push(`保留这期的选题方向、标题写法和发布时间（${whenOf(r.epRaw)}）`); }
+    else { bad.push(`只有上一期「${prev.nick}」同龄的 ${pct(cur.views, prev.views, 0)}`); next.push(`标题、开头和发布时间参照上一期「${prev.nick}」${pe ? `（它发于${whenOf(pe)}）` : ''}再试`); }
+    const drops = cur.rows.map(x => ({ p: x.p, v: x.m.views, pv: (prev.rows.find(y => y.p === x.p) || {}).m?.views })).filter(x => x.pv > 0 && x.v < x.pv).sort((a, b) => a.v / a.pv - b.v / b.pv);
+    r.dropped = drops[0] && drops[0].p;
+    if (drops[0]) { bad.push(`${nameOf(drops[0].p)}只有上一期同龄的 ${pct(drops[0].v, drops[0].pv, 0)}，掉得最多`); next.push(`${nameOf(drops[0].p)}下期换标题或封面试一次`); }
+  } else next.push('还没有可比的上一期，先照这期的做法再发一期攒对比');
+  const zero = getTasks(ep.id).filter(t => t.state === 'published' && !(cur.rows.find(x => x.p === t.platform)?.m.views)).map(t => nameOf(t.platform));
+  if (zero.length) bad.push(`${zero.join('、')}发了但还没有播放数据`);
+  if (bestRate && bestRate.p !== r.dropped) next.push(`文案和封面先照${nameOf(bestRate.p)}那版的写法做`);
+  return { good, bad, next, head: `第 ${ep.episode ?? '?'} 期「${ep.nick}」发布 ${ageDays} 天（${whenOf(r.epRaw)} 发布，复盘于 ${dayOf(Date.now())}）` };
+}
+const getEpisodeById = (id) => episodes().find(e => e.id === id);
+export const lessonText = (l) => [`好在：${l.good.join('；') || '暂无'}`, `差在：${l.bad.join('；') || '暂无'}`, `下次怎么改：${l.next.join('；')}`].join('\n');
+
+// 经验清单：和数据库同目录的 review-lessons.md，每期一节（同一期再复盘就换成最新的），最新的在上面
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+export const LESSONS_PATH = process.env.MAITIAN_LESSONS || path.join(process.env.MAITIAN_DB ? path.dirname(process.env.MAITIAN_DB) : path.join(ROOT, 'data'), 'review-lessons.md');
+const LESSONS_HEAD = '# z家复盘经验清单\n\n每期复盘自动写进来（发布后第 1/3/7 天和详情页「一键复盘」）。做下一期视频（选题、剧本、标题、封面、发布时间）开工前先读最上面几条，照「下次怎么改」调整。\n';
+export function saveLesson(r, l = lesson(r)) {
+  const mark = `<!-- ep:${r.ep.id} -->`;
+  const block = `${mark}\n## ${l.head}\n- 好在：${l.good.join('；') || '暂无'}\n- 差在：${l.bad.join('；') || '暂无'}\n- 下次怎么改：${l.next.join('；')}\n`;
+  let old = ''; try { old = fs.readFileSync(LESSONS_PATH, 'utf8'); } catch {}
+  const parts = old.split(/(?=<!-- ep:)/).slice(1).filter(x => !x.startsWith(mark));
+  fs.mkdirSync(path.dirname(LESSONS_PATH), { recursive: true });
+  fs.writeFileSync(LESSONS_PATH, LESSONS_HEAD + '\n' + [block, ...parts].map(x => x.trimEnd() + '\n').join('\n'));
+  return l;
+}
+// 一期复盘：数字 + 下次怎么改，并写进经验清单。一键复盘和定时复盘都走这里
+export function reviewAndLearn(ep, ageDays) {
+  const r = review(ep, ageDays); r.epRaw = ep;
+  const l = cur0(r) ? null : saveLesson(r);
+  return { r, text: reviewText(r) + (l ? `\n\n${lessonText(l)}\n（已记进复盘经验清单）` : '\n\n还没有播放数据，先不记经验'), lesson: l };
+}
+const cur0 = (r) => !r.cur.views;
+// 一键复盘：按现在离发布过了几天出（不到 1 天按第 1 天，进行中）
+export const ageNow = (ep, now = Date.now()) => Math.max(1, Math.ceil((now - pubAt(ep)) / DAY));
+
 // 守护进程每天采完流量后调：到了第 1/3/7 天的期出复盘；周一出周报。done(key) 返回 true 表示这次第一次做
 export function due(done) {
   const out = [];
   for (const ep of episodes()) {
     const t0 = pubAt(ep); if (!t0 || t0 > Date.now()) continue;
     if (!getTasks(ep.id).some(t => t.state === 'published')) continue;
-    for (const age of [1, 3, 7]) if (Date.now() >= t0 + age * DAY && Date.now() < t0 + (age + 2) * DAY && done(`review:${ep.id}:${age}`)) out.push(reviewText(review(ep, age)));
+    for (const age of [1, 3, 7]) if (Date.now() >= t0 + age * DAY && Date.now() < t0 + (age + 2) * DAY && done(`review:${ep.id}:${age}`)) out.push(reviewAndLearn(ep, age).text);
   }
   const d = new Date(Date.now() + 8 * 3600e3);
   if (d.getUTCDay() === 1) { const w = weekly(); if (done(`weekly:${w.key}`)) out.push(w.text); }
