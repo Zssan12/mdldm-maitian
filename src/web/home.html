@@ -61,6 +61,11 @@ const usage = (lab, used, total, extra = '') => {
   const p = Math.round(used / total * 100);
   return `<div class="qrow"><span>${lab}</span><div class="bar u"><i class="${p >= 90 ? 'low' : p >= 75 ? 'mid' : ''}" style="width:${p}%"></i></div><b>${GB(used)} / ${GB(total)}</b></div>${extra}`;
 };
+// 服务器本月流量：已用 / 剩余，数取自哪吒的流量周期规则
+const traffic = (t) => {
+  const p = t.total ? Math.min(100, Math.round(t.used / t.total * 100)) : 0;
+  return `<div class="qrow" title="本月流量 · 套餐 ${GB(t.total)}，${esc(when(t.resetAt))} 重置"><span>流量</span><div class="bar u"><i class="${p >= 90 ? 'low' : p >= 75 ? 'mid' : ''}" style="width:${p}%"></i></div><b>用 ${GB(t.used)} · 剩 ${GB(Math.max(0, t.total - t.used))}</b></div>`;
+};
 function roleCard(r) {
   const st = !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
   let q = '';
@@ -79,7 +84,7 @@ function machineCard(m) {
   if (!m.online) return `<div class="panel mc"><div class="nm"><i class="dot bad"></i><b>${esc(m.name)}</b><small>${sub}</small></div><div class="off">离线${m.note ? '：' + esc(m.note) : ''}</div></div>`;
   return `<div class="panel mc"><div class="nm"><i class="dot ok"></i><b>${esc(m.name)}</b><small>${sub}${m.uptime ? ' · 开机 ' + dur(m.uptime) : ''}</small></div>
     ${m.cpu != null ? `<div class="qrow"><span>CPU</span><div class="bar u"><i style="width:${Math.min(100, m.cpu).toFixed(0)}%"></i></div><b>${m.cpu.toFixed(0)}%</b></div>` : ''}
-    ${usage('内存', m.memUsed, m.memTotal)}${usage('硬盘', m.diskUsed, m.diskTotal)}</div>`;
+    ${usage('内存', m.memUsed, m.memTotal)}${usage('硬盘', m.diskUsed, m.diskTotal)}${m.traffic ? traffic(m.traffic) : ''}</div>`;
 }
 function colabCard(c) {
   return `<div class="panel mc"><div class="nm"><i class="dot ${c.util > 0 ? 'busy' : 'ok'}"></i><b>Colab ${esc(c.gpu || '卡')}</b><small>${esc(c.account)}${c.hours != null ? ' · 开了 ' + c.hours + ' 小时' : ''}</small></div>

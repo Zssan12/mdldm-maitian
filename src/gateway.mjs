@@ -99,11 +99,21 @@ function wsFirstFrame(url, ms) {
     });
   });
 }
+// 月流量：哪吒面板里配好的「流量周期」提醒规则（套餐总量、重置日都在规则里），公开接口 /api/v1/service 的 cycle_transfer_stats
+async function nezhaTraffic(wsUrl) {
+  const out = {};
+  try {
+    const r = await fetch(wsUrl.replace(/^ws/, 'http').replace(/\/ws\/server$/, '/service'), { signal: AbortSignal.timeout(4000) });   // 来源：本机回环，实测几十毫秒返回
+    for (const c of Object.values((await r.json())?.data?.cycle_transfer_stats || {}))
+      for (const [id, used] of Object.entries(c.transfer || {})) out[id] = { used, total: c.max, resetAt: c.to };
+  } catch {}
+  return out;
+}
 async function nezhaServers(url) {
-  const txt = await wsFirstFrame(url, 4000);   // 来源：本机回环，实测几十毫秒内推第一帧
+  const [txt, traffic] = await Promise.all([wsFirstFrame(url, 4000), nezhaTraffic(url)]);   // 来源：本机回环，实测几十毫秒内推第一帧
   try {
     const d = JSON.parse(txt);
-    return (d.servers || []).map(s => ({ name: s.name, kind: 'server', online: Date.now() - Date.parse(s.last_active) < 60000, cpu: s.state?.cpu, memTotal: s.host?.mem_total, memUsed: s.state?.mem_used, diskTotal: s.host?.disk_total, diskUsed: s.state?.disk_used, uptime: s.state?.uptime, country: s.country_code, order: s.display_index || 0 })).sort((a, b) => b.order - a.order);   // 来源：哪吒前端 60 秒没上报算离线
+    return (d.servers || []).map(s => ({ name: s.name, traffic: traffic[s.id] || null, kind: 'server', online: Date.now() - Date.parse(s.last_active) < 60000, cpu: s.state?.cpu, memTotal: s.host?.mem_total, memUsed: s.state?.mem_used, diskTotal: s.host?.disk_total, diskUsed: s.state?.disk_used, uptime: s.state?.uptime, country: s.country_code, order: s.display_index || 0 })).sort((a, b) => b.order - a.order);   // 来源：哪吒前端 60 秒没上报算离线
   } catch { return null; }
 }
 
