@@ -14,6 +14,7 @@ import { xhsTargets } from './xhs-accounts.mjs';
 import { accountsOf, getTargets } from './targets.mjs';
 import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
 import { proxyMediaHub } from './media-hub-proxy.mjs';
+import { collectMuseAccountsStatus } from './muse-status.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
 let W = config.web || { port: 8787, key: '' };
@@ -328,6 +329,10 @@ async function handle(req, res) {
       return e instanceof InvalidXhsAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存小红书账号失败' });
     }
   }
+  if (u.pathname === '/api/muse-accounts') {
+    if (req.method !== 'GET') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET' });
+    return send(res, 200, await collectMuseAccountsStatus(config));
+  }
   if (u.pathname === '/api/groups') {
     const { saveGroups, provisionGroupAndSave, InvalidGroups, douyinAccountView, xhsAccountView, bilibiliAccountView } = await import('./config-admin.mjs');
     if (req.method === 'GET') {
@@ -379,15 +384,19 @@ async function handle(req, res) {
     const accountVideos = db.prepare('SELECT platform, views FROM account_videos WHERE active=1').all();
     const accountStatuses = db.prepare('SELECT platform AS id, synced_at AS syncedAt, count, error FROM account_traffic_state').all();
     const gv = buildGroupViews(config, { platformHealth: platHealth, followers: followerRows, accountStatuses, accountVideos });
+    const [chromeIsUp, muse] = await Promise.all([
+      chromeUp(),
+      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).catch(() => null),
+    ]);
     return send(res, 200, { name: config.name || '麦田', siteOn: !!SITE, siteSalesOnly: salesOnly, siteSyncedAt: SITE ? getMeta('siteSyncedAt') : '', siteError: SITE ? getMeta('siteError') : '', learn: learnOn(config) ? learnUrl('maitian-board') : '', siteName: SITE ? SITE.name : '', siteLogo: !!(SITE && config.site.logo), board: config.board && config.board.url, driver: config.driver,
       episodes: episodeRows, actions: actions.slice(-8).reverse(),
-      groups: gv.groups, ungroupedTargets: gv.ungrouped, accessUrls: accessUrls(),
+      groups: gv.groups, ungroupedTargets: gv.ungrouped, accessUrls: accessUrls(), muse,
       site: { days: siteDays, channels: readable && !salesOnly ? db.prepare('SELECT * FROM site_channels ORDER BY revenue DESC').all() : [],
         campaigns: readable && !salesOnly ? db.prepare('SELECT * FROM site_campaigns ORDER BY reg DESC').all() : [], campaignsOn: SITE && !salesOnly && getMeta('siteCampaigns') === 'on', ...(sales && { sales }) },
       metrics: db.prepare('SELECT day, episode_id, platform, views, likes, comments, favorites, shares FROM metrics ORDER BY day').all(),
       followers: followerRows,
       samples: db.prepare('SELECT ts, episode_id, platform, views FROM samples ORDER BY ts').all(),
-      feed: feed(), health: { nas: fs.existsSync(config.rootPath), chrome: await chromeUp(), metricsDay: getMeta('metricsDay') || '', doctorDay: getMeta('doctorDay') || '', platforms: platHealth }, now: new Date().toISOString() });
+      feed: feed(), health: { nas: fs.existsSync(config.rootPath), chrome: chromeIsUp, metricsDay: getMeta('metricsDay') || '', doctorDay: getMeta('doctorDay') || '', platforms: platHealth }, now: new Date().toISOString() });
   }
   if (u.pathname === '/site-logo') { const f = SITE && config.site.logo && path.resolve(ROOT, config.site.logo); return f && fs.existsSync(f) ? send(res, 200, fs.readFileSync(f), /\.svg$/.test(f) ? 'image/svg+xml' : /\.jpe?g$/.test(f) ? 'image/jpeg' : 'image/png', { 'cache-control': 'max-age=3600' }) : send(res, 404, ''); }
   if (u.pathname === '/api/episode') { const ep = getEpisode(u.searchParams.get('id')); return ep ? send(res, 200, episodeView(ep, true)) : send(res, 404, { error: '没有这一期' }); }

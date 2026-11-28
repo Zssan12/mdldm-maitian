@@ -35,7 +35,7 @@ const safeUrl = (u) => /^https?:\/\//.test(u || '') ? esc(u) : '';
 const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const daysBack = (n) => Array.from({ length: n }, (_, i) => dayStr(new Date(Date.now() - (n - 1 - i) * 864e5)));
 if (new URLSearchParams(location.search).get('kiosk')) document.body.classList.add('kiosk');
-let O = null, F = {}, ACTIVE_GROUP = 'all';
+let O = null, F = {}, ACTIVE_GROUP = 'all', MUSE = null, museLoading = false;
 const sum = (arr, k) => arr.reduce((s, r) => s + (r[k] || 0), 0);
 const salesMoney = n => n == null ? '–' : '¥' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const salesTotal = (rows, key) => rows.length && rows.every(r => r[key] != null && Number.isFinite(r[key])) ? rows.reduce((n, r) => n + Math.round(r[key] * 100), 0) / 100 : null;
@@ -399,6 +399,89 @@ function groupSectionHTML(groups, accessUrls) {
     <div class="group-grid">${cards}</div>
   </section>`;
 }
+function museTime(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  if (isNaN(d)) return '';
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function museChip(kind, state, label) {
+  if (kind === 'login') {
+    if (state === 'ok') return `<span class="st-chip published"><i>✓</i>${esc(label)}</span>`;
+    if (state === 'session_present') return `<span class="st-chip scheduled"><i>●</i>${esc(label)}</span>`;
+    if (state === 'pending_login') return `<span class="st-chip awaiting_user"><i>!</i>${esc(label)}</span>`;
+    if (state === 'not_logged_in' || state === 'offline') return `<span class="st-chip not_logged_in"><i>✕</i>${esc(label)}</span>`;
+    return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '?'}</i>${esc(label)}</span>`;
+  }
+  if (state === 'busy') return `<span class="st-chip awaiting_user"><i>⚡</i>${esc(label)}</span>`;
+  if (state === 'idle') return `<span class="st-chip published"><i>✓</i>${esc(label)}</span>`;
+  if (state === 'offline') return `<span class="st-chip not_logged_in"><i>✕</i>${esc(label)}</span>`;
+  return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '◌'}</i>${esc(label)}</span>`;
+}
+function museQuotaText(a) {
+  if (a.error) return `<span class="muse-err" title="${esc(a.error)}">${esc(a.error)}</span>`;
+  if (a.quota) {
+    const q = a.quota;
+    const parts = [q.plan || 'Muse'];
+    if (q.weeklyUsedPct != null) parts.push(`周用 ${q.weeklyUsedPct}%`);
+    if (q.additionalLeft) parts.push(q.additionalLeft);
+    return esc(parts.join(' · '));
+  }
+  if (a.lastTask) {
+    const st = a.lastTask.status === 'completed' ? '最近已完成' : a.lastTask.status === 'running' ? '生成中' : a.lastTask.status;
+    return esc(`${st}${a.lastTask.createdAt ? ' · ' + museTime(a.lastTask.createdAt * 1000) : ''}`);
+  }
+  if (a.lastOpenAt) return `上次打开 ${museTime(a.lastOpenAt)}`;
+  if (a.note) return esc(a.note);
+  return a.windowState === 'standby' ? '窗口未启动（不占内存）' : '';
+}
+function museSectionHTML(muse) {
+  if (!muse || !Array.isArray(muse.accounts) || !muse.accounts.length) return '';
+  const s = muse.summary || {};
+  const proxyTone = !s.proxyConfigured ? '' : s.proxyOk === s.proxyConfigured ? ' ok' : s.proxyOk > 0 ? ' warn' : ' bad';
+  const bridgeTone = s.bridgeUp ? ' ok' : ' bad';
+  const cards = muse.accounts.map(a => {
+    const p = a.proxy || {};
+    const dotCls = p.reachable === true ? 'ok' : p.reachable === false ? 'bad' : 'idle';
+    const hostPrefix = p.host && p.host !== '127.0.0.1' && p.host !== 'localhost' ? `${esc(p.host)}:` : ':';
+    const portText = p.port ? `${hostPrefix}${p.port}${p.reachable === true && p.latencyMs ? ` · ${p.latencyMs}ms` : p.reachable === false ? ' · 不通' : ''}` : '未配端口';
+    const portTitle = p.port ? `${p.host || '127.0.0.1'}:${p.port}` : '未配端口';
+    return `<div class="muse-card${a.configured ? '' : ' is-unconfigured'}${a.workState === 'busy' ? ' is-busy' : ''}" data-muse-slot="${esc(a.slot)}">
+      <div class="muse-card-top">
+        <span class="muse-slot">#${esc(a.slot)}</span>
+        <strong title="${esc(a.name)}">${esc(a.name)}</strong>
+        <span class="muse-env">${esc(a.env === 'ccbag' ? 'CCBaga-B' : 'AliasMode')}</span>
+      </div>
+      <div class="muse-badges">
+        ${museChip('login', a.loginState, a.loginLabel)}
+        ${museChip('work', a.workState, a.workLabel)}
+      </div>
+      <div class="muse-proxy" title="${esc(p.nodeName || '')} (${esc(portTitle)})">
+        <i class="muse-dot ${dotCls}"></i>
+        <span class="muse-node">${esc(p.nodeName || '未绑定节点')}</span>
+        <span class="muse-port">${portText}</span>
+      </div>
+      <div class="muse-foot">${museQuotaText(a)}</div>
+    </div>`;
+  }).join('');
+  return `<section class="panel muse-section" id="muse-section" aria-label="Muse 5 账号状态">
+    <div class="muse-head">
+      <h3>Muse 5 账号状态</h3>
+      <div class="muse-pills">
+        <span class="muse-stat">已配 <b>${fmt(s.configured ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
+        <span class="muse-stat">可用/已登 <b>${fmt(s.readyOrLoggedIn ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
+        <span class="muse-stat${proxyTone}">代理连通 <b>${fmt(s.proxyOk ?? 0)}</b>/${fmt(s.proxyConfigured ?? 0)}</span>
+        <span class="muse-stat${bridgeTone}">1 号网关 <b>${s.bridgeUp ? (s.busy ? '忙碌' : '在线') : '离线'}</b></span>
+      </div>
+      <div class="muse-actions">
+        <span class="muse-ts">${muse.updatedAt ? `更新 ${museTime(muse.updatedAt)}` : ''}</span>
+        <button type="button" class="btn muse-refresh-btn" data-muse-refresh ${museLoading ? 'disabled' : ''}>${museLoading ? '刷新中…' : '刷新状态'}</button>
+        <a href="/p#/system#muse-accounts">详情 ›</a>
+      </div>
+    </div>
+    <div class="muse-grid">${cards}</div>
+  </section>`;
+}
 function accessStripHTML(accessUrls) {
   if (!accessUrls) return '';
   const items = [
@@ -471,6 +554,7 @@ function render() {
     <div class="clock" id="clock"></div></div>
 
   ${groupSectionHTML(O.groups || [], O.accessUrls)}
+  ${museSectionHTML(MUSE || O.muse)}
 
   <div class="r1">
     <div class="panel hero" id="hero">${hero}</div>
@@ -510,8 +594,24 @@ function tick() {
   }
 }
 async function load() {
-  try { const r = await fetch('/api/overview'); if (!r.ok) throw new Error(r.status); O = await r.json(); render(); }
+  try { const r = await fetch('/api/overview'); if (!r.ok) throw new Error(r.status); O = await r.json(); if (O.muse) MUSE = O.muse; render(); }
   catch (e) { if (!O) $('#screen').innerHTML = `<div class="empty">连不上麦田服务（${esc(e.message)}）</div>`; else console.error(e); }
+}
+async function refreshMuse(quiet = false) {
+  if (museLoading) return;
+  museLoading = true;
+  if (!quiet && O) render();
+  try {
+    const r = await fetch('/api/muse-accounts');
+    if (r.ok) {
+      MUSE = await r.json();
+      if (O) O.muse = MUSE;
+    }
+  } catch {}
+  finally {
+    museLoading = false;
+    if (O) render();
+  }
 }
 const tip = $('#tip');
 document.addEventListener('mousemove', (e) => { const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) { tip.style.display = 'none'; return; } tip.textContent = t.dataset.tip; tip.style.display = 'block'; const w = tip.offsetWidth; tip.style.left = Math.min(innerWidth - w - 8, e.clientX + 14) + 'px'; tip.style.top = Math.max(8, e.clientY - 34) + 'px'; });
@@ -530,8 +630,10 @@ if (matchMedia('(hover:hover)').matches) {
     el.style.setProperty('--ry', ((x - .5) * k).toFixed(2) + 'deg'); el.style.setProperty('--rx', ((.5 - y) * k).toFixed(2) + 'deg');
   });
 }
-load(); setInterval(tick, 1000); setInterval(() => { if (!document.hidden) load(); }, 60000);
+load(); setInterval(tick, 1000); setInterval(() => { if (!document.hidden) load(); }, 60000); setInterval(() => { if (!document.hidden && O) refreshMuse(true); }, 20000);
 document.addEventListener('click', async (e) => {
+  const mr = e.target.closest && e.target.closest('[data-muse-refresh]');
+  if (mr) { await refreshMuse(false); return; }
   const gf = e.target.closest && e.target.closest('[data-group-filter]');
   if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; render(); return; }
   const cu = e.target.closest && e.target.closest('[data-copy-url]');

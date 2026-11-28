@@ -22,7 +22,7 @@ let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
 let X = null, xhsDirty = false;
 let G = null, groupsDirty = false;
-let O = null, I = null, F = {}, timer = null, pick = null;
+let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false;
 let trafficGroup = 'all';
 const toasted = new Set();
 let doctorPrimed = false;
@@ -519,6 +519,69 @@ function platformRow(p) {
     ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, '', p.disabled ? '' : `停用${name}？`, toggle + name) : ''}</div>`;
 }
 
+function museSysChip(kind, state, label) {
+  if (kind === 'login') {
+    if (state === 'ok') return `<span class="st-chip published"><i>✓</i>${esc(label)}</span>`;
+    if (state === 'session_present') return `<span class="st-chip scheduled"><i>●</i>${esc(label)}</span>`;
+    if (state === 'pending_login') return `<span class="st-chip awaiting_user"><i>!</i>${esc(label)}</span>`;
+    if (state === 'not_logged_in' || state === 'offline') return `<span class="st-chip not_logged_in"><i>✕</i>${esc(label)}</span>`;
+    return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '?'}</i>${esc(label)}</span>`;
+  }
+  if (state === 'busy') return `<span class="st-chip awaiting_user"><i>⚡</i>${esc(label)}</span>`;
+  if (state === 'idle') return `<span class="st-chip published"><i>✓</i>${esc(label)}</span>`;
+  if (state === 'offline') return `<span class="st-chip not_logged_in"><i>✕</i>${esc(label)}</span>`;
+  return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '◌'}</i>${esc(label)}</span>`;
+}
+function museSystemSectionHTML(muse) {
+  if (!muse || !Array.isArray(muse.accounts) || !muse.accounts.length) return '';
+  const s = muse.summary || {};
+  const b = muse.bridge || {};
+  const am = muse.aliasmode || {};
+  const mf = muse.manifest || {};
+  const rows = muse.accounts.map(a => {
+    const p = a.proxy || {};
+    const dotCls = p.reachable === true ? 'ok' : p.reachable === false ? 'bad' : 'idle';
+    const portCell = p.port ? `${esc(p.host || '127.0.0.1')}:${p.port}${p.reachable === true && p.latencyMs ? ` (${p.latencyMs}ms)` : p.reachable === false ? ' · 不通' : ''}` : '未配端口';
+    const detailParts = [];
+    if (a.profileId) detailParts.push(`环境 ${esc(a.profileId)}`);
+    if (a.verifiedExitIp) detailParts.push(`出口 ${esc(a.verifiedExitIp)}`);
+    if (a.debugPort) detailParts.push(`CDP :${a.debugPort}`);
+    if (a.quota) {
+      const q = a.quota;
+      detailParts.push(`${esc(q.plan || 'Muse')} · 周用 ${q.weeklyUsedPct ?? '–'}%${q.additionalLeft ? ' · ' + esc(q.additionalLeft) : ''}${q.resets ? ' · 重置 ' + esc(q.resets) : ''}`);
+    }
+    if (a.lastTask) detailParts.push(`最近任务 ${esc(a.lastTask.id)} (${esc(a.lastTask.status)})`);
+    if (a.lastOpenAt) detailParts.push(`上次打开 ${when(a.lastOpenAt)}`);
+    if (a.note) detailParts.push(esc(a.note));
+    if (a.error) detailParts.push(`<span class="muse-err">${esc(a.error)}</span>`);
+    return `<tr>
+      <td><b>#${esc(a.slot)} ${esc(a.name)}</b><small>${esc(a.envLabel || a.env)}</small></td>
+      <td>${museSysChip('login', a.loginState, a.loginLabel)}</td>
+      <td>${museSysChip('work', a.workState, a.workLabel)}</td>
+      <td><span class="muse-proxy-cell"><i class="muse-dot ${dotCls}"></i><span>${esc(p.nodeName || '未绑定节点')}</span><small>${portCell}</small></span></td>
+      <td>${detailParts.join(' · ') || '–'}</td>
+    </tr>`;
+  }).join('');
+  return `${sec('Muse 5 账号池', '1 号 CCBaga-B + 2–5 号 AliasMode（不拉起未开窗口）')}
+  <div class="panel" id="muse-accounts">
+    <div class="muse-head" style="margin-bottom:10px">
+      <div class="muse-pills">
+        <span class="muse-stat">已配 <b>${fmt(s.configured ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
+        <span class="muse-stat">可用/已登 <b>${fmt(s.readyOrLoggedIn ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
+        <span class="muse-stat">窗口已开 <b>${fmt(s.windowOpen ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
+        <span class="muse-stat${s.proxyOk === s.proxyConfigured && s.proxyConfigured ? ' ok' : s.proxyConfigured && s.proxyOk === 0 ? ' bad' : ''}">代理连通 <b>${fmt(s.proxyOk ?? 0)}</b>/${fmt(s.proxyConfigured ?? 0)}</span>
+        <span class="muse-stat${b.ok ? ' ok' : ' bad'}">MuseBridge <b>${b.ok ? (b.busy ? '忙碌' : '在线') : '离线'}</b></span>
+        <span class="muse-stat">AliasMode API <b>${am.apiUp ? '在线' : '未开'}</b></span>
+        <span class="muse-stat">清单 <b>${mf.found ? '已接入' : '待生成'}</b></span>
+      </div>
+      <div class="muse-actions">
+        <span class="muse-ts">${muse.updatedAt ? `更新 ${when(muse.updatedAt)}` : ''}</span>
+        <button type="button" class="btn muse-refresh-btn" data-muse-refresh ${museLoading ? 'disabled' : ''}>${museLoading ? '刷新中…' : '刷新状态'}</button>
+      </div>
+    </div>
+    <div class="tw"><table><thead><tr><th>账号</th><th>登录/健康</th><th>窗口/工作</th><th>节点与代理</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>
+  </div>`;
+}
 function vSystem() {
   const h = O.health, today = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }), cur = O.episodes?.[0], ps = h.platforms || [];
   const dates = ps.filter(p => !p.disabled && p.day).map(p => p.day);
@@ -531,6 +594,7 @@ function vSystem() {
   ${D ? `<details id="douyin-account-settings" class="panel settings-panel" ${douyinDirty ? 'open' : ''}><summary>抖音多账号设置（${(D.douyinAccounts || []).length} 个）</summary>${douyinSettingsHTML(D)}</details>` : ''}
   ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
+  ${museSystemSectionHTML(MUSE || O.muse)}
   ${sec('集成')}
   <div class="sys-2col sys-itg">
     <div class="panel">
@@ -615,6 +679,7 @@ async function load() {
   try {
     captureSiteDraft(); captureFsDraft();
     O = await api('/api/overview');
+    if (O.muse) MUSE = O.muse;
     I = await api('/api/integrations').catch(() => null);
     const platRows = O.health.platforms || [];
     const off = new Set(platRows.filter(p => p.disabled).map(p => p.id));
@@ -724,6 +789,19 @@ document.addEventListener('submit', async (e) => {
   finally { button.disabled = false; }
 });
 document.addEventListener('click', async (e) => {
+  const mr = e.target.closest('[data-muse-refresh]');
+  if (mr) {
+    if (museLoading) return;
+    museLoading = true;
+    await render();
+    try {
+      MUSE = await api('/api/muse-accounts');
+      if (O) O.muse = MUSE;
+      toast('Muse 账号状态已刷新');
+    } catch (err) { toast(err.message || '刷新失败'); }
+    finally { museLoading = false; await render(); }
+    return;
+  }
   const ab = e.target.closest('[data-account-action]');
   if (ab) {
     ab.disabled = true;

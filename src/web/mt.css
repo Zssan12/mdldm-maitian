@@ -324,3 +324,45 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
   .group-slot{flex-wrap:wrap}
   .group-slot-metrics{width:100%;justify-content:space-between}
 }
+
+/* Muse 5 账号状态面板 */
+.screen:has(.muse-section){height:auto;min-height:100vh;grid-template-rows:none;grid-auto-rows:auto}
+.screen:has(.muse-section) .r1{min-height:360px}
+.muse-section{padding:16px 20px;transform:none!important}
+.muse-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.muse-head h3{margin:0;font-size:15px;font-weight:600;white-space:nowrap}
+.muse-pills{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.muse-stat{font-size:12px;color:var(--t2);padding:3px 10px;border-radius:999px;background:var(--bg);white-space:nowrap}
+.muse-stat b{color:var(--t1);font-weight:600;margin-left:3px}
+.muse-stat.ok{background:var(--good-bg);color:var(--good)}.muse-stat.ok b{color:var(--good)}
+.muse-stat.warn{background:var(--warn-bg);color:var(--warn)}.muse-stat.warn b{color:var(--warn)}
+.muse-stat.bad{background:var(--crit-bg);color:var(--crit)}.muse-stat.bad b{color:var(--crit)}
+.muse-actions{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px}
+.muse-actions a{color:var(--accent);font-weight:500}
+.muse-ts{color:var(--t3);font-variant-numeric:tabular-nums}
+.muse-refresh-btn{padding:4px 12px;font-size:12px}
+.muse-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:10px}
+@media(min-width:1200px){.muse-grid{grid-template-columns:repeat(5,minmax(0,1fr))}}
+.muse-card{background:var(--bg);border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.05);min-width:0}
+.muse-card.is-unconfigured{opacity:.68}
+.muse-card.is-busy{box-shadow:inset 0 0 0 1.5px rgba(199,106,0,.35);background:#fffaf3}
+.muse-card-top{display:flex;align-items:center;gap:6px;min-width:0}
+.muse-slot{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#fff;color:var(--t2);box-shadow:inset 0 0 0 1px rgba(0,0,0,.08);flex:none}
+.muse-card-top strong{font-size:13.5px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.muse-env{font-size:10.5px;font-weight:500;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.05);color:var(--t2);white-space:nowrap;flex:none}
+.muse-badges{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.muse-badges .st-chip{font-size:11.5px;padding:2px 8px 2px 4px}
+.muse-proxy{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--t2);min-width:0;padding:5px 8px;border-radius:9px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.muse-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--t3)}
+.muse-dot.ok{background:#30d158}.muse-dot.bad{background:#ff3b30}.muse-dot.idle{background:#c7c7cc}
+.muse-node{font-weight:500;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.muse-port{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:11px;color:var(--t3);white-space:nowrap;flex:none}
+.muse-foot{font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:16px}
+.muse-err{color:var(--crit);font-weight:500}
+.muse-proxy-cell{display:inline-flex;align-items:center;gap:6px}
+#muse-accounts td:last-child{white-space:normal;min-width:220px}
+@media(max-width:1100px){.screen:has(.muse-section) .r1{min-height:0}}
+@media(max-width:760px){
+  .muse-actions{width:100%;margin-left:0;justify-content:space-between}
+  .muse-grid{grid-template-columns:1fr}
+}
