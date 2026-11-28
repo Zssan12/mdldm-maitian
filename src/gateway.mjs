@@ -6,7 +6,7 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
-import { readMuseJobs } from './muse-status.mjs';
+import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-status.mjs';
 import { serviceHealth } from './service-health.mjs';
 
 const HOME = os.homedir();
@@ -151,8 +151,9 @@ export async function gatewayData(config) {
   if (PENDING) return PENDING;
   const c = cfgOf(config);
   PENDING = (async () => {
-    const [mac, win, servers, rl, services] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config)]);
-    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, ...rl };
+    const [mac, win, servers, rl, services, museQuota] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config),
+      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null)]);
+    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, museQuota, ...rl };
     CACHE = { at: Date.now(), v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });
   return PENDING;

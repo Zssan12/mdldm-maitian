@@ -320,6 +320,21 @@ export function readMuseJobs(tasksPath, now = Date.now(), recentN = 8) {   // 8 
   };
 }
 
+// z家总览「Muse 出视频」每个号的额度：只取号名、状态和额度数字，不带上游地址、代理和窗口信息
+export function museQuotaView(status) {
+  if (!status?.ok || !Array.isArray(status.accounts)) return null;
+  return status.accounts.map(a => ({
+    slot: a.slot,
+    label: `Muse-${a.slot}`,
+    health: a.health || '',
+    plan: a.quota?.plan || '',
+    weeklyUsedPct: a.quota?.weeklyUsedPct ?? null,
+    resets: a.quota?.resets || '',
+    additionalLeft: a.quota?.additionalLeft || '',
+    fetchedAt: a.quota?.fetchedAt || null,
+  }));
+}
+
 function normalizeQuota(q) {
   if (!q || typeof q !== 'object') return null;
   return {
