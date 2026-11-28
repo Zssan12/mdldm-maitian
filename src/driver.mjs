@@ -125,12 +125,12 @@ export async function withTrafficBrowser(target, fn) {
 export async function openTargetLogin(target, urls) {
   if (mode === 'plugin') throw new Error('多账号隔离登录请使用 direct 模式');
   const shim = await import('./chrome-shim.mjs');
-  return shim.withBrowser(target, () => openForLogin(urls));
+  return shim.withBrowser(target, () => openForLogin(urls), { stay: true });
 }
 
 export async function openTrafficLogin(target) {
   if (mode === 'plugin') throw new Error('账号流量登录请使用 direct 模式（CCBagB）');
   const shim = await import('./chrome-shim.mjs');
   const url = { douyin: 'https://creator.douyin.com/creator-micro/content/upload', xhs: 'https://creator.xiaohongshu.com/' }[target.platform] || 'https://member.bilibili.com/';
-  return shim.withBrowser(target, () => openForLogin([url]));
+  return shim.withBrowser(target, () => openForLogin([url]), { stay: true });
 }

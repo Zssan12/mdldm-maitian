@@ -31,7 +31,7 @@ export function ccbagAccountOf(target, cfg = config) {
 // CCBagB 同一时间只开一个号：不同号的操作排队，同一个号的可以并行。
 // 为了别的号的活切走了，做完切回原来的号（CCBagB 平时的号还给 AI 和别的工具用）。
 let lease = { account: null, count: 0, home: null }, waiters = [], restoring = null;
-async function acquire(account) {
+async function acquire(account, stay = false) {
   for (;;) {
     if (restoring) { await restoring; continue; }
     if (lease.count > 0 && account && lease.account && lease.account !== account) { await new Promise(r => waiters.push(r)); continue; }
@@ -39,7 +39,7 @@ async function acquire(account) {
   }
   lease.count++;
   if (account) lease.account = account;
-  try { const prev = await ensureAccount(account); if (prev && !lease.home) lease.home = prev; }
+  try { const prev = await ensureAccount(account); if (prev && !lease.home && !stay) lease.home = prev; }
   catch (e) { await release(); throw e; }
 }
 async function release() {
@@ -65,9 +65,10 @@ async function ensureAccount(account) {
   return current;
 }
 
-export const withBrowser = async (options, fn) => {
+// stay=true：做完留在这个号（打开登录页给人扫码时用，不切回）
+export const withBrowser = async (options, fn, { stay = false } = {}) => {
   const account = ccbagAccountOf(options);
-  await acquire(account);
+  await acquire(account, stay);
   try { return await context.run({ account }, fn); } finally { await release(); }
 };
 // 连上 CCBagB（没在跑会自动起）。foreground 参数保留兼容：CCBagB 一律不抢前台
