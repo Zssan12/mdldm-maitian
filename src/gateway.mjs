@@ -1,4 +1,4 @@
-// z家总览：机器状态（本机、Win 笔记本、Colab 卡、哪吒里的服务器）+ 各角色额度与忙闲 + bothouse 入口
+// z家总览：机器状态（本机、Win 笔记本、Colab 卡、哪吒里的服务器）+ 各角色额度与忙闲 + bothouse、灵感收藏箱入口
 // 只读：查桥的管理接口、哪吒的公开推送、Win 笔记本 SSH、Colab 看门狗状态文件，不改任何东西
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +23,7 @@ function cfgOf(config) {
     nezha: g.nezha || 'ws://127.0.0.1:8008/api/v1/ws/server',
     nezhaUrl: g.nezhaUrl || '',
     bothouseUrl: g.bothouseUrl || '',
+    inspirationUrl: g.inspirationUrl || '',   // 灵感收藏箱（本机 Karakeep）的网址
     macName: g.macName || 'Mac mini',
     win: g.win === false ? null : { host: (g.win || {}).host || '100.97.84.11', user: (g.win || {}).user || 'zxy', name: (g.win || {}).name || 'Win3060 笔记本' },   // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
     colabHomes: g.colabHomes || [HOME, path.join(HOME, '.colab-acct2-home')],
@@ -153,7 +154,7 @@ export async function gatewayData(config) {
   PENDING = (async () => {
     const [mac, win, servers, rl, services, museQuota] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null)]);
-    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, museQuota, ...rl };
+    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, ...rl };
     CACHE = { at: Date.now(), v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });
   return PENDING;
