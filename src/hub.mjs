@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 发布中控：分批发布、状态落盘、防重、飞书通知、自动取链接
-//   hub login [--only a,b]                      打开专用 Chrome 的平台登录页，供你登录（网页「系统 → 平台」按平台打开）
+//   hub login [--only a,b]                      在 CCBagB 里打开平台登录页，供你登录（网页「系统 → 平台」按平台打开）
 //   hub doctor [--only a,b] [--quiet]           检查平台登录态和上传页结构（不上传、不填写），结果给网页用
 //   hub run <工程目录> [--only a,b] [--force]   发起（或续跑）一期
 //   hub status [id] [--logs]                    看状态
@@ -23,6 +23,9 @@ import { notifyDiscord } from './discord.mjs';
 import { trendRadarTick, collectTrends, pushDigest, buildDigest } from './trends.mjs';
 import { collectFollowers } from './followers.mjs';
 import * as drv from './driver.mjs';
+import { ccbagAccountOf } from './chrome-shim.mjs';
+import { activeAccount } from './ccbag.mjs';
+const shimAccount = (t) => ccbagAccountOf(t) || activeAccount();
 import { SITE } from './site.mjs';
 import { learnOn, learnUrl, GROUP_URL } from './learn.mjs';
 import { validateProject } from './validate.mjs';
@@ -383,7 +386,7 @@ async function run() {
       const lr = await drv.checkLogin(checkNonDouyin);
       loggedOut.push(...checkNonDouyin.filter(i => lr[i] && !lr[i].ok));
     }
-    if (loggedOut.length) await notify(`🔑 ${ep.name}\n这些平台没登录：${loggedOut.map(nameOf).join('、')}\n请现在在专用 Chrome 里扫码，其他平台先跑；扫完 20 分钟内会自动补跑\n${loggedOut.map(i => LOGIN_PAGES[baseOf(i)]).join('\n')}`);
+    if (loggedOut.length) await notify(`🔑 ${ep.name}\n这些平台没登录：${loggedOut.map(nameOf).join('、')}\n请现在在 CCBagB 里扫码，其他平台先跑；扫完 20 分钟内会自动补跑\n${loggedOut.map(i => LOGIN_PAGES[baseOf(i)]).join('\n')}`);
   } catch (e) { console.error('开跑前登录检查出错：' + e.message); }
 
   const expandedBatches = serializeDouyinBatches(
@@ -670,7 +673,7 @@ async function doctor(explicitIds = null) {
     setMeta(`loginNick:${id}`, state === 'ok' ? (res.nickname || '') : '');
   }
   console.log(lines.join('\n'));
-  if (!args.includes('--quiet') && (args.includes('--notify') || bad.length)) await notify(`🩺 发布中控体检（${drv.mode === 'plugin' ? '插件方式' : '专用 Chrome'}）\n${lines.join('\n')}${bad.length ? helpTip() : ''}`);
+  if (!args.includes('--quiet') && (args.includes('--notify') || bad.length)) await notify(`🩺 发布中控体检（${drv.mode === 'plugin' ? '插件方式' : 'CCBagB'}）\n${lines.join('\n')}${bad.length ? helpTip() : ''}`);
   return bad;
 }
 
@@ -753,7 +756,7 @@ async function douyinCli() {
   if (sub === 'login') {
     const target = resolveDouyinTarget(config, args[2]);
     await drv.openTargetLogin(target, [LOGIN_PAGES.douyin]);
-    console.log(`已为 ${target.name} 打开独立 Chrome（端口 ${target.chromePort}，目录 ${target.chromeProfile}），请扫码登录后运行：node src/hub.mjs douyin doctor ${target.accountId}`);
+    console.log(`已在 CCBagB「${shimAccount(target)}」号里为 ${target.name} 打开登录页，请扫码登录后运行：node src/hub.mjs douyin doctor ${target.accountId}`);
     return;
   }
   if (sub === 'doctor') {
@@ -824,7 +827,7 @@ async function groupCli() {
     for (const id of iso) {
       const target = isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id);
       await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]]);
-      console.log(`${target.name}：已打开独立 Chrome（端口 ${target.chromePort}）`);
+      console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页`);
     }
     return;
   }
@@ -982,7 +985,7 @@ async function daemon() {
           // 原因直接挂到平台状态上（系统页那一行动显示），不只留在「最近动态」里
           setMeta(`loginReason:${id}`, since ? `登录过期，这次保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时` : '登录过期，请重新扫码');
           log('', id, 'login-expired', since ? `保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时` : '');
-          await notify(`🔑 ${NAMES[id]}登录过期了${since ? `（这次保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时）` : ''}\n发布前请在专用 Chrome 里重新扫码：${LOGIN_PAGES[id]}`);
+          await notify(`🔑 ${NAMES[id]}登录过期了${since ? `（这次保持了 ${((Date.now() - since) / 3600e3).toFixed(1)} 小时）` : ''}\n发布前请在 CCBagB 里重新扫码：${LOGIN_PAGES[id]}`);
         }
         if (res.state === 'unknown' && was !== 'out' && was !== 'unknown') {
           setMeta(`login:${id}`, 'unknown');
@@ -1091,27 +1094,27 @@ try {
       const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
       await drv.openForLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])]);
       if (needStore) console.log(`第一步：在专用 Chrome 里的应用商店页面点「添加至 Chrome」，装上麦田发布助手（之后 Chrome 会自动更新它）`);
-      console.log(`专用 Chrome 已打开 ${ids.length} 个平台页面，登录完运行 hub doctor 检查`);
+      console.log(`CCBagB 已打开 ${ids.length} 个平台页面，登录完运行 hub doctor 检查`);
     }
     const dyToOpen = only ? douyinOnly.map(id => resolveDouyinTarget(config, id)) : (config.douyinAccounts?.length ? douyinTargets(config) : []);
     for (const target of dyToOpen) {
       await drv.openTargetLogin(target, [LOGIN_PAGES.douyin]);
-      console.log(`${target.name}：已打开独立 Chrome（端口 ${target.chromePort}，目录 ${target.chromeProfile}），扫码登录后运行 hub douyin doctor ${target.accountId}`);
+      console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，扫码登录后运行 hub douyin doctor ${target.accountId}`);
     }
     for (const id of allIsoOther) {
       const target = getTarget(config, id);
       await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]]);
-      console.log(`${target.name}：已打开独立 Chrome（端口 ${target.chromePort}，目录 ${target.chromeProfile}），扫码登录后运行 hub doctor --only ${target.id}`);
+      console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，扫码登录后运行 hub doctor --only ${target.id}`);
     }
   }
   else if (cmd === 'metrics-accounts') { SKIP_METRICS = (opt('--skip') || '').split(','); await accountMetricsReport(); }
   else if (cmd === 'metrics-login') {
     const { currentAccountTargets } = await import('./account-collect.mjs');
-    const target = currentAccountTargets().find(t => t.id === args[1] && (t.platform === 'bilibili' || t.platform === 'douyin'));
-    if (!target) throw Object.assign(new Error('请选择已启用的 B站或抖音账号'), { quiet: true });
+    const target = currentAccountTargets().find(t => t.id === args[1] && ['bilibili', 'douyin', 'xhs'].includes(t.platform));
+    if (!target) throw Object.assign(new Error('请选择已启用的 B站、抖音或小红书账号'), { quiet: true });
     try { await drv.openTrafficLogin(target); }
     catch (e) { throw Object.assign(e, { quiet: true }); }
-    console.log(`${target.name}：请在专用 Chrome 登录，随后运行 hub metrics-accounts`);
+    console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，请在 CCBagB 登录，随后运行 hub metrics-accounts`);
   }
   else if (cmd === 'followers') {
     const groupOpt = opt('--group');

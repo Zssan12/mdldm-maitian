@@ -1,4 +1,4 @@
-// 驱动选择：direct = 中控直连专用 Chrome（默认）；plugin = 通过插件面板的开发桥
+// 驱动选择：direct = 中控在 CCBagB 浏览器里操作（默认，见 chrome-shim.mjs）；plugin = 通过插件面板的开发桥
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config } from './feishu.mjs';
@@ -27,10 +27,12 @@ async function directEvaluate(tabId, expr) {
   return r?.result?.value;
 }
 export async function evaluate(tabId, expr, timeout) { if (mode === 'plugin') return bridge.evaluate(tabId, expr, timeout); return directEvaluate(tabId, expr); }
-// 真实鼠标点击（直连模式用插件 cdp.js 的 click；开发桥模式退回元素 .click()）
+// 点击：滚到元素、补齐 pointer/mouse 事件再 click()（CCBagB 里不依赖发布助手插件，采集翻页也能点）
+const clickExpr = (expr) => `(()=>{const e=${expr};if(!e)return false;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect(),o={bubbles:true,cancelable:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2,button:0};
+  for(const k of ['pointerdown','mousedown','pointerup','mouseup'])e.dispatchEvent(new (k.startsWith('pointer')?PointerEvent:MouseEvent)(k,o));e.click();return true})()`;
 export async function click(tabId, expr) {
   if (mode === 'plugin') return bridge.evaluate(tabId, `(()=>{const e=${expr};if(!e)return false;e.click();return true})()`);
-  return (await load()).cdp.click(tabId, expr);
+  return directEvaluate(tabId, clickExpr(expr));
 }
 // 认领已开着的页面（hub submit 用）；插件方式不支持
 export async function adoptTabs(re) { if (mode === 'plugin') throw new Error('插件方式不支持认领页面，请用专用 Chrome（driver: direct）'); return (await load()).shim.adoptTargets(re); }
@@ -82,8 +84,8 @@ export async function links(project, ids) {
 }
 let loadedShim = null;
 async function shimMod() { return (loadedShim ||= await import('./chrome-shim.mjs')); }
-// 登录不需要插件代码：只开专用 Chrome 和页面（第一次还没装插件时也能用）
-export async function openForLogin(urls) { const shim = await shimMod(); await shim.launchChrome({ foreground: true }); for (const u of urls) await shim.chrome.tabs.create({ url: u, active: true }); }
+// 登录不需要插件代码：在 CCBagB 里打开登录页（不抢前台），人在 CCBagB 窗口里登录一次，之后 z家 和 AI 都用这份登录
+export async function openForLogin(urls) { const shim = await shimMod(); await shim.launchChrome(); for (const u of urls) await shim.chrome.tabs.create({ url: u, active: true }); return shim.currentAccount(); }
 export async function close() { if (lib) lib.shim.closeConnection(); else if (loadedShim) loadedShim.closeConnection(); }
 // 页面截图（存档用），返回 JPEG Buffer
 export async function screenshot(tabId) {
@@ -127,8 +129,8 @@ export async function openTargetLogin(target, urls) {
 }
 
 export async function openTrafficLogin(target) {
-  if (mode === 'plugin') throw new Error('账号流量登录请使用 direct 模式，或在现有发布助手浏览器中登录');
+  if (mode === 'plugin') throw new Error('账号流量登录请使用 direct 模式（CCBagB）');
   const shim = await import('./chrome-shim.mjs');
-  const url = target.platform === 'douyin' ? 'https://creator.douyin.com/creator-micro/content/upload' : 'https://member.bilibili.com/';
+  const url = { douyin: 'https://creator.douyin.com/creator-micro/content/upload', xhs: 'https://creator.xiaohongshu.com/' }[target.platform] || 'https://member.bilibili.com/';
   return shim.withBrowser(target, () => openForLogin([url]));
 }

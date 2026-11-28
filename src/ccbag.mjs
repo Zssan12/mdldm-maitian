@@ -1,0 +1,135 @@
+// CCBagB 浏览器客户端：z家 的所有浏览器操作都走用户授权给 AI 的 CCBagB（~/.claude/ccbag-browser），
+// 不再自己起 Chrome。通道是 CCBagB 自带的 MCP 中继（ccbag-mcp.py，经本机守卫启动/连接共用的浏览器服务），
+// 账号切换用 CCBagB 的 douyin-account.py（一号一资料夹，整夹对调）。
+import { spawn, execFile } from 'node:child_process';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+
+export const ROOT = process.env.CCBAG_ROOT || path.join(os.homedir(), '.claude', 'ccbag-browser');
+export const PROFILE = path.join(ROOT, 'automation-profile');
+const PY = '/usr/bin/python3';
+const CALL_TIMEOUT = 180000;   // 沿用原 chrome-shim 单条 CDP 命令的 180 秒超时
+const NEW_PAGE_TIMEOUT = 30000; // 沿用 MuseBridge 实测：经代理冷开页面 10 秒会超时，放宽到 30 秒
+
+export function accountsTable() {
+  try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'accounts.json'), 'utf8')); }
+  catch { return { active: '', accounts: {} }; }
+}
+export const activeAccount = () => accountsTable().active || '';
+
+// 一条 MCP 会话（一个中继子进程）。断了下次调用自动重连。
+export class CCBagClient {
+  constructor() { this.proc = null; this.ready = null; this.seq = 0; this.waiting = new Map(); }
+  connect() { return (this.ready ||= this.#start().catch(e => { this.ready = null; throw e; })); }
+  async #start() {
+    const proc = spawn(PY, ['-IB', path.join(ROOT, 'ccbag-mcp.py')], { stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = proc;
+    let buf = '', err = '';
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', d => {
+      buf += d;
+      for (let i; (i = buf.indexOf('\n')) >= 0;) {
+        const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!line) continue;
+        let m; try { m = JSON.parse(line); } catch { continue; }
+        const w = m.id != null && this.waiting.get(m.id);
+        if (!w) continue;
+        this.waiting.delete(m.id); clearTimeout(w.timer);
+        m.error ? w.reject(new Error(`CCBagB：${m.error.message || JSON.stringify(m.error)}`)) : w.resolve(m.result);
+      }
+    });
+    proc.stderr.on('data', d => { err = (err + d).slice(-2000); });
+    const gone = () => {
+      if (this.proc !== proc) return;
+      this.proc = null; this.ready = null;
+      const why = err.trim().split('\n').pop() || 'CCBagB 浏览器连接断开了';
+      for (const w of this.waiting.values()) { clearTimeout(w.timer); w.reject(new Error(why)); }
+      this.waiting.clear();
+      this.onClose?.();
+    };
+    proc.on('exit', gone); proc.on('error', e => { err += e.message; gone(); });
+    proc.stdin.on('error', () => {});
+    await this.#rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'maitian', version: '1' } }, 30000);
+    this.#send({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  }
+  #send(msg) { this.proc.stdin.write(JSON.stringify(msg) + '\n'); }
+  #rpc(method, params, timeout = CALL_TIMEOUT) {
+    if (!this.proc) return Promise.reject(new Error('CCBagB 浏览器连接断开了'));
+    return new Promise((resolve, reject) => {
+      const id = ++this.seq;
+      const timer = setTimeout(() => { if (this.waiting.delete(id)) reject(new Error(`CCBagB ${params?.name || method} 超时`)); }, timeout);
+      timer.unref();
+      this.waiting.set(id, { resolve, reject, timer });
+      try { this.#send({ jsonrpc: '2.0', id, method, params }); } catch (e) { this.waiting.delete(id); clearTimeout(timer); reject(e); }
+    });
+  }
+  // 调一个浏览器工具，返回 { text, images, isError }
+  async tool(name, args = {}, timeout) {
+    await this.connect();
+    const r = await this.#rpc('tools/call', { name, arguments: args }, timeout);
+    const content = r?.content || [];
+    return {
+      text: content.filter(c => c.type === 'text').map(c => c.text).join('\n'),
+      images: content.filter(c => c.type === 'image').map(c => ({ data: c.data, mimeType: c.mimeType })),
+      isError: !!r?.isError,
+    };
+  }
+  async call(name, args, timeout) {
+    const r = await this.tool(name, args, timeout);
+    if (r.isError) throw new Error(`CCBagB ${name} 失败：${r.text.split('\n').find(Boolean) || ''}`);
+    return r;
+  }
+  close() {
+    const p = this.proc; this.proc = null; this.ready = null;
+    for (const w of this.waiting.values()) { clearTimeout(w.timer); w.reject(new Error('CCBagB 连接已关闭')); }
+    this.waiting.clear();
+    if (p) { try { p.stdin.end(); } catch {} p.kill(); }
+  }
+  // ---- 页面 ----
+  async pages() {
+    const { text } = await this.call('list_pages');
+    return parsePages(text);
+  }
+  async newPage(url) {
+    // background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点
+    const r = await this.call('new_page', { url: url || 'about:blank', background: false, timeout: NEW_PAGE_TIMEOUT }, NEW_PAGE_TIMEOUT + 15000);
+    const sel = parsePages(r.text).find(p => p.selected);
+    if (!sel) throw new Error('CCBagB 开了页面但没拿到页面编号');
+    return sel.id;
+  }
+  closePage(pageId) { return this.call('close_page', { pageId }); }
+  navigate(pageId, url, initScript) { return this.call('navigate_page', { pageId, type: 'url', url, ...(initScript ? { initScript } : {}) }, CALL_TIMEOUT); }
+  // 在页面里求一个 JS 表达式的值（等价 Runtime.evaluate + awaitPromise + returnByValue）
+  async evaluate(pageId, expression) {
+    const fn = `async () => { const __v = await (\n${expression}\n); return __v === undefined ? { __undef: 1 } : __v; }`;
+    const r = await this.tool('evaluate_script', { pageId, function: fn, waitForStableDom: false });
+    if (r.isError) throw new Error(r.text.replace(/^#+ .*\n?/gm, '').trim().split('\n')[0] || '页面脚本执行出错');
+    const v = parseEvaluate(r.text);
+    return v && typeof v === 'object' && v.__undef === 1 && Object.keys(v).length === 1 ? undefined : v;
+  }
+  async screenshot(pageId, { format = 'jpeg', quality = 70 } = {}) {
+    const r = await this.call('take_screenshot', { pageId, format, quality });
+    if (!r.images[0]) throw new Error('CCBagB 截图没返回图片');
+    return r.images[0].data;
+  }
+}
+
+export function parsePages(text) {
+  return String(text || '').split('\n').map(l => l.match(/^(\d+): (\S*)(.*)$/)).filter(Boolean)
+    .map(m => ({ id: Number(m[1]), url: m[2], selected: /\[selected\]/.test(m[3]) }));
+}
+export function parseEvaluate(text) {
+  const m = String(text || '').match(/```(?:json)?\n([\s\S]*?)\n```/);
+  const body = (m ? m[1] : String(text || '')).trim();
+  if (body === '' || body === 'undefined') return undefined;
+  try { return JSON.parse(body); } catch { return body; }
+}
+
+// 切 CCBagB 当前号（整夹对调；浏览器在跑会先停，下次调用自动起）
+export function switchAccount(name) {
+  return new Promise((resolve, reject) => {
+    execFile(PY, ['-I', path.join(ROOT, 'douyin-account.py'), 'use', name, '--stop'], { timeout: 60000 }, (e, out, err) => {
+      if (e) return reject(new Error(`CCBagB 切到「${name}」失败：${(err || out || e.message).trim().split('\n').pop()}`));
+      resolve(out.trim());
+    });
+  });
+}

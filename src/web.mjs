@@ -1,5 +1,5 @@
 // z家（原麦田）：本地网页。播种（发布）、长势（流量）、收成（转化）、粮仓（档案）
-import http from 'node:http'; import crypto from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+import http from 'node:http'; import net from 'node:net'; import crypto from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { db, NAMES, STATE_CN, episodes, getEpisode, getTasks, recentLogs, getSnapshot, getMeta, setMeta } from './db.mjs';
 import { config, testFeishu } from './feishu.mjs';
 import { SITE, siteOn, refreshSite, matchesSiteData } from './site.mjs';
@@ -9,6 +9,7 @@ import { buildSalesSummary, salesDateRange } from './sales.mjs';
 import { review, reviewAndLearn, ageNow } from './review.mjs';
 import { notifyDiscord } from './discord.mjs';
 import { accessEmail } from './access.mjs';
+import { ROOT as CCBAG_ROOT } from './ccbag.mjs';
 import { initLogin, sessionOk, handleLogin } from './login.mjs';
 import { douyinTargets, targetDisplayName, isDouyinTarget, getDouyinIdentity } from './douyin-accounts.mjs';
 import { xhsTargets } from './xhs-accounts.mjs';
@@ -177,7 +178,8 @@ function feed(n = 14) {
     return { ts: l.ts, episode: names[l.episode_id] || '', nick: nicks[l.episode_id] || '', platform: nameOf(l.platform) || '', action: ACT[l.action] || l.action, result: STATE_CN[r] || String(r).slice(0, 40) };
   });
 }
-async function chromeUp() { try { const r = await fetch(`http://127.0.0.1:${config.chromePort || 9333}/json/version`, { signal: AbortSignal.timeout(800) }); return r.ok; } catch { return false; } }
+// 浏览器在线 = CCBagB 的浏览器服务在跑（它的本机 MCP 套接字有人监听）
+async function chromeUp() { return new Promise(res => { const s = net.connect(path.join(CCBAG_ROOT, 'automation-run', 'mcp.sock')); const done = v => { s.destroy(); res(v); }; s.once('connect', () => done(true)); s.once('error', () => done(false)); setTimeout(() => done(false), 800).unref(); }); }
 
 function widgetScript(req, file) {
   let base = `${req.headers['x-forwarded-proto'] || (req.headers['cf-visitor'] ? 'https' : 'http')}://${req.headers.host}`;
