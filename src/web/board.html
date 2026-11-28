@@ -559,7 +559,7 @@ function render() {
   const f0 = O.feed[0];
   $('#screen').innerHTML = `
   <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div>
-    <div class="nav"><a href="/home">总览</a><a class="on" href="/">账号</a><a href="/assets">素材</a><a href="/p#/system">系统</a></div><div class="nav subnav"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div>
+    <div class="nav"><a href="/home">总览</a><a class="on" href="/">账号</a><a href="/assets">素材</a><a href="/p#/system">系统</a></div><div class="nav subnav"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
     <div class="clock" id="clock"></div></div>

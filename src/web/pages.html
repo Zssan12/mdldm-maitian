@@ -101,6 +101,55 @@ function vTrafficAlerts() {
   </form>`;
 }
 
+// 对标账号盯梢
+let BM = null, benchDraft = '', benchTimer = null;
+const bmSpark = (pts) => {
+  const v = pts.map(p => p[1]).filter(x => x != null); if (v.length < 2) return '';
+  const w = 96, h = 28, lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1;
+  const d = v.map((y, i) => `${(i / (v.length - 1) * w).toFixed(1)},${(h - 3 - (y - lo) / r * (h - 6)).toFixed(1)}`).join(' ');
+  return `<svg class="bm-spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="涨势"><polyline points="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+};
+const bmNum = (v) => v == null ? '–' : v >= 1e4 ? `${(v / 1e4).toFixed(1)}万` : String(v);
+function vBench() {
+  if (!BM) return '<div class="empty" style="height:40vh">加载中…</div>';
+  const P = BM.platforms;
+  const accs = BM.accounts.map(a => `<div class="bm-acc">
+      <span class="plat-tag">${esc(P[a.platform])}</span>
+      <a class="bm-name" href="${esc(a.url)}" target="_blank" rel="noopener">${esc(a.name || a.uid)}</a>
+      <span class="bm-st ${a.error ? 'bad' : ''}">${a.error ? esc(a.error) : a.ok_at ? `上次检查 ${when(a.ok_at)}` : '正在第一次检查…'}</span>
+      <span class="btns">${a.error && /登录/.test(a.error) ? `<button type="button" class="btn pri" data-bench-login="${esc(a.platform)}">去登录</button>` : ''}<button type="button" class="btn" data-bench-remove="${a.id}" data-bench-name="${esc(a.name || a.uid)}">删掉</button></span>
+    </div>`).join('') || '<div class="empty" style="height:64px">还没有对标账号：把 B站空间、抖音主页或小红书主页的链接贴到上面</div>';
+  const posts = [...BM.posts].sort((x, y) => Date.parse(y.published_at || y.first_seen) - Date.parse(x.published_at || x.first_seen));
+  const card = (p) => {
+    const s = p.save, canSave = !s || s.state === 'failed';
+    return `<div class="panel bm-card${p.hot_at ? ' hot' : ''}">
+      <a class="bm-cover" href="${esc(p.url)}" target="_blank" rel="noopener">${p.cover ? `<img src="${esc(p.cover)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<i></i>'}${p.hot_at ? '<span class="bm-hot">🔥 爆了</span>' : ''}${p.pinned ? '<span class="bm-pin">置顶</span>' : ''}</a>
+      <div class="bm-body">
+        <a class="bm-title" href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>
+        <div class="bm-meta">${esc(P[p.platform])} · ${esc(p.account)} · ${p.published_at ? when(p.published_at) : '发现于 ' + when(p.first_seen)}</div>
+        <div class="bm-num"><span><b>${bmNum(p.metric)}</b> ${esc(p.metricName)}</span>${p.gain24h != null ? `<span class="bm-gain">24 小时 +${bmNum(p.gain24h)}</span>` : ''}${bmSpark(p.trend)}</div>
+        <div class="bm-save">${canSave ? `<button type="button" class="btn" data-bench-save="${esc(p.platform)}|${esc(p.post_id)}">下载进素材库 + 转文字稿</button>` : ''}
+          ${s ? `<span class="bm-st ${s.state === 'failed' ? 'bad' : ''}">${s.state === 'running' ? '⏳ ' : s.state === 'done' ? '✅ ' : '⚠ '}${esc(s.detail || '')}</span>` : ''}</div>
+        ${s?.drive_path ? `<div class="bm-meta">云盘：${esc(s.drive_path)}</div>` : ''}
+        ${s?.transcript ? `<details class="bm-tx"><summary>看文字稿</summary><pre>${esc(s.transcript)}</pre></details>` : ''}
+      </div></div>`;
+  };
+  return `${sec('对标账号', `每 ${esc(BM.everyHours)} 小时看一次：发新作品推 Discord，7 天内记涨势，到这个号中位数的暴涨倍数就标「爆了」`)}
+  <form class="panel bm-add" id="bench-add-form">
+    <label class="lab" for="bench-url">贴对标账号主页链接（B站空间 / 抖音主页 / 小红书主页，App 里「分享主页」复制的整段也行）</label>
+    <div class="bm-addrow"><input class="inp" id="bench-url" placeholder="https://space.bilibili.com/… 或 抖音、小红书主页链接" value="${esc(benchDraft)}" autocomplete="off">
+    <button type="submit" class="btn pri">添加</button><button type="button" class="btn" data-bench-check="1" ${BM.running ? 'disabled' : ''}>${BM.running ? '检查中…' : '立即检查'}</button></div>
+    <span id="bench-message" role="status"></span>
+    <div class="fine">抖音、小红书看别人主页要在 z家 的专用浏览器里登录网页版；没登录时账号行会提示，点「去登录」在那台电脑上扫码。下载存到云盘「素材库/仓库/对标参考」。</div>
+  </form>
+  <div class="panel bm-accs">${accs}</div>
+  ${posts.length ? sec('最近作品', '点封面看原作品') + `<div class="bm-grid">${posts.map(card).join('')}</div>` : ''}`;
+}
+async function loadBench() {
+  BM = await api('/api/benchmark').catch(e => ({ accounts: [], posts: [], platforms: {}, error: e.message }));
+  clearTimeout(benchTimer);
+  if ((location.hash || '').startsWith('#/bench') && (BM.running || BM.accounts.some(a => !a.ok_at && !a.error) || BM.posts.some(p => p.save?.state === 'running'))) benchTimer = setTimeout(async () => { await loadBench(); render(); }, 4000);
+}
 function vTraffic() {
   const hasAccounts = accountTraffic?.statuses?.length;
   const hasProjects = O.episodes.some(e => e.views > 1);
@@ -778,7 +827,8 @@ async function render(forceSettingsRender = false) {
     }
     if (key === 'topics' && !document.activeElement?.closest?.('#trend-settings-form, .pool-note')) await loadTrends();
     else if (key === 'topics' && !TR) await loadTrends();
-    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ topics: vTopics, groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
+    if (key === 'bench') await loadBench();
+    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ bench: vBench, topics: vTopics, groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
   if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form')) || (xhsDirty && $('#xhs-settings-form'))) && key === 'system' && !forceSettingsRender) return;
@@ -1130,6 +1180,27 @@ document.addEventListener('change', async (e) => {
 addEventListener('hashchange', () => { if (!location.hash || location.hash === '#/traffic') load(); else render(); scrollTo(0, 0); });
 addEventListener('resize', () => after());
 load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open]')) load(); }, 60000);
+// 对标页的事件放在最后注册，不打乱前面已有监听的顺序
+document.addEventListener('input', (e) => { if (e.target.id === 'bench-url') benchDraft = e.target.value; });
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'bench-add-form') return;
+  e.preventDefault();
+  const btn = e.target.querySelector('[type="submit"]'), msg = $('#bench-message'); btn.disabled = true;
+  try { const r = await postJson('/api/benchmark', { action: 'add', url: $('#bench-url').value }); benchDraft = ''; toast(r.account.existed ? '这个号已经在列表里了' : '已添加，正在第一次检查'); await loadBench(); render(); }
+  catch (err) { msg.textContent = err.message; }
+  finally { btn.disabled = false; }
+});
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest?.('[data-bench-save],[data-bench-remove],[data-bench-check],[data-bench-login]'); if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.benchSave) { const [platform, postId] = b.dataset.benchSave.split('|'); await postJson('/api/benchmark', { action: 'save', platform, postId }); toast('开始下载，传完云盘、转好文字稿会在这里显示'); }
+    if (b.dataset.benchRemove) { if (!confirm(`不再盯「${b.dataset.benchName}」？`)) { b.disabled = false; return; } await postJson('/api/benchmark', { action: 'remove', id: Number(b.dataset.benchRemove) }); }
+    if (b.dataset.benchCheck) { await postJson('/api/benchmark', { action: 'check' }); toast('开始检查'); }
+    if (b.dataset.benchLogin) { await postJson('/api/benchmark', { action: 'login', platform: b.dataset.benchLogin }); toast('已在 z家 专用浏览器里打开登录页，到那台电脑上扫码'); }
+    await loadBench(); render();
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
 </script>
 </body>
 </html>

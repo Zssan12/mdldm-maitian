@@ -543,6 +543,21 @@ async function handle(req, res) {
     }
     return send(res, 200, { ok: true, ...view() });
   }
+  if (u.pathname === '/api/benchmark') {   // 对标账号盯梢：列表、加号、删号、立即检查、下载进云盘、打开登录页
+    const B = await import('./benchmark.mjs');
+    if (req.method === 'GET') return send(res, 200, B.benchmarkView());
+    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+    const a = await readJson(req);
+    try {
+      if (a.action === 'add') { const acc = await B.addAccount(a.url); B.checkSoon([acc.id]).catch(() => {}); return send(res, 200, { ok: true, account: acc }); }
+      if (a.action === 'remove') return send(res, 200, { ok: B.removeAccount(Number(a.id)) });
+      if (a.action === 'check') { B.checkSoon(null).catch(() => {}); return send(res, 200, { ok: true }); }
+      if (a.action === 'save') { B.startSave(String(a.platform), String(a.postId)); return send(res, 200, { ok: true }); }
+      if (a.action === 'login' && B.LOGIN_URLS[a.platform]) { await B.openLogin(a.platform); return send(res, 200, { ok: true }); }
+    } catch (e) { return send(res, 400, { error: e.message }); }
+    return send(res, 400, { error: '不支持的操作' });
+  }
   if (u.pathname === '/api/integrations' && req.method === 'GET') return send(res, 200, integrations());
   if (u.pathname === '/api/integrations/feishu' && req.method === 'POST') {
     const a = await readJson(req), backup = snapConfig();

@@ -927,6 +927,8 @@ async function daemon() {
       await syncSalesIfDue().catch(e => console.error('小鹅通销售同步出错：' + e.message));
       if (!(await ensureNas()) && every('nasAlert', 60 * MIN)) await notify('⚠️ 麦田读不到 NAS，已尝试自动挂载但没成功');
       else if (every('scanPlans', 30 * MIN)) { const n = scanPlans(); if (n.length) await notify(`🗓 分发计划新增 ${n.length} 期\n${n.join('\n')}`); }
+      // 对标账号：跟自家新作品加密采样同一个间隔（sampleHours），看有没有发新作品、记涨势；不挡主循环
+      if (every('benchmark', (config.sampleHours || 6) * 60 * MIN)) import('./benchmark.mjs').then(b => b.checkAccounts()).catch(e => console.error('对标账号检查出错：' + e.message));
       for (const ep of episodes()) {
         if (Date.now() - Date.parse(ep.created_at) > 14 * 86400e3) continue;
         const tasks = getTasks(ep.id).filter(t => canPublish(t.platform)); if (!tasks.length) continue;

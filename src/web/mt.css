@@ -393,3 +393,20 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 .pf-row.ok .pf-st{color:var(--good);background:var(--good-bg)}.pf-row.warn .pf-st{color:var(--warn);background:var(--warn-bg)}.pf-row.bad .pf-st{color:var(--crit);background:var(--crit-bg)}
 .pf-row.bad{box-shadow:inset 3px 0 0 var(--crit)}
 .pf-iss{display:flex;flex-direction:column;gap:2px;flex:1;min-width:200px;font-size:13px}.pf-bad{color:var(--crit)}.pf-warn{color:var(--warn)}
+/* 对标账号盯梢 */
+.bm-add{gap:8px;margin-bottom:14px}.bm-addrow{display:flex;gap:8px;flex-wrap:wrap}.bm-addrow .inp{flex:1 1 260px;min-width:0}
+#bench-message{color:var(--crit);font-size:13px}#bench-message:empty{display:none}
+.bm-accs{gap:0;margin-bottom:8px}.bm-acc{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line)}.bm-acc:first-child{border-top:0}
+.bm-name{font-weight:600;color:var(--t1);text-decoration:none}.bm-acc .btns{margin-left:auto}
+.bm-st{font-size:12px;color:var(--t3)}.bm-st.bad{color:var(--crit)}
+.bm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.bm-card{padding:0;overflow:hidden;min-width:0}.bm-card.hot{box-shadow:0 0 0 2px var(--warn)}
+.bm-cover{position:relative;display:block;aspect-ratio:16/10;background:var(--line);overflow:hidden}.bm-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.bm-hot,.bm-pin{position:absolute;top:8px;left:8px;font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--warn);color:#fff}.bm-pin{left:auto;right:8px;background:rgba(0,0,0,.55)}
+.bm-body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.bm-title{color:var(--t1);font-weight:600;font-size:14px;line-height:1.4;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.bm-meta{font-size:12px;color:var(--t3);overflow-wrap:anywhere}
+.bm-num{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--t2)}.bm-num b{color:var(--t1);font-size:16px}.bm-gain{color:var(--good)}
+.bm-spark{color:var(--accent);margin-left:auto}
+.bm-save{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bm-tx summary{cursor:pointer;font-size:12px;color:var(--accent)}.bm-tx pre{white-space:pre-wrap;font:12px/1.6 inherit;max-height:260px;overflow:auto;background:var(--line);padding:10px;border-radius:10px;margin:6px 0 0}
