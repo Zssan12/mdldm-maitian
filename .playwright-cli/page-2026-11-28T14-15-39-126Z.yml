@@ -1,0 +1,84 @@
+- generic [ref=e2]:
+  - generic [ref=e4]:
+    - link "z家" [ref=e5] [cursor=pointer]:
+      - /url: /home
+    - generic [ref=e7]: 内容与粉丝监控
+    - generic [ref=e8]:
+      - link "总览" [ref=e9] [cursor=pointer]:
+        - /url: /home
+      - link "账号" [ref=e10] [cursor=pointer]:
+        - /url: /
+      - link "选题" [ref=e11] [cursor=pointer]:
+        - /url: /p#/topics
+      - link "素材" [ref=e12] [cursor=pointer]:
+        - /url: /assets
+      - link "系统" [ref=e13] [cursor=pointer]:
+        - /url: /p#/system
+    - generic [ref=e14]:
+      - generic [ref=e15]: 守护进程 运行中
+      - generic [ref=e16]: 发布工程目录 可读
+      - generic [ref=e17]: 专用浏览器 在线
+      - generic [ref=e18]: 平台登录 还没检
+    - generic [ref=e19]: 11/29 周日01:15
+  - generic [ref=e20]:
+    - heading "选题池" [level=2] [ref=e21]
+    - generic [ref=e22]: 写剧本时从这里挑 · 待做 1 条
+  - generic [ref=e24]:
+    - generic [ref=e25]: 待做
+    - link "U17国足将迎战塞尔维亚" [ref=e27] [cursor=pointer]:
+      - /url: https://www.douyin.com/hot/2768708
+    - textbox "想怎么做（可不填）" [ref=e28]
+    - button "标记已做" [ref=e29] [cursor=pointer]
+    - button "移出" [ref=e30] [cursor=pointer]
+  - generic [ref=e31]:
+    - heading "热点雷达" [level=2] [ref=e32]
+    - generic [ref=e33]: 抖音、B站、微博、知乎热榜，每 30 分钟抓一次 · 上次 11/29 01:15 · 每天 9:00、18:00 推 Discord
+  - generic [ref=e34]:
+    - generic [ref=e35]:
+      - button "只看沾边的" [ref=e36] [cursor=pointer]
+      - button "全部热榜" [ref=e37] [cursor=pointer]
+      - button "现在抓一次" [ref=e38] [cursor=pointer]
+    - generic [ref=e39]:
+      - generic [ref=e40]: 知乎
+      - generic [ref=e41]: 历史人文
+      - link "马伯庸回应电视剧《两京十五日》争议，自己是用历史逻辑反推朱瞻基的来时路，如何看待这一创作方法？" [ref=e43] [cursor=pointer]:
+        - /url: https://www.zhihu.com/question/2109278882310223800
+      - generic [ref=e44]: 第 9 名 · 刚上榜 · 已推
+      - button "收进选题池" [ref=e45] [cursor=pointer]
+    - generic [ref=e46]:
+      - generic [ref=e47]: 抖音
+      - generic [ref=e48]: 科普
+      - link "神23和神24航天员完成在轨交接" [ref=e50] [cursor=pointer]:
+        - /url: https://www.douyin.com/hot/2769547
+      - generic [ref=e51]: 第 3 名 · 刚上榜 · 已推
+      - button "收进选题池" [ref=e52] [cursor=pointer]
+    - generic [ref=e53]:
+      - generic [ref=e54]: 知乎
+      - generic [ref=e55]: 科普
+      - link "安徽、上海等地借助 AI 抓贪官，具体是怎么抓的？有哪些优点和局限性？该如何应对不断变化的作案手法？" [ref=e57] [cursor=pointer]:
+        - /url: https://www.zhihu.com/question/2109199188017635797
+      - generic [ref=e58]: 第 3 名 · 刚上榜 · 已推
+      - button "收进选题池" [ref=e59] [cursor=pointer]
+    - generic [ref=e60]:
+      - generic [ref=e61]: 抖音
+      - generic [ref=e62]: 科普
+      - link "巴方官员同巴基斯坦航天员通话" [ref=e64] [cursor=pointer]:
+        - /url: https://www.douyin.com/hot/2769319
+      - generic [ref=e65]: 第 4 名 · 刚上榜 · 已推
+      - button "收进选题池" [ref=e66] [cursor=pointer]
+    - generic [ref=e67]:
+      - generic [ref=e68]: 知乎
+      - generic [ref=e69]: 科普
+      - link "中国一旦解决 EUV 光刻机技术，高端芯片能实现白菜价吗？" [ref=e71] [cursor=pointer]:
+        - /url: https://www.zhihu.com/question/2020866489717139044
+      - generic [ref=e72]: 第 10 名 · 刚上榜 · 已推
+      - button "收进选题池" [ref=e73] [cursor=pointer]
+    - generic [ref=e74]:
+      - generic [ref=e75]: 抖音
+      - generic [ref=e76]: 宠物
+      - link "萌宠的星期六是灰色的" [ref=e78] [cursor=pointer]:
+        - /url: https://www.douyin.com/hot/2768941
+      - generic [ref=e79]: 第 21 名 · 刚上榜 · 已推
+      - button "收进选题池" [ref=e80] [cursor=pointer]
+  - group [ref=e81]:
+    - generic "雷达设置（题材关键词、推送钟点） ＋" [ref=e82] [cursor=pointer]

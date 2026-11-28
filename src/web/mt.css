@@ -380,3 +380,9 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
   .muse-actions{width:100%;margin-left:0;justify-content:space-between}
   .muse-grid{grid-template-columns:1fr}
 }
+
+/* 热点选题雷达 */
+.trend-row{flex-wrap:wrap}.trend-row .trend-title{flex:1 1 260px;min-width:0}.trend-row .trend-title a{color:var(--t1)}.trend-row.off{opacity:.55}
+.topic-tag{color:var(--accent);background:rgba(0,113,227,.08)}.trend-bar{margin-bottom:6px}.pool-note{flex:1 1 180px;max-width:320px;padding:5px 10px;font-size:12.5px}
+#trend-settings summary{cursor:pointer;font-weight:600;font-size:14px}#trend-settings textarea{width:100%;box-sizing:border-box;font-family:inherit;line-height:1.6}
+.trend-row .d{flex:0 1 auto}@media (max-width:640px){.trend-row .trend-title{flex-basis:100%;order:2}.trend-row .d{order:3;flex:1}.trend-row .btn,.trend-row .pool-note{order:4}}

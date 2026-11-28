@@ -17,6 +17,7 @@ import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
 import { proxyMediaHub } from './media-hub-proxy.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
 import { gatewayData, bothouseJump } from './gateway.mjs';
+import { trendConfig, validateTrendSettings, trendItems, trendStatus, collectTrends, poolList, poolAction, FETCH_EVERY_MIN } from './trends.mjs';
 import { trafficAlertConfig, validateTrafficAlertConfig, detectTrafficAlerts, trafficAlertBasis } from './traffic-alerts.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
@@ -499,6 +500,25 @@ async function handle(req, res) {
     child.on('error', error => { output(error.message); finish(false); });
     child.on('close', code => finish(code === 0));
     return send(res, 200, { ok: true });
+  }
+  if (u.pathname === '/api/trends' && req.method === 'GET') {   // 热点选题雷达：沾边的热点（?all=1 看全部）、各平台抓取状态、选题池、设置
+    const c = trendConfig();
+    return send(res, 200, { config: { enabled: c.enabled, pushHours: c.pushHours, topics: c.topics }, everyMin: FETCH_EVERY_MIN, lastRun: getMeta('trend:lastRun') || '', sources: trendStatus(), items: trendItems({ all: u.searchParams.get('all') === '1' }), pool: poolList() });
+  }
+  if (u.pathname.startsWith('/api/trends/') && req.method === 'POST') {
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+    const a = await readJson(req);
+    if (u.pathname === '/api/trends/refresh') return send(res, 200, { ok: true, sources: await collectTrends() });
+    if (u.pathname === '/api/trends/pool') { const r = poolAction(a); return send(res, r.ok ? 200 : 400, r); }
+    if (u.pathname === '/api/trends/settings') {
+      const checked = validateTrendSettings(a);
+      if (!checked.ok) return send(res, 400, { error: checked.error });
+      const backup = snapConfig();
+      try { config.trendRadar = { ...(config.trendRadar || {}), ...checked.settings }; saveConfig(config); }
+      catch (e) { rollbackConfig(backup); return send(res, 500, { error: '写配置失败：' + e.message }); }
+      return send(res, 200, { ok: true });
+    }
+    return send(res, 404, { error: '没有这个操作' });
   }
   if (u.pathname === '/api/traffic-alerts') {
     const view = () => ({ config: trafficAlertConfig(), basis: trafficAlertBasis(), current: detectTrafficAlerts().incidents.map(x => ({ rule: x.rule, target: x.target, message: x.message })) });

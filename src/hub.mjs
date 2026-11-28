@@ -19,6 +19,7 @@ const board = (o) => boardSync(o).then((r) => { if (r) console.log('看板已同
 import { config, notify } from './feishu.mjs';
 import { evaluateTrafficAlerts } from './traffic-alerts.mjs';
 import { notifyDiscord } from './discord.mjs';
+import { trendRadarTick, collectTrends, pushDigest, buildDigest } from './trends.mjs';
 import { collectFollowers } from './followers.mjs';
 import * as drv from './driver.mjs';
 import { SITE } from './site.mjs';
@@ -989,6 +990,8 @@ async function daemon() {
         try { const R = await import('./review.mjs'); for (const t of R.due((k) => { if (getMeta(k)) return false; setMeta(k, Date.now()); return true; })) await notifyDiscord(t); }
         catch (e) { console.error('复盘出错：' + e.message); }
       }
+      // 热点选题雷达：每 30 分钟抓一次热榜，早晚到点推一条 Discord
+      await trendRadarTick().catch((e) => console.error('热点选题雷达出错：' + e.message));
       // 发布前一晚 20 点后：第二天要发、还没开跑的期，先查一遍登录，掉线的今晚就扫码
       for (const ep of episodes()) {
         const sched = ep.schedule ? Date.parse(ep.schedule) : 0;
@@ -1016,6 +1019,10 @@ try {
   else if (cmd === 'sync') { const ep = getEpisode(args[1]); if (!ep) throw new Error('没有这一期，先 hub status 看 id'); await sync(ep, opt('--only') ? opt('--only').split(',') : null); }
   else if (cmd === 'doctor') await doctor();
   else if (cmd === 'board') { await drv.ensure(); const r = await boardSync(); console.log(JSON.stringify(r)); }
+  else if (cmd === 'trends') {   // hub trends [--push]：抓一轮热榜，打印这次会推的内容；加 --push 真发 Discord
+    console.log(JSON.stringify(await collectTrends()));
+    if (args.includes('--push')) console.log(JSON.stringify(await pushDigest())); else console.log(buildDigest()?.text || '没有新的沾边热点');
+  }
   else if (cmd === 'review') {   // hub review <id> [天数]：看某一期发布 N 天的复盘并记进经验清单（加 --notify 发 Discord）
     const R = await import('./review.mjs'); const ep = getEpisode(args[1]); if (!ep) throw new Error('没有这一期，先 hub status 看 id');
     const t = R.reviewAndLearn(ep, +(args[2] && !args[2].startsWith('--') ? args[2] : R.ageNow(ep))).text; console.log(t); if (args.includes('--notify')) await notifyDiscord(t);

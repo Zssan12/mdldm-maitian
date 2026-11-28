@@ -25,6 +25,7 @@ let G = null, groupsDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false;
 let BREEZE = null, breezeLoading = false, breezeSwitching = '';
 let TA = null, alertDirty = false;
+let TR = null, trendAll = false, trendBusy = false;
 let trafficGroup = 'all';
 const toasted = new Set();
 let doctorPrimed = false;
@@ -689,6 +690,48 @@ function vSystem() {
   </div>`;
 }
 
+// 热点选题雷达 + 选题池
+const trendHours = (m) => m < 30 ? '刚上榜' : m < 60 ? `在榜 ${m} 分钟` : `在榜 ${(m / 60).toFixed(m < 600 ? 1 : 0)} 小时`;
+function vTopics() {
+  if (!TR) return '<div class="empty" style="height:40vh">还没取到热点数据</div>';
+  const c = TR.config, items = TR.items || [], pool = TR.pool || [];
+  const okAt = TR.lastRun ? when(TR.lastRun) : '还没抓过';
+  const bad = (TR.sources || []).filter(s => s.error);
+  const next = c.pushHours.map(h => `${h}:00`).join('、');
+  const row = (x) => `<div class="prow trend-row${x.onList ? '' : ' off'}"><span class="plat-tag">${esc(x.sourceName)}</span>${x.topic ? `<span class="plat-tag topic-tag">${esc(x.topic)}</span>` : ''}
+    <span class="trend-title">${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}</span>
+    <span class="d">${x.onList ? `第 ${x.rank} 名 · ${trendHours(x.minutes)}` : `已下榜 · 最高第 ${x.bestRank} 名`}${x.pushedAt ? ' · 已推' : ''}</span>
+    ${x.inPool ? '<span class="d">已在池里</span>' : `<button type="button" class="btn" data-pool-add="${esc(JSON.stringify({ source: x.source, itemId: x.itemId }))}">收进选题池</button>`}</div>`;
+  const prow = (p) => `<div class="prow trend-row${p.status === '已做' ? ' off' : ''}"><span class="plat-tag">${esc(p.status)}</span>${p.topic ? `<span class="plat-tag topic-tag">${esc(p.topic)}</span>` : ''}
+    <span class="trend-title">${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a>` : esc(p.title)}</span>
+    <input class="inp pool-note" data-pool-note="${p.id}" value="${esc(p.note || '')}" placeholder="想怎么做（可不填）">
+    <button type="button" class="btn" data-pool-act="${p.status === '已做' ? 'todo' : 'done'}" data-id="${p.id}">${p.status === '已做' ? '改回待做' : '标记已做'}</button>
+    <button type="button" class="btn" data-pool-act="remove" data-id="${p.id}">移出</button></div>`;
+  return `${sec('选题池', `写剧本时从这里挑 · 待做 ${pool.filter(p => p.status === '待做').length} 条`)}
+  <div class="panel">${pool.map(prow).join('') || '<div class="empty" style="height:60px">池子还是空的：在下面热点里点「收进选题池」</div>'}</div>
+  ${sec('热点雷达', `抖音、B站、微博、知乎热榜，每 ${TR.everyMin} 分钟抓一次 · 上次 ${esc(okAt)} · 每天 ${esc(next)} 推 Discord`)}
+  <div class="panel">
+    <div class="btns trend-bar"><button type="button" class="btn ${trendAll ? '' : 'pri'}" data-trend-all="0">只看沾边的</button><button type="button" class="btn ${trendAll ? 'pri' : ''}" data-trend-all="1">全部热榜</button><button type="button" class="btn" data-trend-refresh ${trendBusy ? 'disabled' : ''}>${trendBusy ? '抓取中…' : '现在抓一次'}</button></div>
+    ${bad.length ? `<div class="fine" role="status">没抓到：${bad.map(s => `${esc(s.name)}（${esc(s.error.split(' ').slice(1).join(' '))}）`).join('、')}</div>` : ''}
+    ${items.map(row).join('') || `<div class="empty" style="height:60px">${trendAll ? '还没抓到热榜' : '最近一天没有和题材沾边的热点'}</div>`}
+  </div>
+  <details class="panel" id="trend-settings"><summary>雷达设置（题材关键词、推送钟点）</summary>
+    <form id="trend-settings-form">
+      <label class="swrow"><input type="checkbox" class="switch" id="trend-enabled" ${c.enabled ? 'checked' : ''}><span>开启雷达 <small>关掉后不抓热榜、不推送</small></span></label>
+      <label class="lab" for="trend-hours">每天几点推 Discord（逗号隔开，24 小时制）</label>
+      <input class="inp" id="trend-hours" value="${esc(c.pushHours.join(', '))}">
+      <label class="lab" for="trend-topics">题材和关键词：一行一个题材，写成「题材：词、词、词」；标题里出现任一个词就算沾边</label>
+      <textarea class="inp" id="trend-topics" rows="6">${esc(c.topics.map(t => `${t.name}：${t.words.join('、')}`).join('\n'))}</textarea>
+      <div class="btns"><button type="submit" class="btn pri">保存雷达设置</button><span id="trend-settings-message" role="status"></span></div>
+    </form>
+  </details>`;
+}
+function readTrendSettings() {
+  const hours = $('#trend-hours').value.split(/[,，、\s]+/).filter(Boolean).map(Number);
+  const topics = $('#trend-topics').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [name, ...rest] = l.split(/[:：]/); return { name: name.trim(), words: rest.join('：').split(/[,，、]/).map(w => w.trim()).filter(Boolean) }; });
+  return { enabled: $('#trend-enabled').checked, pushHours: hours, topics };
+}
+async function loadTrends() { TR = await api('/api/trends' + (trendAll ? '?all=1' : '')).catch(() => TR); }
 async function render(forceSettingsRender = false) {
   captureSiteDraft(); captureFsDraft();
   const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split('/')[0], app = $('#app'); after = () => {};
@@ -719,7 +762,9 @@ async function render(forceSettingsRender = false) {
       }
       BREEZE = await api('/api/breeze-backend').catch(e => ({ error: e.message || '配音网关不可达' }));
     }
-    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
+    if (key === 'topics' && !document.activeElement?.closest?.('#trend-settings-form, .pool-note')) await loadTrends();
+    else if (key === 'topics' && !TR) await loadTrends();
+    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ topics: vTopics, groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
   if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form')) || (xhsDirty && $('#xhs-settings-form'))) && key === 'system' && !forceSettingsRender) return;
@@ -733,10 +778,12 @@ async function render(forceSettingsRender = false) {
   if (key !== 'system' && xhsDirty && visibleXhsForm) X = { ...X, ...readXhsSettings(visibleXhsForm) };
   const visibleGroupsForm = $('#groups-form');
   if (key !== 'groups' && groupsDirty && visibleGroupsForm && G) G = { ...G, ...readGroupsForm(visibleGroupsForm) };
+  const trendSettingsOpen = key === 'topics' && $('#trend-settings')?.open;
   const accountSettingsOpen = key === 'system' && $('#account-settings')?.open;
   const douyinSettingsOpen = key === 'system' && $('#douyin-account-settings')?.open;
   const xhsSettingsOpen = key === 'system' && $('#xhs-account-settings')?.open;
   app.innerHTML = topbar(O, key) + body;
+  if (trendSettingsOpen && $('#trend-settings')) $('#trend-settings').open = true;
   if (accountSettingsOpen && $('#account-settings')) $('#account-settings').open = true;
   if (douyinSettingsOpen && $('#douyin-account-settings')) $('#douyin-account-settings').open = true;
   if (xhsSettingsOpen && $('#xhs-account-settings')) $('#xhs-account-settings').open = true;
@@ -795,6 +842,14 @@ document.addEventListener('change', (e) => {
   if (e.target.closest?.('#traffic-alerts-form')) alertDirty = true;
 });
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'trend-settings-form') {
+    e.preventDefault();
+    const button = e.target.querySelector('[type="submit"]'), status = $('#trend-settings-message'); button.disabled = true;
+    try { await postJson('/api/trends/settings', readTrendSettings()); toast('雷达设置已保存'); $('#trend-settings-form input, #trend-settings-form textarea')?.blur(); await loadTrends(); await render(true); }
+    catch (err) { status.textContent = err.message; }
+    finally { button.disabled = false; }
+    return;
+  }
   if (e.target.id === 'traffic-alerts-form') {
     e.preventDefault();
     const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#traffic-alerts-message'); button.disabled = true;
@@ -909,6 +964,19 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  const ta = e.target.closest('[data-trend-all]');
+  if (ta) { trendAll = ta.dataset.trendAll === '1'; await loadTrends(); await render(); return; }
+  const tf = e.target.closest('[data-trend-refresh]');
+  if (tf) {
+    if (trendBusy) return; trendBusy = true; await render();
+    try { const r = await postJson('/api/trends/refresh', {}); const bad = r.sources.filter(x => !x.ok); toast(bad.length ? `抓完了，${bad.length} 个平台没抓到` : '热榜已更新'); }
+    catch (err) { toast(err.message); } finally { trendBusy = false; await loadTrends(); await render(); }
+    return;
+  }
+  const pa = e.target.closest('[data-pool-add]');
+  if (pa) { pa.disabled = true; try { await postJson('/api/trends/pool', { action: 'add', ...JSON.parse(pa.dataset.poolAdd) }); toast('已收进选题池'); } catch (err) { toast(err.message); } await loadTrends(); await render(); return; }
+  const pb = e.target.closest('[data-pool-act]');
+  if (pb) { if (pb.dataset.poolAct === 'remove' && !confirm('从选题池移出这一条？')) return; try { await postJson('/api/trends/pool', { action: pb.dataset.poolAct, id: Number(pb.dataset.id) }); } catch (err) { toast(err.message); } await loadTrends(); await render(); return; }
   const mr = e.target.closest('[data-muse-refresh]');
   if (mr) {
     if (museLoading) return;
@@ -1040,6 +1108,10 @@ document.addEventListener('change', async (e) => {
     toast(enabled ? '已启用' : '已停用');
   } catch (err) { toast(err.message); e.target.checked = I.site.enabled; }
   finally { e.target.disabled = false; }
+});
+document.addEventListener('change', async (e) => {
+  const n = e.target.closest?.('[data-pool-note]');
+  if (n) { try { await postJson('/api/trends/pool', { action: 'note', id: Number(n.dataset.poolNote), note: n.value }); toast('备注已保存'); } catch (err) { toast(err.message); } }
 });
 addEventListener('hashchange', () => { if (!location.hash || location.hash === '#/traffic') load(); else render(); scrollTo(0, 0); });
 addEventListener('resize', () => after());

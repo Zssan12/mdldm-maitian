@@ -34,7 +34,7 @@ const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');
 function navHTML(on, salesOnly) {
   const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
   const inAcct = sub.some(x => x[2] === on);
-  const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/assets', '素材', 'assets'], ['/p#/system', '系统', 'system']];
+  const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/p#/system', '系统', 'system']];
   const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" href="${u}">${t}</a>`;
   return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on)).join('')}</div>${inAcct ? `<div class="nav subnav">${sub.map(x => a(x, on)).join('')}</div>` : ''}`;
 }
