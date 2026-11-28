@@ -429,8 +429,7 @@ function museQuotaText(a) {
     const q = a.quota;
     const qp = [];
     if (q.plan) qp.push(q.plan);
-    if (q.weeklyUsedPct != null) qp.push(`周用 ${q.weeklyUsedPct}%`);
-    if (q.additionalLeft) qp.push(q.additionalLeft);
+    if (q.bonusLeft) qp.push(`赠送剩 ${q.bonusLeft}`);
     if (qp.length) parts.push(qp.join(' · '));
   }
   if (a.lastTask && a.workState !== 'busy') {

@@ -95,13 +95,13 @@ function serviceCard(s) {
 function museQuotaHTML(list) {
   if (!list) return '<div class="panel mc mq"><div class="nm"><b>每个号额度</b></div><div class="qnote">读不到账号池额度</div></div>';
   const rows = list.map(a => {
-    if (a.weeklyUsedPct == null) return `<div class="qrow"><span>${esc(a.label)}</span><span class="qnote">还没读到额度</span><span></span></div>`;
-    const left = Math.max(0, 100 - a.weeklyUsedPct);
-    return `<div class="qrow"><span>${esc(a.label)}</span><div class="bar"><i class="${tone(left)}" style="width:${left}%"></i></div><b class="${left <= 10 ? 'low' : ''}">周用 ${a.weeklyUsedPct}%${a.resets ? ` · ${esc(a.resets)} 重置` : ''}${a.additionalLeft ? ` <small>· 额外 ${esc(a.additionalLeft)}</small>` : ''}</b></div>`;
+    if (!a.bonusLeft) return `<div class="qrow"><span>${esc(a.label)}</span><span class="qnote">还没读到赠送额度</span><span></span></div>`;
+    const left = a.bonusUsedPct == null ? 100 : Math.max(0, 100 - a.bonusUsedPct);
+    return `<div class="qrow"><span>${esc(a.label)}</span><div class="bar"><i class="${tone(left)}" style="width:${left}%"></i></div><b class="${left <= 10 ? 'low' : ''}">赠送剩 ${esc(a.bonusLeft)}${a.bonusUsedPct != null ? ` <small>· 用了 ${a.bonusUsedPct}%</small>` : ''}</b></div>`;
   }).join('');
-  const full = list.filter(a => a.weeklyUsedPct != null && a.weeklyUsedPct >= 100).length;
+  const full = list.filter(a => a.bonusUsedPct != null && a.bonusUsedPct >= 100).length;
   const at = Math.max(0, ...list.map(a => a.fetchedAt || 0));
-  return `<div class="panel mc mq"><div class="nm"><b>每个号额度</b>${full ? `<span class="chip bad">${full} 个号周额度用完</span>` : ''}<small>${at ? `${ago(at)}读的` : ''}</small></div>${rows}</div>`;
+  return `<div class="panel mc mq"><div class="nm"><b>每个号额度</b>${full ? `<span class="chip bad">${full} 个号赠送额度用完</span>` : ''}<small>${at ? `${ago(at)}读的` : ''}</small></div>${rows}</div>`;
 }
 function museJobsHTML(m, quota) {
   if (!m) return '';

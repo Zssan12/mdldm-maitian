@@ -320,7 +320,7 @@ export function readMuseJobs(tasksPath, now = Date.now(), recentN = 8) {   // 8 
   };
 }
 
-// z家总览「Muse 出视频」每个号的额度：只取号名、状态和额度数字，不带上游地址、代理和窗口信息
+// z家总览「Muse 出视频」每个号的额度：只取号名、状态和赠送额度（用户 11-28：不显示周额度，只显示赠送的额度），不带上游地址、代理和窗口信息
 export function museQuotaView(status) {
   if (!status?.ok || !Array.isArray(status.accounts)) return null;
   return status.accounts.map(a => ({
@@ -328,11 +328,24 @@ export function museQuotaView(status) {
     label: `Muse-${a.slot}`,
     health: a.health || '',
     plan: a.quota?.plan || '',
-    weeklyUsedPct: a.quota?.weeklyUsedPct ?? null,
-    resets: a.quota?.resets || '',
-    additionalLeft: a.quota?.additionalLeft || '',
+    bonusUsedPct: a.quota?.additionalUsedPct ?? null,
+    bonusLeft: a.quota?.bonusLeft || '',
     fetchedAt: a.quota?.fetchedAt || null,
   }));
+}
+
+// Muse 设置页「Additional tokens / 额外的使用额度」剩余：英文「30B tokens left」、中文「剩余 10 亿个口令」，统一成「300 亿」
+const TOKEN_UNIT = { K: 1e3, M: 1e6, B: 1e9, T: 1e12 };
+export function bonusLeftText(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  let n = null;
+  const en = s.match(/([\d.,]+)\s*([KMBT])\b/i);
+  const zh = s.match(/([\d.,]+)\s*(万亿|亿|万)/);
+  if (en) n = parseFloat(en[1].replace(/,/g, '')) * TOKEN_UNIT[en[2].toUpperCase()];
+  else if (zh) n = parseFloat(zh[1].replace(/,/g, '')) * { 万: 1e4, 亿: 1e8, 万亿: 1e12 }[zh[2]];
+  if (n == null || !Number.isFinite(n)) return s;
+  return n >= 1e8 ? `${+(n / 1e8).toFixed(1)} 亿` : n >= 1e4 ? `${+(n / 1e4).toFixed(1)} 万` : String(n);
 }
 
 function normalizeQuota(q) {
@@ -343,6 +356,7 @@ function normalizeQuota(q) {
     resets: q.resets || '',
     additionalUsedPct: q.additional_used_pct ?? null,
     additionalLeft: q.additional_left || '',
+    bonusLeft: bonusLeftText(q.additional_left),
     fetchedAt: q.fetched_at ? Math.round(Number(q.fetched_at) * 1000) : null,
   };
 }
