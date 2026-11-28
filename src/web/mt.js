@@ -41,7 +41,7 @@ function navHTML(on, salesOnly) {
 function topbar(O, on) {
   const h = O.health, n = new Date(), [lc, lt] = loginLight(h);
   return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div>${navHTML(on, O.siteSalesOnly)}
-    <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span><span class="light ${lc}">${lt}</span></div>
+    <div class="lights">${[['ok', '守护进程 运行中'], [h.nas ? 'ok' : 'bad', `发布工程目录 ${h.nas ? '可读' : '读不到'}`], [h.chrome ? 'ok' : 'bad', `专用浏览器 ${h.chrome ? '在线' : '没开'}`], [lc, lt]].map(([c, t]) => `<span class="light ${c}" title="${esc(t)}">${esc(t)}</span>`).join('')}</div>
     <div class="clock"><small>${n.getMonth() + 1}/${n.getDate()} 周${'日一二三四五六'[n.getDay()]}</small>${pad(n.getHours())}:${pad(n.getMinutes())}</div></div>`;
 }
 function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1)))); const m = v / p; return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 7.5 ? 7.5 : 10) * p; }

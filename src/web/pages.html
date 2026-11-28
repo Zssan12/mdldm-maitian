@@ -155,8 +155,8 @@ function vTraffic() {
   const hasProjects = O.episodes.some(e => e.views > 1);
   const sources = hasAccounts && hasProjects ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-source="projects" aria-pressed="${trafficSource === 'projects'}">发布工程</button><button type="button" class="btn" data-traffic-source="account" aria-pressed="${trafficSource === 'account'}">账号作品</button></div>` : '';
   const alerts = vTrafficAlerts();
-  if (hasAccounts && (trafficSource === 'account' || !hasProjects)) return alerts + sources + vAccountTraffic();
-  return alerts + sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '');
+  if (hasAccounts && (trafficSource === 'account' || !hasProjects)) return sources + vAccountTraffic() + alerts;   // 提醒设置放页面最后：先看流量，再看设置
+  return sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '') + alerts;
 }
 
 function vAccountTraffic() {
