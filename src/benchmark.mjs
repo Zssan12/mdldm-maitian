@@ -142,7 +142,7 @@ async function fetchBilibili(acc) {
 
 export function parseDouyinList(texts) {
   const lists = texts.map(t => { try { return JSON.parse(t); } catch { return null; } }).filter(Boolean);
-  if (!lists.length) throw new Error('抖音没给作品列表：网页版要登录，到「系统」页给抖音号扫码登录后下一轮自动恢复');
+  if (!lists.length) throw new Error('抖音没给作品列表：网页版要登录，点「去登录」在 z家 专用浏览器里扫码后下一轮自动恢复');
   const items = lists.flatMap(j => j.aweme_list || []);
   return { name: items[0]?.author?.nickname || null, posts: items.filter(a => a?.aweme_id).map(a => {
     const st = a.statistics || {}, v = a.video || {};
@@ -184,7 +184,7 @@ async function fetchXhs(acc) {
   return withPage('xhs', acc.url, async (ev) => {
     const st = await waitFor(ev, XHS_STATE, XHS_WAIT_MS);
     if (!st) throw new Error('小红书主页没读到作品');
-    if (st.login) throw new Error('小红书要登录才给看：用 App 里「分享主页」复制的链接（带口令）重新添加，或在「系统」页登录小红书');
+    if (st.login) throw new Error('小红书要登录才给看：用 App 里「分享主页」复制的链接（带口令）重新添加，或点「去登录」扫码');
     return parseXhsState(st, acc.url);
   });
 }
