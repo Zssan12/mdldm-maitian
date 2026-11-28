@@ -644,7 +644,7 @@ async function doctor(explicitIds = null) {
 
   // 登录态探测不依赖麦田发布助手：直接打开上传页看证据（发布助手只管填写，不该决定能不能检查登录）
   if (nonDouyin.length) {
-    await Promise.all(nonDouyin.map(async id => { r[id] = await probePlatformLogin(id, LOGIN_PAGES[id]); }));
+    await Promise.all(nonDouyin.map(async id => { r[id] = await drv.withTargetBrowser(getTarget(config, id), () => probePlatformLogin(id, LOGIN_PAGES[id])); }));
   }
   for (const id of isolatedOtherIds) {
     r[id] = await doctorOneIsolatedNonDouyin(getTarget(config, id));
