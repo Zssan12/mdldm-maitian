@@ -325,7 +325,7 @@ async function vEpisode(id) {
       <div style="display:flex;gap:34px;flex-wrap:wrap;margin:6px 0 16px"><div><div class="lab" style="font-size:12px;color:var(--t3)">全平台播放</div><div class="val">${e.views > 1 ? fmt(e.views) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动</div><div class="val">${e.views > 1 ? fmt(e.inter) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动率</div><div class="val">${e.views > 1 ? pct(e.inter, e.views, 1) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">已发布</div><div class="val">${e.tasks.filter(t => t.state === 'published').length}/${e.tasks.length}</div></div></div>
       <dl class="kv"><dt>发布时间</dt><dd>${e.publishAt ? when(e.publishAt) : e.schedule ? when(e.schedule) : '立即发布'}${e.publishAt && e.schedule ? `<span style="color:var(--t3);font-size:12px;margin-left:8px">计划 ${when(e.schedule)}</span>` : ''}</dd>${e.durationSec ? `<dt>时长</dt><dd>${Math.floor(e.durationSec / 60)} 分 ${Math.round(e.durationSec % 60)} 秒</dd>` : ''}${e.campaign ? `<dt>链接标记</dt><dd>${esc(e.campaign)}</dd>` : ''}<dt>工程里有</dt><dd>${e.files.map(esc).join('、') || '读不到工程目录'}</dd></dl>
       <div class="btns" style="margin-top:16px">${abtn({ type: 'sync', id: e.id }, '取链接、对状态', 'pri')}${abtn({ type: 'metrics', id: e.id }, '采这一期的流量')}${e.tasks.some(t => t.state === 'published') ? abtn({ type: 'review', id: e.id }, '一键复盘') : ''}</div></div></div>
-  ${sec('成片体检', '发布前查比例分辨率、时长大小上限、响度、开头黑屏静音')}<div class="panel" id="preflight"><div class="empty" style="height:48px">正在体检成片…</div></div>
+  ${sec('成片体检')}<div class="panel" id="preflight"><div class="empty" style="height:48px">正在体检成片…</div></div>
   ${todo.length ? `${sec('等你点发布')}<div class="panel">${todo.map(t => `<div class="prow">${logo(t.platform)}<span class="n" style="width:auto;margin-right:auto">${esc(PN[t.platform] || t.name)}<span style="color:var(--t3);margin-left:10px;font-size:12px">${esc(t.detail)}</span></span>${abtn({ type: 'mark', id: e.id, platform: t.platform, state: 'published' }, '我已发布', '', `确认「${t.name}」已经发出去了？`)}</div>`).join('')}</div>` : ''}
   ${sec('各平台')}
   <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th>状态</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">互动率</th><th></th></tr></thead><tbody>
@@ -338,7 +338,8 @@ async function vEpisode(id) {
   ${sec('过程记录')}<div class="panel"><div class="mono">${e.logs.length ? e.logs.map(l => { let r = l.result || ''; try { const j = JSON.parse(r); r = [j.status, j.url, j.note].filter(Boolean).join('  '); } catch {} return `${when(l.ts)}  ${esc(PN[l.platform] || l.platform || '-')}  ${esc(l.action)}  ${esc(r)}`; }).join('\n') : '没有记录'}</div></div>`;
 }
 
-// 成片体检：每个平台一行，标红的是传不上或声音/开头有问题；能修的给「一键转合规版」
+// 成片体检：先一句结论加一键修；同样的问题只列一次，后面标受影响的平台；成片参数和逐平台结果收起
+const PF_T = { quiet: '声音太小', peak: '峰值过高', black: '开头黑屏', silence: '开头静音', noaudio: '没有声音', long: '时长超过上限', 'soft-long': '时长偏长', big: '文件太大', res: '分辨率超过上限', lowres: '分辨率偏低', landscape: '横屏', read: '读不到成片' };
 const pfCache = {};
 async function paintPreflight(id) {
   const box = $('#preflight'); if (!box) return;
@@ -346,9 +347,18 @@ async function paintPreflight(id) {
   if (!r) { try { r = pfCache[id] = await api('/api/preflight?id=' + encodeURIComponent(id)); setTimeout(() => { delete pfCache[id]; }, 30000); } catch (err) { box.innerHTML = `<div class="empty" style="height:48px">体检没跑成：${esc(err.message)}</div>`; return; } }
   if (!$('#preflight')) return;
   if (!r.platforms.length) { box.innerHTML = `<div class="empty" style="height:48px">${esc(r.note || '这一期没有要发视频的平台')}</div>`; return; }
-  const vids = Object.entries(r.videos).map(([rel, v]) => v.error ? `<div class="pf-v"><b>${esc(rel)}</b> <span class="pf-bad">${esc(v.error)}</span></div>` : `<div class="pf-v"><b>${esc(rel)}</b><span>${v.width}×${v.height} · ${Math.floor(v.duration / 60)} 分 ${Math.round(v.duration % 60)} 秒 · ${(v.bytes / 1048576).toFixed(0)}MB · 响度 ${v.lufs ?? '–'} LUFS · 峰值 ${v.peak ?? '–'} dBTP · 开头黑屏 ${v.black} 秒 · 开头静音 ${v.silence} 秒</span></div>`).join('');
-  const rows = r.platforms.map(p => { const bad = p.issues.some(i => i.level === 'bad'); return `<div class="prow pf-row ${bad ? 'bad' : p.issues.length ? 'warn' : 'ok'}">${logo(p.base)}<span class="pf-name">${esc(p.name)}${p.id.includes('@') ? `<span style="color:var(--t3);font-weight:400">（${esc(p.id.split('@')[1])}）</span>` : ''}</span><span class="pf-st">${bad ? '不合格' : p.issues.length ? '注意' : '合格'}</span><span class="pf-iss">${p.issues.length ? p.issues.map(i => `<span class="${i.level === 'bad' ? 'pf-bad' : 'pf-warn'}">${esc(i.text)}</span>`).join('') : '<span style="color:var(--t3)">没发现问题</span>'}</span></div>`; }).join('');
-  box.innerHTML = `${vids}${rows}<div class="btns" style="margin-top:12px">${r.fixable.length ? abtn({ type: 'preflight-fix', id }, '一键转合规版', 'pri', `给 ${r.fixable.map(x => PN[x] || x).join('、')} 转出合规版成片并改用它？原片保留。`) : ''}<span style="color:var(--t3);font-size:12px">${r.fixable.length ? '能修：声音太小、峰值过高、开头黑屏、分辨率和体积超限；时长超限要人剪' : r.ok ? '' : '剩下的问题要人改片'}</span></div>`;
+  const pname = (p) => p.name + (p.id.includes('@') ? `（${p.id.split('@')[1]}）` : '');
+  const groups = new Map();
+  for (const p of r.platforms) for (const i of p.issues) { const g = groups.get(i.code) || groups.set(i.code, { ...i, texts: new Set(), ps: [] }).get(i.code); if (i.level === 'bad') g.level = 'bad'; g.fix = g.fix || i.fix; g.texts.add(i.text); g.ps.push(pname(p)); }
+  const list = [...groups.values()].sort((x, y) => (x.level === 'bad' ? 0 : 1) - (y.level === 'bad' ? 0 : 1) || (x.fix ? 0 : 1) - (y.fix ? 0 : 1));
+  const bad = list.filter(g => g.level === 'bad'), warn = list.length - bad.length, fixN = bad.filter(g => g.fix).length;
+  const head = bad.length ? `${bad.length} 个问题要处理` : '可以发布';
+  const sub = bad.length ? [fixN === bad.length ? '都能一键修好' : fixN ? `${fixN} 个能一键修好，${bad.length - fixN} 个要改片` : '要改片后再发', warn ? `另有 ${warn} 处提醒` : ''].filter(Boolean).join('，') : warn ? `${r.platforms.length} 个平台都能传，有 ${warn} 处提醒` : `${r.platforms.length} 个平台都合格`;
+  const top = `<div class="pf-top ${bad.length ? 'bad' : 'ok'}"><i>${bad.length ? '!' : '✓'}</i><div><b>${head}</b><span>${sub}</span></div>${r.fixable.length ? abtn({ type: 'preflight-fix', id }, '一键修复', 'pri', `给 ${r.fixable.map(x => PN[x] || x).join('、')} 转出合规版成片并改用它？原片保留。`) : ''}</div>`;
+  const rows = list.map(g => { const t = PF_T[g.code] || [...g.texts][0], one = g.texts.size === 1 ? [...g.texts][0].replace(new RegExp('^' + t + '[：:\\s]*'), '') : ''; return `<div class="pf-i ${g.level}"><span class="dot"></span><div><b>${esc(t)}</b><span>${[g.ps.length === r.platforms.length ? '所有平台' : g.ps.join('、'), one].filter(Boolean).map(esc).join(' · ')}</span></div><em>${g.fix ? '可一键修' : g.level === 'bad' ? '要改片' : '提醒'}</em></div>`; }).join('');
+  const vids = Object.entries(r.videos).map(([rel, v]) => `<div class="pf-kv"><b>${esc(rel)}</b><span>${v.error ? esc(v.error) : `${v.width}×${v.height} · ${Math.floor(v.duration / 60)}:${String(Math.round(v.duration % 60)).padStart(2, '0')} · ${(v.bytes / 1048576).toFixed(0)}MB · 响度 ${v.lufs ?? '–'} LUFS · 峰值 ${v.peak ?? '–'} dBTP · 开头黑屏 ${v.black} 秒 · 开头静音 ${v.silence} 秒`}</span></div>`).join('');
+  const plats = r.platforms.map(p => { const bd = p.issues.some(i => i.level === 'bad'); return `<div class="pf-kv">${logo(p.base)}<b>${esc(pname(p))}</b><span class="${bd ? 'bad' : ''}">${p.issues.length ? p.issues.map(i => esc(PF_T[i.code] || i.text)).join('、') : '合格'}</span></div>`; }).join('');
+  box.innerHTML = `${top}${rows ? `<div class="pf-list">${rows}</div>` : ''}<details class="pf-more"><summary>成片参数和各平台结果</summary>${vids}${plats}</details>`;
 }
 
 function settingsHTML(s) {
