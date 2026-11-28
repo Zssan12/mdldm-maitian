@@ -23,6 +23,7 @@ let D = null, douyinDirty = false;
 let X = null, xhsDirty = false;
 let G = null, groupsDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false;
+let BREEZE = null, breezeLoading = false, breezeSwitching = '';
 let TA = null, alertDirty = false;
 let trafficGroup = 'all';
 const toasted = new Set();
@@ -622,6 +623,29 @@ function museSystemSectionHTML(muse) {
     <div class="tw"><table><thead><tr><th>账号</th><th>登录/健康</th><th>窗口/工作</th><th>节点与代理</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>
   </div>`;
 }
+const BREEZE_CHOICES = { local: 'Mac 本机', win3060: 'Win 3060 笔记本', colab: 'Colab' };   // 用户 11-28：配音可选本机、3060 或 Colab
+function breezeBackendSectionHTML(b) {
+  const choices = { ...BREEZE_CHOICES, ...(b?.choices || {}) };
+  const cur = b?.default || '';
+  const err = b?.error || (!b ? '还没有读到配音网关状态' : '');
+  const currentText = cur ? (choices[cur] || cur) : '读不到';
+  const buttons = Object.entries(choices).map(([id, label]) => {
+    const current = id === cur;
+    return `<button type="button" class="btn ${current ? 'pri' : ''}" data-breeze-backend="${esc(id)}" ${err || current || breezeSwitching ? 'disabled' : ''}>${current ? '正在用 · ' : ''}${esc(label)}</button>`;
+  }).join('');
+  return `${sec('配音', '默认后端写入本机 Breeze 网关；网关不通会在这里明说')}
+  <div class="panel" id="breeze-backend-panel">
+    <div class="muse-head">
+      <h3>默认配音后端</h3>
+      <div class="muse-pills">
+        <span class="muse-stat${err ? ' bad' : ' ok'}">当前 <b>${esc(err ? '读不到' : currentText)}</b></span>
+        ${err ? `<span class="muse-stat bad">${esc(err)}</span>` : ''}
+      </div>
+      <div class="muse-actions"><button type="button" class="btn muse-refresh-btn" data-breeze-refresh ${breezeLoading ? 'disabled' : ''}>${breezeLoading ? '刷新中…' : '刷新状态'}</button></div>
+    </div>
+    <div class="btns">${buttons}</div>
+  </div>`;
+}
 function vSystem() {
   const h = O.health, today = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }), cur = O.episodes?.[0], ps = h.platforms || [];
   const dates = ps.filter(p => !p.disabled && p.day).map(p => p.day);
@@ -635,6 +659,7 @@ function vSystem() {
   ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
   ${museSystemSectionHTML(MUSE || O.muse)}
+  ${breezeBackendSectionHTML(BREEZE)}
   ${sec('集成')}
   <div class="sys-2col sys-itg">
     <div class="panel">
@@ -692,6 +717,7 @@ async function render(forceSettingsRender = false) {
         const xh = await api('/api/xhs-accounts').catch(() => null);
         if (!xhsDirty) X = Array.isArray(xh?.xhsAccounts) ? xh : null;
       }
+      BREEZE = await api('/api/breeze-backend').catch(e => ({ error: e.message || '配音网关不可达' }));
     }
     body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
@@ -852,6 +878,37 @@ document.addEventListener('submit', async (e) => {
   finally { button.disabled = false; }
 });
 document.addEventListener('click', async (e) => {
+  const brRefresh = e.target.closest('[data-breeze-refresh]');
+  if (brRefresh) {
+    if (breezeLoading) return;
+    breezeLoading = true;
+    await render();
+    try {
+      BREEZE = await api('/api/breeze-backend');
+      toast('配音后端状态已刷新');
+    } catch (err) {
+      BREEZE = { error: err.message || '配音网关不可达' };
+      toast(BREEZE.error);
+    } finally { breezeLoading = false; await render(); }
+    return;
+  }
+  const br = e.target.closest('[data-breeze-backend]');
+  if (br) {
+    const backend = br.dataset.breezeBackend;
+    if (!backend || breezeSwitching) return;
+    breezeSwitching = backend;
+    br.disabled = true;
+    try {
+      BREEZE = await postJson('/api/breeze-backend', { backend });
+      toast(`默认配音后端已切到${BREEZE.choices?.[backend] || backend}`);
+    } catch (err) {
+      toast(err.message || '切换失败');
+    } finally {
+      breezeSwitching = '';
+      await render();
+    }
+    return;
+  }
   const mr = e.target.closest('[data-muse-refresh]');
   if (mr) {
     if (museLoading) return;

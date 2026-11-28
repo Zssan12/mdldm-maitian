@@ -31,6 +31,7 @@ function fixture(getSettings = true, overviewData = overview) {
       calls.push([url, options ? JSON.parse(options.body) : null]);
       const responses = {
         '/api/overview': overviewData, '/api/bilibili-accounts': getSettings ? settings : null,
+        '/api/breeze-backend': { default: 'local', choices: { local: 'Mac 本机', win3060: 'Win 3060 笔记本', colab: 'Colab' } },
         '/api/integrations': { feishu: { webhook: secret, login: true }, site: {} },
         '/api/integrations/feishu': { feishu: { configured: true, login: true } },
         '/api/platform-toggle': { ok: true }, '/api/action': { ok: true },
@@ -55,6 +56,20 @@ test('System renders named account controls and keeps secrets out of rendered HT
   assert.match(html, /UID 123/);
   assert.doesNotMatch(html, /<待检查>|<副号>|<主号>|private-hook|data-remove-account="0"/);
   assert.doesNotMatch(html, /同步知识站数据/);
+});
+test('System renders the Breeze backend control and posts the selected backend', async () => {
+  const { calls, elements, listeners, run } = fixture();
+  await run('load()');
+  const html = elements.get('#app').innerHTML;
+  assert.match(html, /默认配音后端/);
+  assert.match(html, /正在用 · Mac 本机/);
+  assert.match(html, /data-breeze-backend="win3060"/);
+  assert.match(html, /data-breeze-backend="colab"/);
+  const button = { dataset: { breezeBackend: 'win3060' }, disabled: false };
+  await listeners.click[0]({ target: { closest: s => s === '[data-breeze-backend]' ? button : null } });
+  assert.deepEqual(calls.find(([url, payload]) => url === '/api/breeze-backend' && payload), [
+    '/api/breeze-backend', { backend: 'win3060' },
+  ]);
 });
 test('System puts the single enabled site sync action under 收入来源, outside 平台', async () => {
   const { calls, elements, listeners, run } = fixture(true, { ...overview, siteOn: true, siteName: '课程站' });

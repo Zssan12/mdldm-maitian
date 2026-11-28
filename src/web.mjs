@@ -254,6 +254,30 @@ const readJson = (req) => new Promise((res, rej) => { let b = ''; req.on('data',
 const snapConfig = () => JSON.parse(JSON.stringify(config));
 const rollbackConfig = (backup) => { for (const k of Object.keys(config)) delete config[k]; Object.assign(config, backup); };
 
+const breezeGatewayUrl = () => (process.env.BREEZE_GATEWAY_URL || 'http://127.0.0.1:8798').replace(/\/+$/, '');
+const BREEZE_TIMEOUT_MS = 1500;   // 来源：沿用 service-health.mjs 本机回环 1500ms
+async function breezeBackendProxy(method, payload) {
+  let upstream;
+  try {
+    upstream = await fetch(`${breezeGatewayUrl()}/backend`, {
+      method,
+      headers: payload ? { 'content-type': 'application/json' } : undefined,
+      body: payload ? JSON.stringify(payload) : undefined,
+      signal: AbortSignal.timeout(BREEZE_TIMEOUT_MS),
+    });
+  } catch (e) {
+    // SPEC：HTTP 502 表示网关或代理拿不到上游服务。
+    return { status: 502, body: { error: 'Breeze 配音网关不可达：' + e.message } };
+  }
+  const data = await upstream.json().catch(() => null);
+  if (!upstream.ok) return { status: upstream.status, body: { error: data?.error || `Breeze 配音网关返回 ${upstream.status}` } };
+  if (!data || typeof data.default !== 'string' || !data.choices || typeof data.choices !== 'object') {
+    // SPEC：HTTP 502 表示网关或代理收到的上游响应不能正常使用。
+    return { status: 502, body: { error: 'Breeze 配音网关返回格式不对' } };
+  }
+  return { status: upstream.status, body: data };
+}
+
 async function handle(req, res) {
   const u = new URL(req.url, 'http://x');
   // 访问控制：前面挂了 Cloudflare Access（邮箱验证码）就认它的登录凭证；否则用口令（第一次带 ?key= 进来，之后用 cookie）
@@ -335,6 +359,27 @@ async function handle(req, res) {
   if (u.pathname === '/api/muse-accounts') {
     if (req.method !== 'GET') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET' });
     return send(res, 200, await collectMuseAccountsStatus(config));
+  }
+  if (u.pathname === '/api/breeze-backend') {
+    if (!['GET', 'POST'].includes(req.method)) {
+      // SPEC：HTTP 405 表示这个入口不支持当前请求方法。
+      return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
+    }
+    let payload;
+    if (req.method === 'POST') {
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) {
+        // SPEC：HTTP 415 表示请求体类型不支持。
+        return send(res, 415, { error: '请发送 JSON' });
+      }
+      const body = await readJson(req);
+      if (typeof body.backend !== 'string' || !body.backend.trim()) {
+        // SPEC：HTTP 400 表示请求参数无效。
+        return send(res, 400, { error: '要切换的配音后端不能为空' });
+      }
+      payload = { backend: body.backend.trim() };
+    }
+    const out = await breezeBackendProxy(req.method, payload);
+    return send(res, out.status, out.body);
   }
   if (u.pathname === '/api/groups') {
     const { saveGroups, provisionGroupAndSave, InvalidGroups, douyinAccountView, xhsAccountView, bilibiliAccountView } = await import('./config-admin.mjs');
