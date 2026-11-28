@@ -503,7 +503,7 @@ async function sync(ep, ids, quiet = false) {
 // 采集一期的流量（只采已发布的平台），返回日报文字
 const today = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
 let SKIP_METRICS = [];   // hub metrics --skip xhs：这次不采的平台
-async function collectMetrics(ep) {
+async function collectMetrics(ep, health) {
   const pj = loadProject(ep.dir), day = today(), lines = []; let total = 0, totalDelta = 0, any = false;
   const tasks = getTasks(ep.id).filter(t => canPublish(t.platform) && collectors[baseOf(t.platform)] && pj.platforms[t.platform] && t.state === 'published' && !SKIP_METRICS.includes(t.platform) && !SKIP_METRICS.includes(baseOf(t.platform)));
   if (!tasks.length) return null;
@@ -525,7 +525,7 @@ async function collectMetrics(ep) {
         m = await fn({ url: t.url, p, detail: t.detail });
       }
     } catch (e) { log(ep.id, t.platform, 'metrics-error', e.message); }
-    if (!m) { lines.push(`${nameOf(t.platform)}：没读到`); continue; }
+    if (!m) { if (health) health.unread = (health.unread || 0) + 1; lines.push(`${nameOf(t.platform)}：没读到`); continue; }
     saveMetric(day, ep.id, t.platform, m); any = true;
     const prev = prevMetric(ep.id, t.platform, day), d = prev && m.views != null && prev.views != null ? m.views - prev.views : null;
     total += m.views || 0; totalDelta += d || 0;
@@ -545,21 +545,38 @@ async function accountMetricsReport() {
     if (results.some(r => r.error)) throw new Error('部分账号采集失败，请查看流量页');
   } catch (e) { throw Object.assign(e, { quiet: true }); }
 }
-async function metricsReport(list, { accounts = true } = {}) {
+async function metricsReportInner(list, { accounts = true } = {}, health = {}) {
   // 账号作品的每日采集需单独启用；失败不能阻断旧工程日报。
   if (accounts && config.accountTrafficAuto === true) {
     try { await accountMetricsReport(); }
-    catch (e) { console.error('账号作品采集失败：' + e.message); }
+    catch (e) { health.accountError = e.message; console.error('账号作品采集失败：' + e.message); }
   }
   const parts = [];
-  for (const ep of list) { const r = await collectMetrics(ep).catch((e) => `【${ep.name}】采集出错：${e.message}`); if (r) parts.push(r); }
+  for (const ep of list) { const r = await collectMetrics(ep, health).catch((e) => `【${ep.name}】采集出错：${e.message}`); if (r) parts.push(r); }
   await evaluateTrafficAlerts().catch((e) => console.error('流量异常提醒出错：' + e.message));
   // 粉丝：每天一次，和流量一起采
-  const fl = await collectFollowers(null, SKIP_METRICS).catch((e) => ({ 出错: e.message }));   // --skip 的平台粉丝也不采
+  const fl = await collectFollowers(null, SKIP_METRICS).catch((e) => { health.followerError = e.message; return { 出错: e.message }; });   // --skip 的平台粉丝也不采
   const flLine = Object.entries(fl).map(([p, r]) => `${NAMES[p] || p} ${r && r.total != null ? r.total.toLocaleString('en-US') : r}`).join('｜');
   await board();
   if (parts.length) await notify(`📊 流量日报 ${today()}\n\n粉丝：${flLine}\n\n${parts.join('\n\n')}${config.board ? `\n\n看板：${config.board.url}` : ''}`);
   else console.log('没有已发布的平台可采集');
+}
+
+async function metricsReport(list, opts = {}) {
+  try {
+    const health = {};
+    await metricsReportInner(list, opts, health);
+    setMeta('metricsSuccessAt', Date.now());
+    const partial = [
+      health.unread ? `有 ${health.unread} 个平台没读到流量` : '',
+      health.accountError ? '账号作品采集失败：' + health.accountError : '',
+      health.followerError ? '粉丝采集失败：' + health.followerError : '',
+    ].filter(Boolean).join('；');
+    setMeta('metricsError', partial);
+  } catch (e) {
+    setMeta('metricsError', e.message);
+    throw e;
+  }
 }
 
 async function doctorOneDouyin(target) {
@@ -977,7 +994,9 @@ async function daemon() {
       // 每天上午体检一次，有平台掉线才通知
       const day = new Date().toLocaleDateString('zh-CN');
       if (new Date().getHours() >= 9 && getMeta('doctorDay') !== day) { setMeta('doctorDay', day); await doctor().catch((e) => console.error('体检出错：' + e.message)); }
-    } catch (e) { console.error('守护循环出错：' + e.message); }
+      setMeta('daemonOkAt', Date.now());
+      setMeta('daemonError', '');
+    } catch (e) { setMeta('daemonError', e.message); console.error('守护循环出错：' + e.message); }
     await drv.sleep(5 * MIN);
   }
 }

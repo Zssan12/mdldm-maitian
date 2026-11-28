@@ -28,6 +28,10 @@
 .rc .ft{display:flex;justify-content:space-between;font-size:11.5px;color:var(--t3);border-top:1px solid var(--line);padding-top:8px;margin-top:auto}
 .mc{gap:10px}.mc .nm{display:flex;align-items:center;gap:8px}.mc .nm b{font-size:15px;white-space:nowrap}.mc .nm small{margin-left:auto;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .mc .off{font-size:13px;color:var(--crit)}
+.mc.red{box-shadow:var(--shadow),inset 0 0 0 1.5px rgba(215,0,21,.55)}
+.svc .ft a{color:var(--accent);text-decoration:none}
+.svc .qnote.red{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.svc .qrow{grid-template-columns:64px minmax(0,1fr) auto}
 .chip{font-size:11px;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--t2);white-space:nowrap}.chip.busy{background:var(--warn-bg);color:var(--warn)}.chip.ok{background:var(--good-bg);color:var(--good)}.chip.bad{background:var(--crit-bg);color:var(--crit)}
 .mj-row{display:grid;grid-template-columns:64px 58px minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12.5px;color:var(--t2);padding:7px 0;border-top:1px solid var(--line)}.mj-row:first-child{border-top:0}
 .mj-row .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}.mj-row .e{display:block;color:var(--crit);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mj-row time{font-size:11.5px;color:var(--t3);white-space:nowrap}
@@ -77,6 +81,16 @@ function colabCard(c) {
     <div class="qrow"><span>硬盘</span><span class="qnote">已用 ${GB(c.diskUsed)}</span><span></span></div>
     <div class="qnote" title="${esc(c.name)}">看门狗 ${esc(c.seenAt)} 报 · 内存不上报</div></div>`;
 }
+function serviceCard(s) {
+  const tone = s.state === 'bad' ? 'bad' : s.state === 'warn' ? 'busy' : 'ok';
+  const label = s.state === 'bad' ? '出错' : s.state === 'warn' ? '注意' : '正常';
+  const last = s.lastSuccessAt ? `${ago(s.lastSuccessAt)} · ${when(s.lastSuccessAt)}` : '还没有记录';
+  return `<div class="panel mc svc${s.state === 'bad' ? ' red' : ''}">
+    <div class="nm"><i class="dot ${tone}"></i><b>${esc(s.name)}</b><small title="${esc(s.detail || '')}">${esc(s.detail || '')}</small><span class="chip ${tone}">${label}</span></div>
+    <div class="qrow"><span>上次成功</span><span class="qnote">${esc(last)}</span><span></span></div>
+    ${s.error ? `<div class="qnote red" title="${esc(s.error)}">${esc(s.error)}</div>` : ''}
+    ${s.href ? `<div class="ft"><span></span><a href="${esc(s.href)}">打开 ›</a></div>` : ''}</div>`;
+}
 function museJobsHTML(m) {
   if (!m) return '';
   if (!m.ok) return `<div class="panel gw-err">${esc(m.error || '读不到 Muse 任务记录')}</div>`;
@@ -100,7 +114,9 @@ function render() {
   const roles = G.error ? `<div class="panel gw-err">${esc(G.error)}</div>` : `<div class="gw-grid">${rs.map(roleCard).join('')}</div>`;
   const red = rs.filter(r => r.exhausted).length, busy = rs.filter(r => r.busy).length;
   const machines = [...(G.machines || []), ...(G.servers || [])];
-  app.innerHTML = (O ? topbar(O, 'home') : '') + head +
+  const svcs = G.services || [], svcBad = svcs.filter(x => x.state === 'bad').length;
+  const services = svcs.length ? `<div class="gw-sec"><h2>z家服务</h2><span>${svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队'}</span></div><div class="gw-grid">${svcs.map(serviceCard).join('')}</div>` : '';
+  app.innerHTML = (O ? topbar(O, 'home') : '') + head + services +
     `<div class="gw-sec"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}` +
     (G.museJobs ? `<div class="gw-sec"><h2>Muse 出视频</h2><span>${G.museJobs.ok ? (G.museJobs.running.length + G.museJobs.queued.length ? `${G.museJobs.running.length} 条在生成 · ${G.museJobs.queued.length} 条排队` : '空闲') : ''}</span></div>${museJobsHTML(G.museJobs)}` : '') +
     `<div class="gw-sec"><h2>机器</h2><span>${machines.filter(m => m.online).length}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''}</span></div><div class="gw-grid">${machines.map(machineCard).join('')}</div>` +

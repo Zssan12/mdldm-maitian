@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-service-health-'));
+process.env.MAITIAN_CONFIG = path.join(tmp, 'config.json');
+process.env.MAITIAN_DB = path.join(tmp, 'hub.db');
+const lockDir = path.join(tmp, 'render-lock');
+process.env.RENDER_LOCK_DIR = lockDir;
+fs.mkdirSync(lockDir, { recursive: true });
+fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ web: { port: 0, key: 'test' }, rootPath: tmp }));
+
+const { serviceHealth } = await import('../src/service-health.mjs');
+const { db, setMeta } = await import('../src/db.mjs');
+
+test.after(() => { db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+
+const okProbes = {
+  media: { ok: true, cloud_sync: { running: false, last_ok_at: 1795867125, last_error: '', interval_sec: 120 } },
+  launchctl: '{\n\t"PID" = 1234;\n}',
+  renderLock: '空闲：没有重渲染在跑\n',
+};
+
+const writeLastRun = (ok) => fs.writeFileSync(path.join(lockDir, 'last-run.json'), JSON.stringify(ok
+  ? { at: new Date().toISOString(), ok: true, cmd: 'render ok' }
+  : { at: new Date().toISOString(), ok: false, cmd: 'render bad', error: '退出码 7' }));
+
+test('serviceHealth reports four readable service cards with last success times', async () => {
+  writeLastRun(true);
+  setMeta('daemonOkAt', Date.now());
+  setMeta('metricsSuccessAt', Date.now());
+  setMeta('daemonError', '');
+  setMeta('metricsError', '');
+  const rows = await serviceHealth({}, okProbes);
+  assert.deepEqual(rows.map(r => r.id), ['assets-sync', 'publish-daemon', 'traffic-metrics', 'render-queue']);
+  assert.deepEqual(rows.map(r => r.state), ['ok', 'ok', 'ok', 'ok']);
+  for (const row of rows) assert.ok(row.lastSuccessAt, row.id + ' has lastSuccessAt');
+  assert.equal(rows[0].href, '/assets');
+  assert.equal(rows[1].href, '/p#/system');
+  assert.equal(rows[2].href, '/p#/traffic');
+});
+
+test('explicit sync, daemon, metrics and render-lock failures turn red', async () => {
+  writeLastRun(false);
+  setMeta('daemonOkAt', Date.now());
+  setMeta('metricsSuccessAt', Date.now());
+  setMeta('daemonError', '守护循环出错：NAS 读不到');
+  setMeta('metricsError', '流量采集出错：浏览器没开');
+  const rows = await serviceHealth({}, {
+    media: { ok: true, cloud_sync: { running: false, last_ok_at: 1795867125, last_error: '云盘挂载失败', interval_sec: 120 } },
+    launchctl: '{\n\t"PID" = 1234;\n}',
+    renderLock: '空闲：没有重渲染在跑\n',
+  });
+  assert.deepEqual(rows.map(r => r.state), ['bad', 'bad', 'bad', 'bad']);
+  assert.match(rows[0].error, /云盘挂载失败/);
+  assert.match(rows[1].error, /NAS 读不到/);
+  assert.match(rows[2].error, /浏览器没开/);
+  assert.match(rows[3].error, /退出码 7/);
+});
+
+test('home page renders the service health section and jump links', () => {
+  const html = fs.readFileSync(new URL('../src/web/home.html', import.meta.url), 'utf8');
+  assert.match(html, /z家服务/);
+  assert.match(html, /function serviceCard/);
+  assert.match(html, /上次成功/);
+  assert.match(html, /打开 ›/);
+});
