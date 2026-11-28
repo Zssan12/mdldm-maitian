@@ -30,10 +30,17 @@ function loginLight(h) {
   return ['ok', '平台登录 正常'];
 }
 const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');
+// 顶栏：一级只留 总览 / 账号 / 素材 / 系统；视频账号相关的几页收进「账号」，在账号下才显示子页面
+function navHTML(on, salesOnly) {
+  const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
+  const inAcct = sub.some(x => x[2] === on);
+  const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/assets', '素材', 'assets'], ['/p#/system', '系统', 'system']];
+  const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" href="${u}">${t}</a>`;
+  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on)).join('')}</div>${inAcct ? `<div class="nav subnav">${sub.map(x => a(x, on)).join('')}</div>` : ''}`;
+}
 function topbar(O, on) {
   const h = O.health, n = new Date(), [lc, lt] = loginLight(h);
-  const nav = [['/home', '总览', 'home'], ['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/assets', '素材', 'assets'], ['/p#/traffic', '流量', 'traffic'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', O.siteSalesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive'], ['/p#/system', '系统', 'system']];
-  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div><div class="nav">${nav.map(([u, t, k]) => `<a class="${k === on ? 'on' : ''}" href="${u}">${t}</a>`).join('')}</div>
+  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div>${navHTML(on, O.siteSalesOnly)}
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span><span class="light ${lc}">${lt}</span></div>
     <div class="clock"><small>${n.getMonth() + 1}/${n.getDate()} 周${'日一二三四五六'[n.getDay()]}</small>${pad(n.getHours())}:${pad(n.getMinutes())}</div></div>`;
 }
