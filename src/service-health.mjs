@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import { db, getMeta } from './db.mjs';
+import { db, getMeta, setMeta } from './db.mjs';
+import { notifyDiscord } from './discord.mjs';
 import { resolveMediaHubUrl } from './media-hub-proxy.mjs';
 
 const HOME = os.homedir();
@@ -14,8 +15,11 @@ const isoMs = (v) => Number.isFinite(+v) && +v > 0 ? new Date(+v).toISOString() 
 const isoSec = (v) => Number.isFinite(+v) && +v > 0 ? new Date(+v * 1000).toISOString() : '';
 const latestIso = (list) => list.filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || '';
 const card = (id, name, state, lastSuccessAt, detail, error = '', href = '') => ({ id, name, state, lastSuccessAt, detail, error, href });
+const hm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+// 「该跑没跑」：上次成功离现在超过「周期 + 一个周期的宽限」就算没跑（来源：沿用 Healthchecks 的 period + grace 判定，宽限取一个周期）
+const overdue = (lastIso, periodMs, now) => !!lastIso && now - Date.parse(lastIso) > 2 * periodMs;
 
-async function mediaSyncHealth(config, probe) {
+async function mediaSyncHealth(config, probe, now = Date.now()) {
   try {
     const h = await probeValue(probe, async () => {
       const r = await fetch(`${resolveMediaHubUrl(config)}/api/health`, { signal: AbortSignal.timeout(1500) });   // 来源：沿用 media-hub-supervisor.mjs 本地回环 1500ms
@@ -28,23 +32,27 @@ async function mediaSyncHealth(config, probe) {
     if (cs.last_error) return card('assets-sync', '素材同步', 'bad', last, '自动云盘同步', String(cs.last_error), '/assets');
     if (cs.running) return card('assets-sync', '素材同步', 'warn', last, '正在同步云盘', '', '/assets');
     const mins = cs.interval_sec > 0 ? Math.round(cs.interval_sec / 60) : 0;
+    if (mins && overdue(last, cs.interval_sec * 1000, now)) return card('assets-sync', '素材同步', 'bad', last, `每 ${mins} 分钟自动检查云盘`, `该跑没跑：上次成功是 ${hm(last)}`, '/assets');
     return card('assets-sync', '素材同步', last ? 'ok' : 'warn', last, mins ? `每 ${mins} 分钟自动检查云盘` : '自动同步未打开', last ? '' : '还没有成功同步记录', '/assets');
   } catch (e) {
     return card('assets-sync', '素材同步', 'bad', '', '素材服务健康接口', '素材服务连不上：' + e.message, '/assets');
   }
 }
 
-async function daemonHealth(probe) {
+const DAEMON_PERIOD_MS = 30 * 60e3;   // 来源：沿用守护循环里最长的常规周期（扫分发计划 30 分钟一次），循环本身每轮歇 5 分钟
+async function daemonHealth(probe, now = Date.now()) {
   const out = await probeValue(probe, () => run('launchctl', ['list', 'com.maitian.daemon']));
   const pid = +(out?.match(/"PID"\s*=\s*(\d+)/) || [])[1] || 0;
   const last = isoMs(getMeta('daemonOkAt'));
   const err = getMeta('daemonError') || '';
   if (!pid) return card('publish-daemon', '发布守护', 'bad', last, 'launchd 里没有运行中的守护进程', err || '守护进程没在跑', '/p#/system');
   if (err) return card('publish-daemon', '发布守护', 'bad', last, `守护进程运行中（pid ${pid}）`, err, '/p#/system');
+  if (overdue(last, DAEMON_PERIOD_MS, now)) return card('publish-daemon', '发布守护', 'bad', last, `守护进程运行中（pid ${pid}）`, `该跑没跑：守护循环上次跑完是 ${hm(last)}`, '/p#/system');
   return card('publish-daemon', '发布守护', last ? 'ok' : 'warn', last, `守护进程运行中（pid ${pid}）`, last ? '' : '这一版还没收到守护循环心跳', '/p#/system');
 }
 
-function metricsHealth() {
+const METRICS_DUE_HOUR = 12;   // 来源：守护进程每天上午 10 点后采一次流量；调研原话「采集该每天上午跑，到中午还没跑就报」
+function metricsHealth(now = Date.now()) {
   try {
     const metaOk = isoMs(getMeta('metricsSuccessAt'));
     const metaErr = getMeta('metricsError') || '';
@@ -52,7 +60,9 @@ function metricsHealth() {
     const accounts = db.prepare('SELECT platform AS id, synced_at AS syncedAt, error FROM account_traffic_state').all();
     const accountErr = accounts.filter(a => a.error).map(a => `${a.id}：${a.error}`)[0] || '';
     const last = latestIso([metaOk, metricRow.at, ...accounts.map(a => a.syncedAt)]);
-    const err = metaErr || accountErr;
+    const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
+    const missed = new Date(now).getHours() >= METRICS_DUE_HOUR && !(metaOk && Date.parse(metaOk) >= +day0);
+    const err = metaErr || accountErr || (missed ? `该跑没跑：今天上午没采到流量${metaOk ? `，上次成功是 ${hm(metaOk)}` : ''}` : '');
     return card('traffic-metrics', '流量采集', err ? 'bad' : last ? 'ok' : 'warn', last, accounts.length ? `${accounts.length} 个账号有采集状态` : '按发布工程采集', err || (last ? '' : '还没有成功采集记录'), '/p#/traffic');
   } catch (e) {
     return card('traffic-metrics', '流量采集', 'bad', '', '读取流量采集状态', e.message, '/p#/traffic');
@@ -88,11 +98,52 @@ async function renderQueueHealth(probe) {
   return card('render-queue', '渲染排队', state, lastRun?.at || '', detail, error, '/home');
 }
 
-export async function serviceHealth(config, probes = {}) {
+// Muse：读 MuseBridge 任务记录。单次失败重抽常见，最近完成的任务连着失败才算坏
+const MUSE_FAIL_STREAK = 3;   // 来源：实测 11-29 MuseBridge 最近 200 条，连败≥2 有 9 段、≥3 有 4 段、≥4 有 1 段，取 3 只报成串失败
+function museHealth(config) {
+  const f = config.muse?.bridgeTasksPath || path.join(HOME, 'Applications', 'MuseBridge', 'tasks.json');
+  if (!fs.existsSync(f)) return card('muse', 'Muse', 'warn', '', 'MuseBridge 任务记录', '没找到 Muse 任务记录', '/home');
+  const raw = readJSON(f);
+  if (!raw) return card('muse', 'Muse', 'bad', '', 'MuseBridge 任务记录', '读 Muse 任务记录失败', '/home');
+  const done = Object.values(raw).filter(t => t?.status === 'completed' || t?.status === 'failed').sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
+  const lastOk = done.find(t => t.status === 'completed');
+  const last = lastOk ? isoSec(lastOk.created_at) : '';
+  let streak = 0; while (streak < done.length && done[streak].status === 'failed') streak++;
+  if (streak >= MUSE_FAIL_STREAK) {
+    const msg = String(done[0].error?.message || done[0].error?.code || '未知错误').replace(/https?:\/\/\S+|sandbox:\/\/\S+/g, '…').slice(0, 200);
+    return card('muse', 'Muse', 'bad', last, '出图出视频', `最近 ${streak} 条连着失败：${msg}`, '/home');
+  }
+  return card('muse', 'Muse', last ? 'ok' : 'warn', last, '出图出视频', last ? '' : '还没有成功记录', '/home');
+}
+
+export async function serviceHealth(config, probes = {}, now = Date.now()) {
   const [assets, daemon, render] = await Promise.all([
-    mediaSyncHealth(config, probes.media),
-    daemonHealth(probes.launchctl),
+    mediaSyncHealth(config, probes.media, now),
+    daemonHealth(probes.launchctl, now),
     renderQueueHealth(probes.renderLock),
   ]);
-  return [assets, daemon, metricsHealth(), render];
+  return [assets, daemon, metricsHealth(now), render, ...(config.muse?.enabled === false ? [] : [museHealth(config)])];
+}
+
+// 出事推 Discord：只在「好 → 坏」和「坏 → 好」时各推一次，状态没变不重发（借 Uptime Kuma 的做法）。「注意」（还没记录、正在跑）不推。
+// 每项上一次的状态记在 meta 表 healthPush:<id>，守护进程重启后接着比。
+export async function pushHealthChanges(rows, { now = Date.now(), notifyFn = notifyDiscord } = {}) {
+  const sent = [];
+  for (const r of rows) {
+    const key = `healthPush:${r.id}`;
+    let prev = null; try { prev = JSON.parse(getMeta(key) || 'null'); } catch {}
+    const bad = r.state === 'bad';
+    if (bad && !prev?.bad) {
+      const since = new Date(now).toISOString();
+      const text = `🔴 z家服务坏了：${r.name}\n几点起：${hm(since)}\n错误：${r.error || '未知'}${r.lastSuccessAt ? `\n上次成功：${hm(r.lastSuccessAt)}` : ''}`;
+      setMeta(key, JSON.stringify({ bad: true, since }));
+      sent.push(text); await notifyFn(text);
+    } else if (!bad && prev?.bad) {
+      const mins = Math.max(1, Math.round((now - Date.parse(prev.since)) / 60e3));
+      const text = `🟢 z家服务恢复了：${r.name}\n从 ${hm(prev.since)} 坏到现在，约 ${mins} 分钟`;
+      setMeta(key, JSON.stringify({ bad: false, since: new Date(now).toISOString() }));
+      sent.push(text); await notifyFn(text);
+    } else if (!prev) setMeta(key, JSON.stringify({ bad, since: new Date(now).toISOString() }));
+  }
+  return sent;
 }

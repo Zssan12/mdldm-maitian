@@ -18,7 +18,7 @@ const { db, setMeta } = await import('../src/db.mjs');
 test.after(() => { db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const okProbes = {
-  media: { ok: true, cloud_sync: { running: false, last_ok_at: 1795867125, last_error: '', interval_sec: 120 } },
+  media: { ok: true, cloud_sync: { running: false, last_ok_at: Math.floor(Date.now() / 1000), last_error: '', interval_sec: 120 } },
   launchctl: '{\n\t"PID" = 1234;\n}',
   renderLock: '空闲：没有重渲染在跑\n',
 };
@@ -33,7 +33,7 @@ test('serviceHealth reports four readable service cards with last success times'
   setMeta('metricsSuccessAt', Date.now());
   setMeta('daemonError', '');
   setMeta('metricsError', '');
-  const rows = await serviceHealth({}, okProbes);
+  const rows = await serviceHealth({ muse: { enabled: false } }, okProbes);
   assert.deepEqual(rows.map(r => r.id), ['assets-sync', 'publish-daemon', 'traffic-metrics', 'render-queue']);
   assert.deepEqual(rows.map(r => r.state), ['ok', 'ok', 'ok', 'ok']);
   for (const row of rows) assert.ok(row.lastSuccessAt, row.id + ' has lastSuccessAt');
@@ -48,8 +48,8 @@ test('explicit sync, daemon, metrics and render-lock failures turn red', async (
   setMeta('metricsSuccessAt', Date.now());
   setMeta('daemonError', '守护循环出错：NAS 读不到');
   setMeta('metricsError', '流量采集出错：浏览器没开');
-  const rows = await serviceHealth({}, {
-    media: { ok: true, cloud_sync: { running: false, last_ok_at: 1795867125, last_error: '云盘挂载失败', interval_sec: 120 } },
+  const rows = await serviceHealth({ muse: { enabled: false } }, {
+    media: { ok: true, cloud_sync: { running: false, last_ok_at: Math.floor(Date.now() / 1000), last_error: '云盘挂载失败', interval_sec: 120 } },
     launchctl: '{\n\t"PID" = 1234;\n}',
     renderLock: '空闲：没有重渲染在跑\n',
   });
