@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#f5f5f7">
-<title>麦田</title>
-<meta name="apple-mobile-web-app-title" content="麦田">
+<title>z家</title>
+<meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon-180.png">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -590,7 +590,7 @@ function vSystem() {
   const h = O.health, today = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }), cur = O.episodes?.[0], ps = h.platforms || [];
   const dates = ps.filter(p => !p.disabled && p.day).map(p => p.day);
   const lastCheck = dates.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true })).at(-1);
-  return `<div class="h1">系统</div><p class="lead">麦田的运行情况与账号设置。</p>
+  return `<div class="h1">系统</div><p class="lead">z家的运行情况与账号设置。</p>
   <div class="grid g4">${tile('守护进程', '运行中', '开机自启，崩溃自动拉起')}${tile('发布工程目录', h.nas ? '可读' : '读不到', h.nas ? '工程目录可读' : '取链接和封面会失败')}${tile('专用浏览器', h.chrome ? '在线' : '没开', '各平台的登录都在这里')}${tile('平台登录', platformSummary(h), lastCheck ? `最近检查 ${esc(lastCheck)}${lastCheck === today ? '（今天）' : ''}` : '点击「检查」可查看账号登录状态')}</div>
   ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
   <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
@@ -703,7 +703,7 @@ async function load() {
     noteDoctorDone(O.health);
     await render();
   }
-  catch (e) { if (!O) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上麦田服务（${esc(e.message)}）</div>`; }
+  catch (e) { if (!O) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上 z家 服务（${esc(e.message)}）</div>`; }
   await refreshAccountTraffic();
 }
 async function refreshAccountTraffic() {

@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#f5f5f7">
-<title>麦田</title>
-<meta name="apple-mobile-web-app-title" content="麦田">
+<title>z家</title>
+<meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon-180.png">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -559,8 +559,8 @@ function render() {
   };
   const f0 = O.feed[0];
   $('#screen').innerHTML = `
-  <div class="top"><div class="logo">麦田</div><div class="tag">内容与粉丝监控</div>
-    <div class="nav"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/assets">素材</a><a href="/p#/traffic">流量</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a><a href="/p#/system">系统</a></div>
+  <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div>
+    <div class="nav"><a href="/home">总览</a><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/assets">素材</a><a href="/p#/traffic">流量</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a><a href="/p#/system">系统</a></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
     <div class="clock" id="clock"></div></div>
@@ -607,7 +607,7 @@ function tick() {
 }
 async function load() {
   try { const r = await fetch('/api/overview'); if (!r.ok) throw new Error(r.status); O = await r.json(); if (O.muse) MUSE = O.muse; render(); }
-  catch (e) { if (!O) $('#screen').innerHTML = `<div class="empty">连不上麦田服务（${esc(e.message)}）</div>`; else console.error(e); }
+  catch (e) { if (!O) $('#screen').innerHTML = `<div class="empty">连不上 z家 服务（${esc(e.message)}）</div>`; else console.error(e); }
 }
 async function refreshMuse(quiet = false) {
   if (museLoading) return;

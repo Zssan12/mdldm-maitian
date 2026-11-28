@@ -1,4 +1,4 @@
-// 麦田：本地网页。播种（发布）、长势（流量）、收成（转化）、粮仓（档案）
+// z家（原麦田）：本地网页。播种（发布）、长势（流量）、收成（转化）、粮仓（档案）
 import http from 'node:http'; import crypto from 'node:crypto'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { spawn, execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { db, NAMES, STATE_CN, episodes, getEpisode, getTasks, recentLogs, getSnapshot, getMeta, setMeta } from './db.mjs';
 import { config, testFeishu } from './feishu.mjs';
@@ -15,6 +15,7 @@ import { accountsOf, getTargets } from './targets.mjs';
 import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
 import { proxyMediaHub } from './media-hub-proxy.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
+import { gatewayData, bothouseJump } from './gateway.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
 let W = config.web || { port: 8787, key: '' };
@@ -200,7 +201,7 @@ function widgetData() {
   const zsz = stat('zsz');
   const salesTotal = key => days.length === 7 && days.every(d => d[key] != null && Number.isFinite(d[key])) ? days.reduce((n, d) => n + Math.round(d[key] * 100), 0) / 100 : null;
   const revenue = salesTotal('revenue'), refund = salesTotal('refund');
-  return { name: config.name || '麦田', owner: W.owner || '', avatar: !!W.avatar, fans: { total: sum('total'), today: sum('today'), week: sum('week') }, platforms,
+  return { name: config.name || 'z家', owner: W.owner || '', avatar: !!W.avatar, fans: { total: sum('total'), today: sum('today'), week: sum('week') }, platforms,
     latest: ev && { title: ev.short, nick: ev.nick, views: ev.views, inter: ev.inter, hours: Math.round((now - Date.parse(pub.schedule)) / 36e5) },
     site: SITE && (SITE.salesOnly ? { name: SITE.name, salesOnly: true, dataThrough: days.length ? siteDay : null, orders: salesTotal('orders'), revenue, refund, net: revenue != null && refund != null ? Math.round((revenue - refund) * 100) / 100 : null }
       : { name: SITE.name, users: zsz && zsz.total, reg: days.reduce((n, d) => n + (d.reg || 0), 0), vip: days.reduce((n, d) => n + (d.vip || 0), 0), revenue: days.reduce((n, d) => n + (d.revenue || 0), 0) }),
@@ -208,12 +209,12 @@ function widgetData() {
 }
 const tokenEq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
-const widgetPage = (code) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>麦田小组件</title>
+const widgetPage = (code) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>z家小组件</title>
 <style>body{font-family:-apple-system,'PingFang SC',sans-serif;margin:0;padding:22px 18px 40px;background:#f6f1e6;color:#1c1a16;line-height:1.6}h1{font-size:24px;margin:0 0 6px}ol{padding-left:20px;font-size:15px}li{margin:6px 0}
 button{width:100%;height:50px;border:0;border-radius:14px;background:#1c1a16;color:#fff;font-size:17px;font-weight:800;margin:14px 0}pre{background:#fff;border-radius:12px;padding:12px;font-size:11px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
-.tip{font-size:13px;color:#7a7160}</style></head><body><h1>🌾 麦田小组件</h1>
-<ol><li>App Store 安装 <b>Scriptable</b>（免费）</li><li>点下面的按钮复制脚本（自动更新的加载器，只需粘贴这一次）</li><li>打开 Scriptable → 右上角 <b>＋</b> → 粘贴 → 标题改成「麦田」；已经有「麦田」脚本的，打开它全选、粘贴覆盖</li><li>长按桌面 → 左上角 <b>＋</b> → 搜 Scriptable → 选中号 → 添加；长按小组件 → 编辑小组件 → Script 选「麦田」</li><li>锁屏：长按锁屏 → 自定 → 添加小组件 → Scriptable → 同样选「麦田」</li></ol>
-<button id="b">复制脚本</button><p class="tip">以后小组件改样式，手机上会自动用上新版，不用再粘贴。脚本里带着小组件口令，只能读汇总数字（粉丝、播放、站点近 7 天），打不开麦田别的页面。别发给别人；泄露了在 config.json 换一个 widgetToken 即可。</p>
+.tip{font-size:13px;color:#7a7160}</style></head><body><h1>z家小组件</h1>
+<ol><li>App Store 安装 <b>Scriptable</b>（免费）</li><li>点下面的按钮复制脚本（自动更新的加载器，只需粘贴这一次）</li><li>打开 Scriptable → 右上角 <b>＋</b> → 粘贴 → 标题改成「z家」；已经有「麦田」或「z家」脚本的，打开它全选、粘贴覆盖</li><li>长按桌面 → 左上角 <b>＋</b> → 搜 Scriptable → 选中号 → 添加；长按小组件 → 编辑小组件 → Script 选「z家」</li><li>锁屏：长按锁屏 → 自定 → 添加小组件 → Scriptable → 同样选「z家」</li></ol>
+<button id="b">复制脚本</button><p class="tip">以后小组件改样式，手机上会自动用上新版，不用再粘贴。脚本里带着小组件口令，只能读汇总数字（粉丝、播放、站点近 7 天），打不开 z家 别的页面。别发给别人；泄露了在 config.json 换一个 widgetToken 即可。</p>
 <pre id="c"></pre><script>const code=${JSON.stringify(code).replace(/</g, '\\u003c')};document.getElementById('c').textContent=code;
 document.getElementById('b').onclick=async()=>{try{await navigator.clipboard.writeText(code);b.textContent='已复制 ✓';}catch{const r=document.createRange();r.selectNodeContents(c);getSelection().removeAllRanges();getSelection().addRange(r);b.textContent='长按选中的文字复制';}};</script></body></html>`;
 
@@ -266,14 +267,14 @@ async function handle(req, res) {
   }
   if (u.pathname === '/api/widget/code') return W.widgetToken && tokenEq(u.searchParams.get('t'), W.widgetToken) ? send(res, 200, widgetScript(req, 'maitian-widget.js'), 'text/javascript; charset=utf-8') : send(res, 401, '');   // 加载器每次刷新来取最新代码
   if (u.pathname === '/api/widget') return W.widgetToken && tokenEq(u.searchParams.get('t') || req.headers['x-widget-token'], W.widgetToken) ? send(res, 200, widgetData()) : send(res, 401, { error: '小组件口令不对' });
-  if (u.pathname === '/manifest.webmanifest') return send(res, 200, { name: config.name || '麦田', short_name: config.name || '麦田', start_url: '/', display: 'standalone', background_color: '#efe7d8', theme_color: '#efe7d8', icons: [{ src: '/static/icon-512.png', sizes: '512x512', type: 'image/png' }] }, 'application/manifest+json');
+  if (u.pathname === '/manifest.webmanifest') return send(res, 200, { name: config.name || 'z家', short_name: config.name || 'z家', start_url: '/', display: 'standalone', background_color: '#f5f5f7', theme_color: '#f5f5f7', icons: [{ src: '/static/icon-512.png', sizes: '512x512', type: 'image/png' }] }, 'application/manifest+json');
   // 飞书验证码登录（config.web.login = "feishu"）：/login 页面和接口不需要先登录
   const LOGIN = W.login === 'feishu' && config.feishuWebhook;
   if (LOGIN && await handleLogin(req, res, u, send)) return;
   const cookieKey = ((req.headers.cookie || '').match(/mt_key=([^;]+)/) || [])[1];
   if (W.key && cookieKey !== W.key && !(LOGIN && sessionOk(req)) && !(await accessEmail(req, W.access))) {
     if (u.searchParams.get('key') === W.key) {
-      const dest = (u.pathname === '/p' || u.pathname === '/board' || u.pathname === '/assets') ? u.pathname : '/';
+      const dest = (u.pathname === '/p' || u.pathname === '/board' || u.pathname === '/assets' || u.pathname === '/home') ? u.pathname : '/';
       return send(res, 302, '', 'text/plain', { 'set-cookie': `mt_key=${W.key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`, location: dest });
     }
     const isApi = u.pathname.startsWith('/api/') || u.pathname.startsWith('/assets/api/');
@@ -361,13 +362,16 @@ async function handle(req, res) {
       return e instanceof InvalidGroups ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存矩阵分组失败' });
     }
   }
-  if (u.pathname.startsWith('/static/')) { const f = path.join(DIR, 'web', path.basename(u.pathname)); if (!/\.(css|js|png)$/.test(f) || !fs.existsSync(f)) return send(res, 404, ''); return send(res, 200, fs.readFileSync(f), f.endsWith('.css') ? 'text/css; charset=utf-8' : f.endsWith('.png') ? 'image/png' : 'text/javascript; charset=utf-8'); }
+  if (u.pathname.startsWith('/static/')) { const f = path.join(DIR, 'web', path.basename(u.pathname)); if (!/\.(css|js|png|svg)$/.test(f) || !fs.existsSync(f)) return send(res, 404, ''); return send(res, 200, fs.readFileSync(f), f.endsWith('.css') ? 'text/css; charset=utf-8' : f.endsWith('.png') ? 'image/png' : f.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript; charset=utf-8'); }
   if (u.pathname === '/p') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'pages.html')), 'text/html; charset=utf-8');
   if (u.pathname === '/assets' || u.pathname === '/assets/') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'assets.html')), 'text/html; charset=utf-8');
   if (u.pathname.startsWith('/assets/api/')) return await proxyMediaHub(req, res, u, config);
+  if (u.pathname === '/home') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'home.html')), 'text/html; charset=utf-8');   // z家总览
+  if (u.pathname === '/api/gateway') return send(res, 200, await gatewayData(config));
+  if (u.pathname === '/go/bothouse') { const to = bothouseJump(config); return to ? send(res, 302, '', 'text/plain', { location: to, 'cache-control': 'no-store' }) : send(res, 404, '<meta charset="utf-8">没配 config.gateway.bothouseUrl', 'text/html; charset=utf-8'); }
   if (u.pathname === '/board') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');
   if (u.pathname === '/') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');
-  if (u.pathname === '/widget') {   // 小组件安装页（已登录才能看）：脚本里填好麦田地址和小组件口令，手机上一键复制
+  if (u.pathname === '/widget') {   // 小组件安装页（已登录才能看）：脚本里填好 z家 地址和小组件口令，手机上一键复制
     if (!W.widgetToken) return send(res, 404, '<meta charset="utf-8">没配 config.web.widgetToken', 'text/html; charset=utf-8');
     return send(res, 200, widgetPage(widgetScript(req, 'maitian-loader.js')), 'text/html; charset=utf-8');
   }
@@ -388,7 +392,7 @@ async function handle(req, res) {
       chromeUp(),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).catch(() => null),
     ]);
-    return send(res, 200, { name: config.name || '麦田', siteOn: !!SITE, siteSalesOnly: salesOnly, siteSyncedAt: SITE ? getMeta('siteSyncedAt') : '', siteError: SITE ? getMeta('siteError') : '', learn: learnOn(config) ? learnUrl('maitian-board') : '', siteName: SITE ? SITE.name : '', siteLogo: !!(SITE && config.site.logo), board: config.board && config.board.url, driver: config.driver,
+    return send(res, 200, { name: config.name || 'z家', siteOn: !!SITE, siteSalesOnly: salesOnly, siteSyncedAt: SITE ? getMeta('siteSyncedAt') : '', siteError: SITE ? getMeta('siteError') : '', learn: learnOn(config) ? learnUrl('maitian-board') : '', siteName: SITE ? SITE.name : '', siteLogo: !!(SITE && config.site.logo), board: config.board && config.board.url, driver: config.driver,
       episodes: episodeRows, actions: actions.slice(-8).reverse(),
       groups: gv.groups, ungroupedTargets: gv.ungrouped, accessUrls: accessUrls(), muse,
       site: { days: siteDays, channels: readable && !salesOnly ? db.prepare('SELECT * FROM site_channels ORDER BY revenue DESC').all() : [],
@@ -503,7 +507,7 @@ async function handle(req, res) {
         doctor: ['doctor', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform, '--quiet'] : validGroup ? ['--group', validGroup, '--quiet'] : ['--notify'])],
         board: ['board'], followers: ['followers'],
         login: ['login', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform] : validGroup ? ['--group', validGroup] : [])],
-        mark: ['mark', a.id, a.platform, a.state, a.note || '在麦田里标记', ...(a.url ? ['--url', a.url] : [])] };
+        mark: ['mark', a.id, a.platform, a.state, a.note || '在z家里标记', ...(a.url ? ['--url', a.url] : [])] };
       const argv = map[a.type];
       if (!argv || argv.some(x => x === undefined || x === null || x === '')) return send(res, 400, { error: '不支持的操作' });
       if (a.type === 'mark' && (a.state !== 'published' || !getEpisode(a.id) || (!NAMES[a.platform] && !validActionTarget(a.platform)))) return send(res, 400, { error: '状态不对' });
@@ -531,7 +535,7 @@ export function startWeb({ retryBind = false, onFatalError = null } = {}) {
   initLogin(ROOT);
   let attempts = 0;
   let fallbackTried = false;
-  const logReady = (extra = '') => console.log(`麦田网页：http://localhost:${W.port}/?key=${W.key}${extra}`);
+  const logReady = (extra = '') => console.log(`z家网页：http://localhost:${W.port}/?key=${W.key}${extra}`);
   srv.once('listening', () => logReady());
 
   const lanAddrs = () => {
@@ -581,7 +585,7 @@ export function startWeb({ retryBind = false, onFatalError = null } = {}) {
       setTimeout(fallbackTried ? () => srv.listen(W.port, '127.0.0.1') : listen, 500);
       return;
     }
-    console.error('麦田网页没起来：' + e.message);
+    console.error('z家网页没起来：' + e.message);
     if (onFatalError) onFatalError(e);
     else if (retryBind) process.exit(1);
   });

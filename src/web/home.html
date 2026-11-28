@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f5f5f7">
+<title>z家 · 总览</title>
+<meta name="apple-mobile-web-app-title" content="z家">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/zjia-logo.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/static/mt.css">
+<style>
+.gw-head{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin:6px 2px 18px}.gw-head .h1{margin:0}.gw-head .lead{margin:0;flex:1 1 220px}
+.gw-head .btns{margin-left:auto}.gw-head time{font-size:12px;color:var(--t3);width:100%;text-align:right}
+.gw-sec{display:flex;align-items:baseline;gap:10px;margin:22px 2px 10px}.gw-sec h2{margin:0;font-size:17px;font-weight:600}.gw-sec span{font-size:12px;color:var(--t3)}
+.gw-grid{display:grid;gap:var(--gap,14px);grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.rc{gap:10px}.rc.red{box-shadow:var(--shadow),inset 0 0 0 1.5px rgba(215,0,21,.55)}
+.rc .nm{display:flex;align-items:center;gap:8px;min-width:0}.rc .nm b{font-size:16px}.rc .nm small{color:var(--t3);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;background:var(--t3)}.dot.ok{background:#30d158}.dot.busy{background:#ff9f0a}.dot.bad{background:#ff3b30}
+.rc .task{font-size:13px;color:var(--t2);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.9em;word-break:break-all}
+.qrow{display:grid;grid-template-columns:34px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12px;color:var(--t2)}
+.bar{height:7px;border-radius:99px;background:var(--bg);overflow:hidden}.bar i{display:block;height:100%;border-radius:99px;background:var(--good)}
+.bar.u i{background:var(--accent)}.bar i.mid{background:#ff9f0a}.bar i.low{background:var(--crit)}
+.qrow b{font-weight:600;color:var(--t1);min-width:96px;text-align:right}.qrow b.low{color:var(--crit)}
+.qnote{font-size:12px;color:var(--t3)}.qnote.red{color:var(--crit);font-weight:600}
+.rc .ft{display:flex;justify-content:space-between;font-size:11.5px;color:var(--t3);border-top:1px solid var(--line);padding-top:8px;margin-top:auto}
+.mc{gap:10px}.mc .nm{display:flex;align-items:center;gap:8px}.mc .nm b{font-size:15px;white-space:nowrap}.mc .nm small{margin-left:auto;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mc .off{font-size:13px;color:var(--crit)}
+.chip{font-size:11px;padding:1px 8px;border-radius:999px;background:var(--bg);color:var(--t2);white-space:nowrap}.chip.busy{background:var(--warn-bg);color:var(--warn)}.chip.ok{background:var(--good-bg);color:var(--good)}.chip.bad{background:var(--crit-bg);color:var(--crit)}
+.gw-empty{font-size:13px;color:var(--t3);padding:14px 18px}
+.gw-err{color:var(--crit);font-size:13px;padding:14px 18px}
+</style>
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
+<script src="/static/mt.js"></script>
+<script>
+const GB = (n) => n == null ? '–' : n >= 1e12 ? (n / 1e12).toFixed(1) + ' TB' : (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
+const dur = (s) => s == null ? '' : s >= 86400 ? Math.floor(s / 86400) + ' 天' : s >= 3600 ? Math.floor(s / 3600) + ' 小时' : Math.max(1, Math.round(s / 60)) + ' 分钟';
+const tone = (left) => left <= 10 ? 'low' : left <= 30 ? 'mid' : '';   // 剩一成内标红、三成内标橙（看图用，不影响逻辑）
+const usage = (lab, used, total, extra = '') => {
+  if (used == null || !total) return `<div class="qrow"><span>${lab}</span><span class="qnote">没拿到</span><span></span></div>`;
+  const p = Math.round(used / total * 100);
+  return `<div class="qrow"><span>${lab}</span><div class="bar u"><i class="${p >= 90 ? 'low' : p >= 75 ? 'mid' : ''}" style="width:${p}%"></i></div><b>${GB(used)} / ${GB(total)}</b></div>${extra}`;
+};
+function roleCard(r) {
+  const st = !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
+  let q = '';
+  if (r.cooling) q = `<div class="qnote red">额度用完，冷却到 ${esc(when(r.cooling))}</div>`;
+  if (r.windows.length) q += r.windows.map(w => `<div class="qrow"><span>${esc(w.label)}</span><div class="bar"><i class="${tone(w.left)}" style="width:${Math.max(0, Math.min(100, w.left))}%"></i></div><b class="${w.left <= 10 ? 'low' : ''}">剩 ${w.left}%${w.resetIn ? ` · ${dur(w.resetIn)}后满` : ''}</b></div>`).join('');
+  else if (!r.cooling) q = '<div class="qnote">这个角色的接口不报剩余额度</div>';
+  const task = r.busy ? r.task : (r.task && r.task !== '空闲' ? r.task : '');
+  return `<div class="panel rc${r.exhausted ? ' red' : ''}">
+    <div class="nm"><i class="dot ${st[0]}"></i><b>${esc(r.display)}</b><small title="${esc(r.model)}">${esc(r.model)}</small><span class="chip ${st[0]}">${st[1]}</span></div>
+    <div class="task" title="${esc(task)}">${task ? esc(task) : '<span style="color:var(--t3)">没在做事</span>'}</div>
+    ${q}
+    <div class="ft"><span>上次活动</span><span>${r.lastAt ? `${ago(r.lastAt)} · ${when(r.lastAt)}` : '近期没有记录'}</span></div></div>`;
+}
+function machineCard(m) {
+  const sub = m.kind === 'mac' ? '本机' : m.kind === 'win' ? 'Tailscale' : m.kind === 'server' ? (m.country ? m.country.toUpperCase() + ' · 服务器' : '服务器') : '';
+  if (!m.online) return `<div class="panel mc"><div class="nm"><i class="dot bad"></i><b>${esc(m.name)}</b><small>${sub}</small></div><div class="off">离线${m.note ? '：' + esc(m.note) : ''}</div></div>`;
+  return `<div class="panel mc"><div class="nm"><i class="dot ok"></i><b>${esc(m.name)}</b><small>${sub}${m.uptime ? ' · 开机 ' + dur(m.uptime) : ''}</small></div>
+    ${m.cpu != null ? `<div class="qrow"><span>CPU</span><div class="bar u"><i style="width:${Math.min(100, m.cpu).toFixed(0)}%"></i></div><b>${m.cpu.toFixed(0)}%</b></div>` : ''}
+    ${usage('内存', m.memUsed, m.memTotal)}${usage('硬盘', m.diskUsed, m.diskTotal)}</div>`;
+}
+function colabCard(c) {
+  return `<div class="panel mc"><div class="nm"><i class="dot ${c.util > 0 ? 'busy' : 'ok'}"></i><b>Colab ${esc(c.gpu || '卡')}</b><small>${esc(c.account)}${c.hours != null ? ' · 开了 ' + c.hours + ' 小时' : ''}</small></div>
+    <div class="qrow"><span>显卡</span><div class="bar u"><i style="width:${Math.round((c.util || 0) * 100)}%"></i></div><b>${c.util != null ? Math.round(c.util * 100) + '%' : '–'}</b></div>
+    <div class="qrow"><span>硬盘</span><span class="qnote">已用 ${GB(c.diskUsed)}</span><span></span></div>
+    <div class="qnote" title="${esc(c.name)}">看门狗 ${esc(c.seenAt)} 报 · 内存不上报</div></div>`;
+}
+let O = null, G = null;
+function render() {
+  const app = $('#app');
+  const head = `<div class="gw-head"><div class="h1">z家</div><p class="lead">机器、角色和入口都在这一页</p>
+    <div class="btns">${G.bothouseUrl ? '<a class="btn pri" href="/go/bothouse" target="_blank" rel="noopener">打开 bothouse ↗</a>' : ''}${G.nezhaUrl ? `<a class="btn" href="${safeUrl(G.nezhaUrl)}" target="_blank" rel="noopener">服务器监控面板 ↗</a>` : ''}<a class="btn" href="/">内容大屏</a><a class="btn" href="/assets">素材库</a></div>
+    <time>更新于 ${when(G.at)}，每 30 秒自动刷新</time></div>`;
+  const ORDER = ['cjiang', 'gge', 'gjiang', 'deep', 'cursor', 'devin'], rs = [...(G.roles || [])].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));   // 顺序沿用桥 /projects 的登记顺序
+  const roles = G.error ? `<div class="panel gw-err">${esc(G.error)}</div>` : `<div class="gw-grid">${rs.map(roleCard).join('')}</div>`;
+  const red = rs.filter(r => r.exhausted).length, busy = rs.filter(r => r.busy).length;
+  const machines = [...(G.machines || []), ...(G.servers || [])];
+  app.innerHTML = (O ? topbar(O, 'home') : '') + head +
+    `<div class="gw-sec"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}` +
+    `<div class="gw-sec"><h2>机器</h2><span>${machines.filter(m => m.online).length}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''}</span></div><div class="gw-grid">${machines.map(machineCard).join('')}</div>` +
+    `<div class="gw-sec"><h2>Colab 卡</h2><span>${(G.colab || []).length ? (G.colab.length + ' 张开着') : ''}</span></div>${(G.colab || []).length ? `<div class="gw-grid">${G.colab.map(colabCard).join('')}</div>` : '<div class="panel gw-empty">现在没有开着的 Colab 卡</div>'}`;
+}
+async function load() {
+  try {
+    const [o, g] = await Promise.all([api('/api/overview').catch(() => O), api('/api/gateway')]);
+    O = o; G = g; render();
+  } catch (e) { if (!G) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上 z家 服务（${esc(e.message)}）</div>`; }
+}
+load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
+</script>
+</body>
+</html>
