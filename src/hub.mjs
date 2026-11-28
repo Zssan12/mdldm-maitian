@@ -10,6 +10,7 @@
 //   hub adopt <工程目录>                         登记一期已发过的（不上传）
 //   hub metrics [id]                            采集流量并发日报
 //   hub metrics-login <bilibili[@账号]>         打开指定 B站账号的流量浏览器
+//   hub preflight <工程目录|期id> [--fix]       发布前成片体检；--fix 一键转合规版并改 publish.json
 //   hub daemon                                  常驻：到点自动取链接、提醒还没点发布的平台
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import crypto from 'node:crypto'; import { execFileSync, spawn } from 'node:child_process';
 import { db, NAMES, LOCKED, STATE_CN, upsertEpisode, getTask, getTasks, setTask, log, episodes, getEpisode, recentLogs, getMeta, setMeta, saveMetric, prevMetric, saveSnapshot } from './db.mjs';
@@ -25,6 +26,7 @@ import * as drv from './driver.mjs';
 import { SITE } from './site.mjs';
 import { learnOn, learnUrl, GROUP_URL } from './learn.mjs';
 import { validateProject } from './validate.mjs';
+import { checkProject, fixProject, preflightText } from './preflight.mjs';
 import { STORE_URL, pluginInfo } from './plugin.mjs';
 import { xExisting, xSubmit, ytRows, ytSubmit, zszCourses, douyinTopics, igExisting, igSubmit, threadsExisting, threadsSubmit } from './checks.mjs';
 import {
@@ -1040,6 +1042,20 @@ try {
   }
   else if (cmd === 'douyin') await douyinCli();
   else if (cmd === 'group') await groupCli();
+  else if (cmd === 'preflight') {   // 发布前成片体检，--fix 转合规版
+    const ep = args[1] && getEpisode(args[1]), dir = ep ? ep.dir : path.resolve(args[1] || '');
+    if (!fs.existsSync(path.join(dir, 'publish.json'))) throw Object.assign(new Error(`${dir} 里没有 publish.json`), { quiet: true });
+    if (args.includes('--fix')) {
+      const r = await fixProject(dir);
+      for (const c of r.changed) console.log(`${c.id} 改用 ${c.video}`);
+      console.log(preflightText(r.after));
+      if (!r.after.ok) code = 1;
+    } else {
+      const r = await checkProject(dir);
+      console.log(preflightText(r));
+      if (!r.ok) code = 1;
+    }
+  }
   else if (cmd === 'validate') {
     const dir = path.resolve(args[1] || '');
     if (!fs.existsSync(path.join(dir, 'publish.json'))) throw Object.assign(new Error(`${dir} 里没有 publish.json`), { quiet: true });

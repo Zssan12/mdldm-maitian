@@ -18,6 +18,7 @@ import { proxyMediaHub } from './media-hub-proxy.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
 import { gatewayData, bothouseJump } from './gateway.mjs';
 import { trendConfig, validateTrendSettings, trendItems, trendStatus, collectTrends, poolList, poolAction, FETCH_EVERY_MIN } from './trends.mjs';
+import { checkProject } from './preflight.mjs';
 import { trafficAlertConfig, validateTrafficAlertConfig, detectTrafficAlerts, trafficAlertBasis } from './traffic-alerts.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
@@ -452,6 +453,11 @@ async function handle(req, res) {
   }
   if (u.pathname === '/site-logo') { const f = SITE && config.site.logo && path.resolve(ROOT, config.site.logo); return f && fs.existsSync(f) ? send(res, 200, fs.readFileSync(f), /\.svg$/.test(f) ? 'image/svg+xml' : /\.jpe?g$/.test(f) ? 'image/jpeg' : 'image/png', { 'cache-control': 'max-age=3600' }) : send(res, 404, ''); }
   if (u.pathname === '/api/episode') { const ep = getEpisode(u.searchParams.get('id')); return ep ? send(res, 200, episodeView(ep, true)) : send(res, 404, { error: '没有这一期' }); }
+  if (u.pathname === '/api/preflight') {   // 发布前成片体检：结果按成片缓存，成片不变不重扫
+    const ep = getEpisode(u.searchParams.get('id')); if (!ep) return send(res, 404, { error: '没有这一期' });
+    if (!readPj(ep.dir)) return send(res, 200, { ok: true, platforms: [], videos: {}, fixable: [], note: '读不到工程目录' });
+    try { return send(res, 200, await checkProject(ep.dir)); } catch (e) { return send(res, 200, { ok: false, platforms: [], videos: {}, fixable: [], note: '体检没跑成：' + e.message }); }
+  }
   if (u.pathname === '/cover' || u.pathname === '/shot') {
     const ep = getEpisode(u.searchParams.get('id')); if (!ep) return send(res, 404, '');
     let f;
@@ -597,14 +603,16 @@ async function handle(req, res) {
         doctor: ['doctor', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform, '--quiet'] : validGroup ? ['--group', validGroup, '--quiet'] : ['--notify'])],
         board: ['board'], followers: ['followers'],
         login: ['login', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform] : validGroup ? ['--group', validGroup] : [])],
-        mark: ['mark', a.id, a.platform, a.state, a.note || '在z家里标记', ...(a.url ? ['--url', a.url] : [])] };
+        mark: ['mark', a.id, a.platform, a.state, a.note || '在z家里标记', ...(a.url ? ['--url', a.url] : [])],
+        'preflight-fix': ['preflight', a.id, '--fix'] };
       const argv = map[a.type];
       if (!argv || argv.some(x => x === undefined || x === null || x === '')) return send(res, 400, { error: '不支持的操作' });
+      if (a.type === 'preflight-fix' && !getEpisode(a.id)) return send(res, 404, { error: '没有这一期' });
       if (a.type === 'mark' && (a.state !== 'published' || !getEpisode(a.id) || (!NAMES[a.platform] && !validActionTarget(a.platform)))) return send(res, 400, { error: '状态不对' });
       // 登录不受「同一时间只跑一个」限制：掉线时正体检着也要能马上打开登录页
       if (actions.some(x => !x.done && x.type !== 'mark') && !['mark', 'login'].includes(a.type)) return send(res, 409, { error: '上一个操作还在跑，等它结束' });
       const labelSuffix = a.platform ? ` · ${nameOf(a.platform)}` : validGroup ? ` · 分组 ${validGroup}` : '';
-      const rec = { type: a.type, platform: a.platform && validActionTarget(a.platform) ? a.platform : '', group: validGroup || '', label: { sync: '取链接', metrics: '采流量', doctor: '体检', board: `同步${SITE ? SITE.name : '知识站'}数据`, followers: '采粉丝', mark: '标记状态', login: '打开登录页', retry: '重跑平台' }[a.type] + labelSuffix, startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
+      const rec = { type: a.type, platform: a.platform && validActionTarget(a.platform) ? a.platform : '', group: validGroup || '', label: { sync: '取链接', metrics: '采流量', doctor: '体检', board: `同步${SITE ? SITE.name : '知识站'}数据`, followers: '采粉丝', mark: '标记状态', login: '打开登录页', retry: '重跑平台', 'preflight-fix': '转合规版' }[a.type] + labelSuffix, startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
       actions.push(rec);
       const ch = spawn(process.execPath, [path.join(DIR, 'hub.mjs'), ...argv], { cwd: ROOT, env: { ...process.env, HUB_NO_WEB: '1' } });
       const on = (d) => { rec.tail = (rec.tail + d).slice(-600); }; ch.stdout.on('data', on); ch.stderr.on('data', on);

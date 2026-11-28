@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { pluginInfo } from './plugin.mjs';
 import { isDouyinTarget } from './douyin-accounts.mjs';
+import { checkProject } from './preflight.mjs';
 
 // 内置平台字段字数上限（来源：各平台创作者后台公开规则，与麦田发布助手字段一致）
 const BUILTIN_PLATFORMS = {
@@ -140,6 +141,15 @@ export async function validateBundle(b, files, dir = null) {
       if (checked.has(rel) || !files.has(rel)) continue;
       checked.add(rel);
       checkFaststart(path.join(dir, rel), rel, errors, warnings);
+    }
+    // 发布前成片体检：超平台时长/大小/分辨率上限的传不上，算错误；声音、开头黑屏这类算提醒，页面上标红
+    if (fs.existsSync(path.join(dir, 'publish.json'))) {
+      try {
+        const hard = new Set(['long', 'big', 'res']);   // 读不了的成片算体检没跑成，只提醒
+        const r = await checkProject(dir);
+        for (const p of r.platforms) for (const i of p.issues) (hard.has(i.code) ? errors : warnings).push(`成片体检 ${p.name}（${p.id}）：${i.text}`);
+        if (r.fixable.length) warnings.push(`成片体检：${r.fixable.join('、')} 可以一键转合规版（z家这一期页面，或 hub preflight <工程目录> --fix）`);
+      } catch (e) { warnings.push(`成片体检没跑成：${e.message}`); }
     }
   }
 

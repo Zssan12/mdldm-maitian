@@ -386,3 +386,10 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 .topic-tag{color:var(--accent);background:rgba(0,113,227,.08)}.trend-bar{margin-bottom:6px}.pool-note{flex:1 1 180px;max-width:320px;padding:5px 10px;font-size:12.5px}
 #trend-settings summary{cursor:pointer;font-weight:600;font-size:14px}#trend-settings textarea{width:100%;box-sizing:border-box;font-family:inherit;line-height:1.6}
 .trend-row .d{flex:0 1 auto}@media (max-width:640px){.trend-row .trend-title{flex-basis:100%;order:2}.trend-row .d{order:3;flex:1}.trend-row .btn,.trend-row .pool-note{order:4}}
+/* 成片体检 */
+.pf-v{font-size:12.5px;color:var(--t3);margin:0 0 8px}.pf-v b{color:var(--t1);font-weight:600;margin-right:8px}
+.pf-row{align-items:flex-start;flex-wrap:wrap;gap:8px}.pf-name{font-weight:600;min-width:72px}
+.pf-st{font-size:12px;padding:1px 8px;border-radius:999px;font-weight:600}
+.pf-row.ok .pf-st{color:var(--good);background:var(--good-bg)}.pf-row.warn .pf-st{color:var(--warn);background:var(--warn-bg)}.pf-row.bad .pf-st{color:var(--crit);background:var(--crit-bg)}
+.pf-row.bad{box-shadow:inset 3px 0 0 var(--crit)}
+.pf-iss{display:flex;flex-direction:column;gap:2px;flex:1;min-width:200px;font-size:13px}.pf-bad{color:var(--crit)}.pf-warn{color:var(--warn)}

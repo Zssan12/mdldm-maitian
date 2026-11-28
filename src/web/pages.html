@@ -268,13 +268,14 @@ function vArchive() {
 async function vEpisode(id) {
   const e = await api('/api/episode?id=' + encodeURIComponent(id)), [t1, t2] = e.name.split(/[｜|]/).map(x => x.trim());
   const todo = e.tasks.filter(t => ['awaiting_user', 'filled'].includes(t.state));
-  after = () => { const el = $('#c-line'); if (el) drawLines(el, samplesOf(e)); };
+  after = () => { const el = $('#c-line'); if (el) drawLines(el, samplesOf(e)); paintPreflight(e.id); };
   return `<a class="back" href="#/archive">‹ 档案</a>
   <div class="panel ephero">${e.covers.length ? `<img src="/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('4x3') ? '4x3' : e.covers[0]}&v=${e.coverVer || ''}" alt="">` : '<div></div>'}
     <div><div class="eyebrow">第 ${esc(e.episode)} 期</div><div class="h1" style="margin:6px 0">${esc(t1)}</div>${t2 ? `<p class="lead" style="margin:0 0 14px">${esc(t2)}</p>` : ''}
       <div style="display:flex;gap:34px;flex-wrap:wrap;margin:6px 0 16px"><div><div class="lab" style="font-size:12px;color:var(--t3)">全平台播放</div><div class="val">${e.views > 1 ? fmt(e.views) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动</div><div class="val">${e.views > 1 ? fmt(e.inter) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动率</div><div class="val">${e.views > 1 ? pct(e.inter, e.views, 1) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">已发布</div><div class="val">${e.tasks.filter(t => t.state === 'published').length}/${e.tasks.length}</div></div></div>
       <dl class="kv"><dt>发布时间</dt><dd>${e.publishAt ? when(e.publishAt) : e.schedule ? when(e.schedule) : '立即发布'}${e.publishAt && e.schedule ? `<span style="color:var(--t3);font-size:12px;margin-left:8px">计划 ${when(e.schedule)}</span>` : ''}</dd>${e.durationSec ? `<dt>时长</dt><dd>${Math.floor(e.durationSec / 60)} 分 ${Math.round(e.durationSec % 60)} 秒</dd>` : ''}${e.campaign ? `<dt>链接标记</dt><dd>${esc(e.campaign)}</dd>` : ''}<dt>工程里有</dt><dd>${e.files.map(esc).join('、') || '读不到工程目录'}</dd></dl>
       <div class="btns" style="margin-top:16px">${abtn({ type: 'sync', id: e.id }, '取链接、对状态', 'pri')}${abtn({ type: 'metrics', id: e.id }, '采这一期的流量')}${e.tasks.some(t => t.state === 'published') ? abtn({ type: 'review', id: e.id }, '一键复盘') : ''}</div></div></div>
+  ${sec('成片体检', '发布前查比例分辨率、时长大小上限、响度、开头黑屏静音')}<div class="panel" id="preflight"><div class="empty" style="height:48px">正在体检成片…</div></div>
   ${todo.length ? `${sec('等你点发布')}<div class="panel">${todo.map(t => `<div class="prow">${logo(t.platform)}<span class="n" style="width:auto;margin-right:auto">${esc(PN[t.platform] || t.name)}<span style="color:var(--t3);margin-left:10px;font-size:12px">${esc(t.detail)}</span></span>${abtn({ type: 'mark', id: e.id, platform: t.platform, state: 'published' }, '我已发布', '', `确认「${t.name}」已经发出去了？`)}</div>`).join('')}</div>` : ''}
   ${sec('各平台')}
   <div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th>状态</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">互动率</th><th></th></tr></thead><tbody>
@@ -285,6 +286,19 @@ async function vEpisode(id) {
   ${sec('当时发的文案', e.snapshotAt ? `存档于 ${when(e.snapshotAt)}` : '没有存档，显示的是工程目录里现在的内容')}
   <div class="panel">${[...PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean), ...e.tasks.filter(t => !PL.includes(t.platform))].map(t => `<details><summary>${logo(t.platform)}<b>${esc(t.name || PN[t.platform] || t.platform)}</b><span>${esc(t.copy.title || t.copy.body.slice(0, 50))}</span></summary>${t.copy.title ? `<div class="copy"><b>${esc(t.copy.title)}</b></div>` : ''}${t.copy.body ? `<div class="copy">${esc(t.copy.body)}</div>` : ''}${t.copy.tags.length ? `<div style="margin-top:8px;font-size:12.5px;color:var(--t3)">${t.copy.tags.map(x => '#' + esc(x)).join('  ')}</div>` : ''}${t.shot ? `<img class="shot" loading="lazy" src="/shot?id=${encodeURIComponent(e.id)}&p=${encodeURIComponent(t.platform)}" alt="提交前的页面截图">` : ''}</details>`).join('')}</div>
   ${sec('过程记录')}<div class="panel"><div class="mono">${e.logs.length ? e.logs.map(l => { let r = l.result || ''; try { const j = JSON.parse(r); r = [j.status, j.url, j.note].filter(Boolean).join('  '); } catch {} return `${when(l.ts)}  ${esc(PN[l.platform] || l.platform || '-')}  ${esc(l.action)}  ${esc(r)}`; }).join('\n') : '没有记录'}</div></div>`;
+}
+
+// 成片体检：每个平台一行，标红的是传不上或声音/开头有问题；能修的给「一键转合规版」
+const pfCache = {};
+async function paintPreflight(id) {
+  const box = $('#preflight'); if (!box) return;
+  let r = pfCache[id];
+  if (!r) { try { r = pfCache[id] = await api('/api/preflight?id=' + encodeURIComponent(id)); setTimeout(() => { delete pfCache[id]; }, 30000); } catch (err) { box.innerHTML = `<div class="empty" style="height:48px">体检没跑成：${esc(err.message)}</div>`; return; } }
+  if (!$('#preflight')) return;
+  if (!r.platforms.length) { box.innerHTML = `<div class="empty" style="height:48px">${esc(r.note || '这一期没有要发视频的平台')}</div>`; return; }
+  const vids = Object.entries(r.videos).map(([rel, v]) => v.error ? `<div class="pf-v"><b>${esc(rel)}</b> <span class="pf-bad">${esc(v.error)}</span></div>` : `<div class="pf-v"><b>${esc(rel)}</b><span>${v.width}×${v.height} · ${Math.floor(v.duration / 60)} 分 ${Math.round(v.duration % 60)} 秒 · ${(v.bytes / 1048576).toFixed(0)}MB · 响度 ${v.lufs ?? '–'} LUFS · 峰值 ${v.peak ?? '–'} dBTP · 开头黑屏 ${v.black} 秒 · 开头静音 ${v.silence} 秒</span></div>`).join('');
+  const rows = r.platforms.map(p => { const bad = p.issues.some(i => i.level === 'bad'); return `<div class="prow pf-row ${bad ? 'bad' : p.issues.length ? 'warn' : 'ok'}">${logo(p.base)}<span class="pf-name">${esc(p.name)}${p.id.includes('@') ? `<span style="color:var(--t3);font-weight:400">（${esc(p.id.split('@')[1])}）</span>` : ''}</span><span class="pf-st">${bad ? '不合格' : p.issues.length ? '注意' : '合格'}</span><span class="pf-iss">${p.issues.length ? p.issues.map(i => `<span class="${i.level === 'bad' ? 'pf-bad' : 'pf-warn'}">${esc(i.text)}</span>`).join('') : '<span style="color:var(--t3)">没发现问题</span>'}</span></div>`; }).join('');
+  box.innerHTML = `${vids}${rows}<div class="btns" style="margin-top:12px">${r.fixable.length ? abtn({ type: 'preflight-fix', id }, '一键转合规版', 'pri', `给 ${r.fixable.map(x => PN[x] || x).join('、')} 转出合规版成片并改用它？原片保留。`) : ''}<span style="color:var(--t3);font-size:12px">${r.fixable.length ? '能修：声音太小、峰值过高、开头黑屏、分辨率和体积超限；时长超限要人剪' : r.ok ? '' : '剩下的问题要人改片'}</span></div>`;
 }
 
 function settingsHTML(s) {
