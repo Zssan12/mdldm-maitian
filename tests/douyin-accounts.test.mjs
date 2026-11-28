@@ -9,6 +9,7 @@ import {
   planCcbagImport, initDouyinTables, computeVideoFingerprint, checkDuplicateVideo,
   recordVideoFingerprint, acquireDouyinLock, releaseDouyinLock, checkDouyinCooldown,
   recordDouyinRun, verifyDouyinAccountIdentity, serializeDouyinBatches,
+  assessDouyinIdentityPage,
 } from '../src/douyin-accounts.mjs';
 import { initAccountTraffic } from '../src/account-traffic.mjs';
 import { getTargets, getTarget } from '../src/targets.mjs';
@@ -49,6 +50,37 @@ test('multi-Douyin accounts get isolated stable ports/profiles and resolve by id
 
   const trafficTargets = accountTargets(baseCfg);
   assert.deepEqual(trafficTargets.filter(t => t.platform === 'douyin').map(t => t.id), ['douyin@jieguang', 'douyin@hao2']);
+});
+
+test('Douyin login landing marketing copy is negative evidence, not a logged-in page', () => {
+  const marketingLoginText = '抖音创作者的一站式创作与服务平台\n扫码登录\n验证码登录\n发布视频\n作品管理';
+  const out = assessDouyinIdentityPage({
+    url: 'https://creator.douyin.com/creator-micro/home',
+    text: marketingLoginText,
+    api: { statusCode: 8, statusMsg: '用户未登录', user: null },
+    domNickname: '',
+  });
+  assert.equal(out.loggedIn, false);
+  assert.match(out.reason, /未登录/);
+});
+
+test('Douyin identity requires user evidence; ambiguous pages stay unconfirmed', () => {
+  const apiUser = assessDouyinIdentityPage({
+    url: 'https://creator.douyin.com/creator-micro/home',
+    text: '作品管理',
+    api: { statusCode: 0, statusMsg: '', user: { uid: 12345, sec_uid: 'sec', nickname: '借光', follower_count: 20 } },
+  });
+  assert.equal(apiUser.loggedIn, true);
+  assert.equal(apiUser.uid, '12345');
+  assert.equal(apiUser.nickname, '借光');
+
+  const ambiguous = assessDouyinIdentityPage({
+    url: 'https://creator.douyin.com/creator-micro/home',
+    text: '作品管理\n发布视频',
+    api: { statusCode: 0, statusMsg: '', user: null },
+  });
+  assert.equal(ambiguous.loggedIn, false);
+  assert.equal(ambiguous.reason, '未读到抖音登录信息');
 });
 
 test('douyinAccountsOf rejects invalid ids, duplicate ports, shared profiles, and Bilibili port collisions', () => {

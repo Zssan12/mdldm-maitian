@@ -432,40 +432,50 @@ export async function verifyDouyinAccountIdentity(db, target, readIdentityFn) {
   };
 }
 
+export function assessDouyinIdentityPage({ url = '', text = '', api = {}, domNickname = '' } = {}) {
+  const u = api.user || {};
+  const uid = u.uid != null ? String(u.uid) : '';
+  const secUid = u.sec_uid != null ? String(u.sec_uid) : '';
+  const nickname = String(u.nickname || '').trim();
+  if (nickname || uid || secUid) {
+    return {
+      loggedIn: true,
+      uid,
+      secUid,
+      nickname,
+      uniqueId: String(u.unique_id || u.short_id || '').trim(),
+      followerCount: typeof u.follower_count === 'number' ? u.follower_count : null,
+    };
+  }
+  // 8 是 2026-11-29 实测抖音创作者接口在未登录时返回的 status_code。
+  const loginPage = /login|passport|signin/i.test(url) || /扫码登录|验证码登录|请先登录/.test(text) || api.statusCode === 8 || /未登录/.test(api.statusMsg || '');
+  if (loginPage) return { loggedIn: false, reason: '抖音未登录或登录已过期' };
+  const nick = String(domNickname || '').trim();
+  if (nick) return { loggedIn: true, uid: '', secUid: '', nickname: nick, uniqueId: '', followerCount: null };
+  return { loggedIn: false, reason: '未读到抖音登录信息' };
+}
+
 // 从当前抖音创作者后台读取登录态、昵称、UID、粉丝数
 export async function readDouyinPageIdentity(drv) {
   return drv.withTab('https://creator.douyin.com/creator-micro/home', async (tabId) => {
     await drv.sleep(3000);
-    return drv.evaluate(tabId, `(async () => {
+    const facts = await drv.evaluate(tabId, `(async () => {
       const text = (document.body && document.body.innerText) || '';
-      if (/login|passport|signin/i.test(location.href) || (/扫码登录|验证码登录|请先登录/.test(text) && !/作品管理|发布作品/.test(text))) {
-        return { loggedIn: false, reason: '抖音未登录或登录已过期' };
-      }
+      const api = {};
       try {
         const res = await fetch('/web/api/media/user/info/', { credentials: 'include' });
-        if (res.ok) {
-          const data = await res.json();
-          const u = data && (data.user || data.data?.user || data.data);
-          if (u && (u.nickname || u.uid || u.sec_uid)) {
-            return {
-              loggedIn: true,
-              uid: u.uid != null ? String(u.uid) : '',
-              secUid: u.sec_uid != null ? String(u.sec_uid) : '',
-              nickname: String(u.nickname || '').trim(),
-              uniqueId: String(u.unique_id || u.short_id || '').trim(),
-              followerCount: typeof u.follower_count === 'number' ? u.follower_count : null,
-            };
-          }
-        }
+        const data = await res.json().catch(() => null);
+        const u = data && (data.user || data.data?.user || data.data);
+        api.statusCode = data && data.status_code;
+        api.statusMsg = data && data.status_msg || '';
+        api.user = u && typeof u === 'object' ? u : null;
       } catch {}
       // DOM 兜底读取侧栏或头像旁昵称
       const nickEl = document.querySelector('[class*="name-"][class*="avatar"], [class*="header-right"] [class*="name"], [class*="user-name"], [class*="nickname"]');
       const nick = nickEl ? nickEl.innerText.trim().split('\\n')[0].trim() : '';
-      if (nick || /发布视频|作品管理/.test(text)) {
-        return { loggedIn: true, uid: '', secUid: '', nickname: nick, uniqueId: '', followerCount: null };
-      }
-      return { loggedIn: false, reason: '未读到抖音登录信息' };
+      return { url: location.href, text, api, domNickname: nick };
     })()`);
+    return assessDouyinIdentityPage(facts);
   }, { wait: 6000 });
 }
 
