@@ -52,14 +52,23 @@ function doctorMsg(a, h) {
   if (unsure.length) parts.push(`${unsure.length} 家没确认（${unsure.map(p => p.name || PN[p.id] || p.id).join('、')}）`);
   return `体检完成：${parts.join('，')}`;
 }
+function loginMsg(a) {
+  const lines = String(a.tail || '').split('\n').map(s => s.trim()).filter(Boolean);
+  if (!a.ok) {
+    const err = (lines.find(s => s.startsWith('出错：')) || lines.find(s => !s.startsWith('[飞书]')) || lines[lines.length - 1] || '').replace(/^出错：/, '');
+    return `${a.label || '打开登录页'}失败${err ? '：' + err : ''}`;
+  }
+  const okLine = lines.find(s => !s.startsWith('[')) || '';
+  return okLine || `已在主屏打开 ${a.label || '登录页'}`;
+}
 function noteDoctorDone(h) {
-  const docs = (O.actions || []).filter(x => x.type === 'doctor' && x.done && x.endedAt);
-  if (!doctorPrimed) { for (const a of docs) toasted.add(`${a.startedAt}|${a.platform || ''}`); doctorPrimed = true; return; }
-  for (const a of docs) {
-    const k = `${a.startedAt}|${a.platform || ''}`;
+  const watched = (O.actions || []).filter(x => (x.type === 'doctor' || x.type === 'login') && x.done && x.endedAt);
+  if (!doctorPrimed) { for (const a of watched) toasted.add(`${a.type}|${a.startedAt}|${a.platform || a.group || ''}`); doctorPrimed = true; return; }
+  for (const a of watched) {
+    const k = `${a.type}|${a.startedAt}|${a.platform || a.group || ''}`;
     if (toasted.has(k)) continue;
     toasted.add(k);
-    toast(doctorMsg(a, h), 4200);
+    toast(a.type === 'login' ? loginMsg(a) : doctorMsg(a, h), a.ok === false ? 6000 : 4200);
   }
 }
 const dayStr = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1342,7 +1351,9 @@ document.addEventListener('click', async (e) => {
       return;
     }
     await postJson('/api/action', a);
-    toast(a.type === 'doctor' ? (a.platform ? `开始检查${PN[a.platform] || a.platform}…` : '开始全部检查…') : '已开始，跑完会自动刷新');
+    toast(a.type === 'doctor' ? (a.platform ? `开始检查${PN[a.platform] || a.platform}…` : '开始全部检查…')
+      : a.type === 'login' ? `正在打开${a.platform ? (PN[a.platform] || a.platform) : ''}登录页…`
+      : '已开始，跑完会自动刷新');
     await load(); poll();
   } catch (err) { toast(err.message); }
   finally { b.disabled = false; }

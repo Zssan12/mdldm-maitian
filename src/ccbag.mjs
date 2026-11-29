@@ -124,9 +124,11 @@ export class CCBagClient {
     const { text } = await this.call('list_pages');
     return parsePages(text);
   }
-  async newPage(url) {
-    // background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点
-    const r = await this.call('new_page', { url: url || 'about:blank', background: false, timeout: NEW_PAGE_TIMEOUT }, NEW_PAGE_TIMEOUT + 15000);
+  async newPage(url, { forHuman = false } = {}) {
+    // background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点；
+    // 仅人主动点「去登录」时传 forHuman:true：由 CCBagB 单开主屏窗口并置前（沿用 11-30 #1536）。
+    const args = { url: url || 'about:blank', background: false, timeout: NEW_PAGE_TIMEOUT, ...(forHuman ? { forHuman: true } : {}) };
+    const r = await this.call('new_page', args, NEW_PAGE_TIMEOUT + 15000);
     const sel = parsePages(r.text).find(p => p.selected);
     if (!sel) throw new Error('CCBagB 开了页面但没拿到页面编号');
     return sel.id;
@@ -149,8 +151,36 @@ export class CCBagClient {
 }
 
 export function parsePages(text) {
-  return String(text || '').split('\n').map(l => l.match(/^(\d+): (\S*)(.*)$/)).filter(Boolean)
-    .map(m => ({ id: Number(m[1]), url: m[2], selected: /\[selected\]/.test(m[3]) }));
+  return String(text || '').split('\n').map(l => {
+    const m = l.match(/^(\d+):\s*(.+)$/);
+    if (!m) return null;
+    const id = Number(m[1]);
+    const rest = m[2].trim();
+    const selected = /\[selected\]/.test(rest);
+    const body = rest.replace(/\s*\[selected\]\s*$/, '').trim();
+    const paren = body.match(/\(((?:https?|about|chrome|chrome-extension|file|data):[^)\s]*)\)$/);
+    const url = paren ? paren[1] : (body.split(/\s+/)[0] || '');
+    return { id, url, selected };
+  }).filter(Boolean);
+}
+
+// 仅在人主动点「去登录」时把 CCBagB 自己的 Chromium 进程提到最前（按 --user-data-dir 精确匹配，不碰其他 Chromium 实例）
+export function bringCcbagWindowToFront(profileDir = path.join(currentRoot(), 'automation-profile')) {
+  if (process.platform !== 'darwin') return false;
+  try {
+    const out = execFileSync('/bin/ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 5000 });
+    const needle = `--user-data-dir=${profileDir}`;
+    for (const line of out.split('\n')) {
+      const m = line.trim().match(/^(\d+)\s+(.+)$/);
+      if (!m) continue;
+      const [, pid, cmd] = m;
+      if (cmd.includes(needle) && cmd.includes('Chromium') && !cmd.includes('--type=')) {
+        execFileSync('/usr/bin/osascript', ['-e', `tell application "System Events" to set frontmost of first application process whose unix id is ${pid} to true`], { timeout: 5000 });
+        return true;
+      }
+    }
+  } catch {}
+  return false;
 }
 export function parseEvaluate(text) {
   const m = String(text || '').match(/```(?:json)?\n([\s\S]*?)\n```/);

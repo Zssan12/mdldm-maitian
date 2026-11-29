@@ -4,7 +4,7 @@
 // 装着这一组的抖音、B站、小红书登录，操作哪个号就先把 CCBagB 切到它（src/ccbag.mjs）。
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { config } from './feishu.mjs';
-import { CCBagClient, PROFILE as CCBAG_PROFILE, accountsTable, activeAccount, switchAccount } from './ccbag.mjs';
+import { CCBagClient, PROFILE as CCBAG_PROFILE, accountsTable, activeAccount, switchAccount, bringCcbagWindowToFront } from './ccbag.mjs';
 
 export const PROFILE = CCBAG_PROFILE;
 const context = new AsyncLocalStorage();
@@ -39,7 +39,7 @@ async function acquire(account, stay = false) {
   }
   lease.count++;
   if (account) lease.account = account;
-  try { const prev = await ensureAccount(account); if (prev && !lease.home && !stay) lease.home = prev; }
+  try { const prev = await ensureAccount(account, { force: stay }); if (prev && !lease.home && !stay) lease.home = prev; }
   catch (e) { await release(); throw e; }
 }
 async function release() {
@@ -53,13 +53,16 @@ async function release() {
   const w = waiters; waiters = []; w.forEach(r => r());
 }
 // 返回切换前的号；没切换返回 null
-async function ensureAccount(account) {
+async function ensureAccount(account, { force = false } = {}) {
   const current = activeAccount();
   if (!account || current === account) return null;
   if (!accountsTable().accounts?.[account]) throw new Error(`CCBagB 里没有「${account}」这个号`);
-  // 切号会重启 CCBagB 浏览器：还有别的活开着页面就不切，免得打断别人
-  const busy = (await client.pages()).filter(p => !/^(about:blank|chrome:\/\/newtab\/?)$/.test(p.url));
-  if (busy.length) throw new Error(`CCBagB 现在是「${current}」，还开着 ${busy.length} 个页面（${busy.map(p => p.url.slice(0, 60)).join('、')}），没切到「${account}」，等它们关了再试`);
+  // 后台自动任务切号会重启 CCBagB 浏览器：还有别的活开着页面就不切，免得打断别人；
+  // 人主动点「去登录」（force=true）时允许直接切到目标号，不被旧窗口里的空闲标签挡住
+  if (!force) {
+    const busy = (await client.pages()).filter(p => !/^(about:blank|chrome:\/\/newtab\/?)$/.test(p.url));
+    if (busy.length) throw new Error(`CCBagB 现在是「${current}」，还开着 ${busy.length} 个页面（${busy.map(p => p.url.slice(0, 60)).join('、')}），没切到「${account}」，等它们关了再试`);
+  }
   client.close();
   await switchAccount(account);
   return current;
@@ -73,6 +76,7 @@ export const withBrowser = async (options, fn, { stay = false } = {}) => {
 };
 // 连上 CCBagB（没在跑会自动起）。foreground 参数保留兼容：CCBagB 一律不抢前台
 export const launchChrome = async () => { await client.connect(); };
+export const bringToFront = () => bringCcbagWindowToFront();
 export const currentAccount = () => context.getStore()?.account || activeAccount();
 export async function adoptTargets(re) {
   const out = [];
@@ -123,8 +127,8 @@ export const chrome = {
   runtime: { id: 'publish-hub' },
   scripting: { executeScript: async () => { throw new Error('CCBagB 里不支持 scripting'); } },
   tabs: {
-    async create({ url } = {}) {
-      const pageId = await client.newPage(url);
+    async create({ url, forHuman = false } = {}) {
+      const pageId = await client.newPage(url, { forHuman });
       const id = nextTab++; tabs.set(id, { pageId });
       return { id, url, windowId: 1 };
     },

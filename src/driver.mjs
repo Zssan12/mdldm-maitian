@@ -84,8 +84,16 @@ export async function links(project, ids) {
 }
 let loadedShim = null;
 async function shimMod() { return (loadedShim ||= await import('./chrome-shim.mjs')); }
-// 登录不需要插件代码：在 CCBagB 里打开登录页（不抢前台），人在 CCBagB 窗口里登录一次，之后 z家 和 AI 都用这份登录
-export async function openForLogin(urls) { const shim = await shimMod(); await shim.launchChrome(); for (const u of urls) await shim.chrome.tabs.create({ url: u, active: true }); return shim.currentAccount(); }
+// 人主动点「去登录」时在 CCBagB 主屏单开窗口并置前，人在窗口里登录一次，之后 z家 和 AI 都用这份登录
+export async function openForLogin(urls) {
+  const shim = await shimMod();
+  await shim.launchChrome();
+  for (let i = 0; i < urls.length; i++) {
+    await shim.chrome.tabs.create({ url: urls[i], active: true, forHuman: i === 0 });
+  }
+  shim.bringToFront();
+  return shim.currentAccount();
+}
 export async function close() { if (lib) lib.shim.closeConnection(); else if (loadedShim) loadedShim.closeConnection(); }
 // 页面截图（存档用），返回 JPEG Buffer
 export async function screenshot(tabId) {

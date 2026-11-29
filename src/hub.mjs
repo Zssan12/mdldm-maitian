@@ -98,6 +98,9 @@ const isIsolatedTarget = (id) => {
     return t.chromePort !== (config.chromePort || 9333);
   } catch { return true; }
 };
+const hasCcbagAccount = (id) => {
+  try { return !!ccbagAccountOf(getTarget(config, id)); } catch { return false; }
+};
 const LOGIN_PAGES = { wechat: 'https://mp.weixin.qq.com/', bilibili: 'https://member.bilibili.com/platform/upload/video/frame', xhs: 'https://creator.xiaohongshu.com/publish/publish?source=official&target=video', douyin: 'https://creator.douyin.com/creator-micro/content/upload', channels: 'https://channels.weixin.qq.com/platform/post/create', youtube: 'https://studio.youtube.com/', x: 'https://x.com/home', instagram: 'https://www.instagram.com/', threads: 'https://www.threads.com/', get zsz() { return SITE ? SITE.admin : ''; } };
 
 // 上传批次：config.batches 里没写到的平台（比如新接入的 Threads）排在最后单独一批，避免被漏掉
@@ -821,8 +824,8 @@ async function groupCli() {
   }
   if (sub === 'login') {
     const tids = groupTargetIds(config, args[2]);
-    const std = tids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id));
-    const iso = tids.filter(id => isDouyinTarget(id) || isIsolatedTarget(id));
+    const std = tids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id));
+    const iso = tids.filter(id => isDouyinTarget(id) || isIsolatedTarget(id) || hasCcbagAccount(id));
     if (std.length) await drv.openForLogin(std.map(i => LOGIN_PAGES[baseOf(i)]));
     for (const id of iso) {
       const target = isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id);
@@ -1094,10 +1097,10 @@ try {
     const only = opt('--only') ? opt('--only').split(',') : (groupOpt ? groupTargetIds(config, groupOpt) : null);
     const loginIds = SITE?.salesOnly && !DISABLED.has('zsz') ? [...ALL(), 'zsz'] : ALL();
     const douyinOnly = only ? only.filter(id => isDouyinTarget(id)) : [];
-    const isoOtherOnly = only ? only.filter(id => !isDouyinTarget(id) && isIsolatedTarget(id)) : [];
-    const baseOnly = only ? only.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id)) : null;
-    const ids = baseOnly ? loginIds.filter(id => baseOnly.includes(id)) : (only ? [] : loginIds.filter(id => id !== 'douyin' || !(config.douyinAccounts?.length)));
-    const allIsoOther = only ? isoOtherOnly : getTargets(config).filter(t => !isDouyinTarget(t.id) && isIsolatedTarget(t.id) && ALL().includes(baseOf(t.id))).map(t => t.id);
+    const isoOtherOnly = only ? only.filter(id => !isDouyinTarget(id) && (isIsolatedTarget(id) || hasCcbagAccount(id))) : [];
+    const baseOnly = only ? only.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id)) : null;
+    const ids = baseOnly ? loginIds.filter(id => baseOnly.includes(id)) : (only ? [] : loginIds.filter(id => (id !== 'douyin' || !(config.douyinAccounts?.length)) && !hasCcbagAccount(id)));
+    const allIsoOther = only ? isoOtherOnly : getTargets(config).filter(t => !isDouyinTarget(t.id) && (isIsolatedTarget(t.id) || hasCcbagAccount(t.id)) && ALL().includes(baseOf(t.id))).map(t => t.id);
     if (!ids.length && !douyinOnly.length && !allIsoOther.length && !(config.douyinAccounts?.length)) throw new Error('没有可打开的平台（都被停用了？）');
     if (ids.length) {
       const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
