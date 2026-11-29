@@ -45,12 +45,16 @@
 .mq-row b{font-size:11.5px;font-weight:600;color:var(--t1);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mq-row b small{font-weight:400;color:var(--t3);margin-left:6px;display:inline-block;min-width:24px}.mq-row b.low{color:var(--crit)}.mq-row b.mq-none{font-weight:400;color:var(--t3)}.mq-row .mq-out{color:var(--crit);font-size:11.5px}
 /* Muse 账号密码暂存（用户 11-29「做个账号密码暂存吧…大框平时就收起来」） */
 .mcs{border-top:1px solid var(--line);padding-top:8px;font-size:11.5px;color:var(--t2)}.mcs summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px}.mcs summary::-webkit-details-marker{display:none}
-.mcs summary b{font-size:12.5px;font-weight:600;color:var(--t1)}.mcs summary b::after{content:' ›';color:var(--t3);font-weight:400}.mcs[open]>summary b::after{content:' ⌄'}.mcs summary small{margin-left:auto;font-size:11px;color:var(--t3);white-space:nowrap}
-.mcs-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.mcs-row:first-of-type{border-top:0}.mcs-row .e{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}.mcs-row .e small{color:var(--t3);margin-left:6px}.mcs-row .n{color:var(--t3)}.mcs-row .act{display:flex;gap:6px}
-.mcs-f{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:4px 0 8px}.mcs-f .act{grid-column:1/-1;display:flex;gap:6px;justify-content:flex-end;align-items:center}.mcs-f .act small{margin-right:auto;color:var(--t3)}
-.mcs input,.mcs select,.mcs textarea{font:inherit;font-size:12px;padding:5px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--t1);width:100%;box-sizing:border-box;min-width:0}.mcs textarea{resize:vertical;line-height:1.5}
-.mcs-bulk{margin-top:6px;border-top:1px solid var(--line);padding-top:6px}.mcs-bulk summary b{font-size:12px;font-weight:500;color:var(--t2)}.mcs-pv{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}.mcs-pv .mcs-f{border-bottom:1px solid var(--line)}.mcs-pv .hd{grid-column:1/-1;display:flex;gap:8px;align-items:center}.mcs-pv .hd select{width:auto;margin-left:auto}
-@media (max-width:560px){.mcs-f{grid-template-columns:minmax(0,1fr)}}
+.mcs summary b{font-size:12.5px;font-weight:600;color:var(--t1);white-space:nowrap}.mcs summary b::after{content:' ›';color:var(--t3);font-weight:400}.mcs[open]>summary b::after{content:' ⌄'}.mcs summary small{margin-left:auto;font-size:11px;color:var(--t3);white-space:nowrap}
+.mcs-row{display:grid;grid-template-columns:46px minmax(0,1fr) minmax(0,1fr) auto;gap:5px 6px;align-items:center;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.mcs-row>.lb,.mcs-row>select{grid-row:1;grid-column:1}.mcs-row>[data-f=email]{grid-row:1;grid-column:2/4}.mcs-row>.act{grid-row:1;grid-column:4}
+.mcs-row>[data-f=password]{grid-row:2;grid-column:2}.mcs-row>[data-f=totp_secret]{grid-row:2;grid-column:3/5}
+.mcs-row>[data-f=totp_url]{grid-row:3;grid-column:2/5}.mcs-bulk{border-top:1px solid var(--line);padding-top:6px}.mcs-bulk[open]>summary{margin-bottom:6px}.mcs-bulk>textarea{margin-bottom:6px}
+.mcs-row[data-blk]{grid-template-columns:84px minmax(0,1fr) minmax(0,1fr) auto}.mcs-row[data-blk]>[data-f=password]{grid-column:1/3}.mcs-row[data-blk]>[data-f=totp_url]{grid-column:1/5}.mcs-row[data-blk]>[data-f=totp_secret]{grid-column:3/5}
+.mcs-row input,.mcs-row select{font:inherit;font-size:12px;min-width:0;padding:4px 8px;border-radius:8px;border:1px solid var(--line,rgba(0,0,0,.08));background:var(--bg);color:var(--t1)}
+.mcs-row .act{display:flex;gap:4px;justify-content:flex-end}.mcs-row .lb{font-weight:600;color:var(--t1)}.mcs-st{grid-row:4;grid-column:2/-1;font-size:11px;color:var(--t3)}.mcs-st.ok{color:var(--good)}
+.mcs-h{font-size:11.5px;color:var(--t3);margin-top:4px}#mcs-paste{width:100%;box-sizing:border-box;font:inherit;font-size:12px;line-height:1.5;padding:6px 8px;border-radius:8px;border:1px solid var(--line,rgba(0,0,0,.08));background:var(--bg);color:var(--t1);resize:vertical}.mcs-acts{display:flex;gap:6px;justify-content:flex-end}
+.mcs-b{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .svc .sub{font-size:12px;color:var(--t3);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:-4px}.svc .nm .chip{margin-left:auto}.svc .qrow .qnote{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gw-empty{font-size:13px;color:var(--t3);padding:14px 18px}
 .td{gap:0;padding-top:12px;padding-bottom:6px}.td.red{box-shadow:var(--shadow),inset 0 0 0 1.5px rgba(255,159,10,.6)}
@@ -66,15 +70,6 @@
 .cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:stretch}.cards2 .mc{gap:0}.cards2 .mc .nm{padding-bottom:6px}.cards2 .mc .nm b{font-size:15px;font-weight:600}.cards2 .mc .nm small,.cards2 .mc .nm small a{font-size:12px;color:var(--t3);text-decoration:none}
 @media(max-width:480px){.kv2{grid-template-columns:1fr;gap:4px}.kv2>span{font-size:12px;color:var(--t3)}}
 .gw-err{color:var(--crit);font-size:13px;padding:14px 18px}
-/* Muse 账号密码暂存（用户 11-29）：收起时一行，展开后每个号一行小框 + 整段粘贴自动分 */
-.mcs{border-top:1px solid var(--line);padding-top:8px;font-size:12px;color:var(--t2)}.mcs>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px}.mcs>summary::-webkit-details-marker{display:none}
-.mcs>summary b{font-size:12.5px;font-weight:600;color:var(--t1)}.mcs>summary small{margin-left:auto;font-size:11px;color:var(--t3)}.mcs>summary:after{content:'›';color:var(--t3);transition:transform .2s}.mcs[open]>summary:after{transform:rotate(90deg)}
-.mcs-b{display:flex;flex-direction:column;gap:8px;margin-top:8px}
-.mcs-row{display:grid;grid-template-columns:52px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
-.mcs-row input,.mcs-row select{font:inherit;font-size:12px;min-width:0;padding:4px 8px;border-radius:8px;border:1px solid var(--line,rgba(0,0,0,.08));background:var(--bg);color:var(--t1)}
-.mcs-row .act{display:flex;gap:4px}.mcs-row .lb{font-weight:600;color:var(--t1)}.mcs-st{grid-column:2/-1;font-size:11px;color:var(--t3);margin-top:-4px}.mcs-st.ok{color:var(--good)}
-.mcs-h{font-size:11.5px;color:var(--t3);margin-top:4px}.mcs-acts{display:flex;gap:6px;justify-content:flex-end}
-@media (max-width:560px){.mcs-row{grid-template-columns:52px minmax(0,1fr) auto}.mcs-row input[data-f=password],.mcs-row input[data-f=totp_secret]{grid-column:2/3}.mcs-row .act{grid-row:1;grid-column:3}.mcs-st{grid-column:2/-1}}
 </style>
 </head>
 <body>
@@ -147,39 +142,42 @@ function museQuotaHTML(list) {
   const at = Math.max(0, ...list.map(a => a.fetchedAt || 0));
   return `<div class="mq"><div class="mq-h"><b>每个号赠送额度</b>${full ? `<span class="chip bad">${full} 个号用完</span>` : ''}<small>剩余 · 已用${at ? ` · ${ago(at)}读的` : ''}</small></div>${rows}<div id="mcs-host"></div></div>`;
 }
-// Muse 账号密码暂存（用户 11-29「做个账号密码暂存吧，现在登录的账号也能暂存…每个账号自己粘贴 也可以全粘贴自动分，我也能手动修改」）
-// 密码只进本机 MuseBridge 的 0600 文件；页面只拿到邮箱和「存没存」，不回显明文。框是常驻节点，30 秒刷新不冲掉正在填的内容
-const CS = { bk: null, blocks: [] };
+// Muse 账号密码暂存（用户 11-29「做个账号密码暂存吧，现在登录的账号也能暂存…每个账号自己粘贴 也可以全粘贴自动分，我也能手动修改」「大框平时就收起来就行」）
+// 字段照用户 11-29 给的格式：邮箱 / 密码 / 2FA密钥 / 2FA取码网址（「整条：」是标签行，不存）。密码和密钥只进本机 MuseBridge 的 0600 文件，页面只拿邮箱和「存没存」
+// 框是常驻节点：30 秒刷新整页时挪回原位，正在填的不丢
+const CS = { bk: null, blocks: [], bulkOpen: false };
 const csBox = document.createElement('details');
 csBox.className = 'mcs';
-const csTargets = (sel) => `${[1, 2, 3, 4, 5].map(n => `<option value="${n}"${String(sel) === String(n) ? ' selected' : ''}>存到 Muse-${n}</option>`).join('')}<option value="bk"${sel === 'bk' ? ' selected' : ''}>存成备用号</option>`;
+const CS_SLOTS = [1, 2, 3, 4, 5];   // 沿用 MuseBridge 账号池 1–5 号
+const csTargets = (sel) => `${CS_SLOTS.map(n => `<option value="${n}"${String(sel) === String(n) ? ' selected' : ''}>Muse-${n}</option>`).join('')}<option value="bk"${sel === 'bk' ? ' selected' : ''}>备用号</option>`;
+const csFields = (v, has = {}) => `<input data-f="email" type="email" autocomplete="off" placeholder="邮箱（整段粘进来会自动拆开）" value="${esc(v.email || '')}">
+      <input data-f="password" type="password" autocomplete="new-password" placeholder="${has.pw ? '已存 · 空着不改' : '密码'}" value="${esc(v.password || '')}">
+      <input data-f="totp_secret" autocomplete="off" placeholder="${has.totp ? '2FA已存 · 空着不改' : '2FA密钥'}" value="${esc(v.totp_secret || '')}">
+      <input data-f="totp_url" autocomplete="off" placeholder="2FA取码网址" value="${esc(v.totp_url || '')}">`;
 function csRender() {
   const slots = CS.bk?.slots || {};
-  const saved = [1, 2, 3, 4, 5].filter(n => slots[n]?.creds_has_password).length;
-  const rows = [1, 2, 3, 4, 5].map(n => {
+  const saved = CS_SLOTS.filter(n => slots[n]?.creds_has_password).length;
+  const rows = CS_SLOTS.map(n => {
     const c = slots[n] || {};
     const has = !!c.creds_has_password;
     return `<div class="mcs-row" data-slot="${n}"><span class="lb">Muse-${n}</span>
-      <input data-f="email" type="email" autocomplete="off" placeholder="邮箱" value="${esc(c.creds_email || '')}">
-      <input data-f="password" type="password" autocomplete="new-password" placeholder="${has ? '已存 · 留空不改' : '密码'}">
-      <input data-f="totp_secret" autocomplete="off" placeholder="${c.creds_has_totp ? '2FA 已存 · 留空不改' : '2FA 密钥'}">
+      ${csFields({ email: c.creds_email, totp_url: c.creds_totp_url }, { pw: has, totp: c.creds_has_totp })}
       <span class="act"><button type="button" class="btn sm" data-cs-save="${n}">存</button>${has ? `<button type="button" class="btn sm" data-cs-clear="${n}">清除</button>` : ''}</span>
       <span class="mcs-st${has ? ' ok' : ''}">${has ? `已存 ${esc(c.creds_email || '')} · 密码 ✓${c.creds_has_totp ? ' · 2FA ✓' : ''}` : '还没存'}</span></div>`;
   }).join('');
   const blocks = CS.blocks.map((b, i) => `<div class="mcs-row" data-blk="${i}"><select data-f="target" aria-label="存到哪">${csTargets(b.target)}</select>
-      <input data-f="email" autocomplete="off" placeholder="邮箱" value="${esc(b.email)}">
-      <input data-f="password" type="password" autocomplete="new-password" placeholder="密码" value="${esc(b.password)}">
-      <input data-f="totp_secret" autocomplete="off" placeholder="2FA 密钥" value="${esc(b.totp_secret)}">
+      ${csFields(b)}
       <span class="act"><button type="button" class="btn sm" data-cs-drop="${i}" title="这个不存">×</button></span></div>`).join('');
-  csBox.innerHTML = `<summary><b>账号密码暂存</b><small>${CS.bk ? `已存 ${saved}/5` : ''}</small></summary><div class="mcs-b">${CS.bk === false ? '<div class="qnote red">读不到 MuseBridge</div>' : ''}${rows}
-    <div class="mcs-h">一次贴好几个号：整段粘进来，按「邮箱：」自动分成每个号一块，分完还能改、选存到哪</div>
-    <textarea id="mcs-paste" rows="3" placeholder="邮箱：…&#10;密码：…&#10;2FA密钥：…（可以连着贴好几单）"></textarea>
+  csBox.innerHTML = `<summary><b>账号密码暂存</b><small>${CS.bk ? `已存 ${saved}/5 个号 · 备用号 ${CS.bk.ready ?? 0} 个` : ''}</small></summary><div class="mcs-b">${CS.bk === false ? '<div class="qnote red">读不到 MuseBridge</div>' : ''}${rows}
+    <details class="mcs-bulk"${CS.bulkOpen || CS.blocks.length ? ' open' : ''}><summary><b>一次粘贴好几个号</b><small>按「邮箱：」自动分开</small></summary>
+    <textarea id="mcs-paste" rows="4" placeholder="邮箱：…&#10;密码：…&#10;2FA密钥：…&#10;2FA取码网址：…&#10;（好几个号连着贴）"></textarea>
     <div class="mcs-acts"><button type="button" class="btn sm" data-cs-split>自动分</button></div>
-    ${CS.blocks.length ? `${blocks}<div class="mcs-acts"><button type="button" class="btn sm" data-cs-cancel>不存了</button><button type="button" class="btn sm pri" data-cs-saveall>全部保存</button></div>` : ''}</div>`;
+    ${CS.blocks.length ? `<div class="mcs-h">分出 ${CS.blocks.length} 个号，改好、选好存到哪再保存</div>${blocks}<div class="mcs-acts"><button type="button" class="btn sm" data-cs-cancel>不存了</button><button type="button" class="btn sm pri" data-cs-saveall>全部保存</button></div>` : ''}</details></div>`;
+  csBox.querySelector('.mcs-bulk').addEventListener('toggle', (e) => { CS.bulkOpen = e.target.open; });
 }
 async function csLoad() {
   CS.bk = await api('/api/muse-backup').catch(() => false);
-  const open = csBox.open; csRender(); csBox.open = open;
+  csRender();
 }
 const csPost = async (url, body, method = 'POST') => {
   const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -187,37 +185,50 @@ const csPost = async (url, body, method = 'POST') => {
   if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
   return j;
 };
+const csParse = async (text) => (await csPost('/api/muse-parse', { text })).accounts || [];
 const csRowVals = (row) => Object.fromEntries([...row.querySelectorAll('[data-f]')].map(e => [e.dataset.f, e.value.trim()]));
+const csSlotBody = (slot, v) => ({ slot: Number(slot), email: v.email, password: v.password, totp_secret: v.totp_secret, totp_url: v.totp_url || '' });
 function csSyncBlocks() { csBox.querySelectorAll('[data-blk]').forEach(row => Object.assign(CS.blocks[Number(row.dataset.blk)], csRowVals(row))); }
 csBox.addEventListener('toggle', () => { if (csBox.open && CS.bk == null) csLoad(); });
+// 单个号的小框里整段粘贴发货文本：自动拆进四个框（用户「我也能每个账号自己粘贴」）
+csBox.addEventListener('paste', async (e) => {
+  const inp = e.target.closest('.mcs-row [data-f]');
+  const text = e.clipboardData?.getData('text') || '';
+  if (!inp || !/邮箱\s*[:：]/.test(text)) return;
+  e.preventDefault();
+  try {
+    const [a, ...more] = await csParse(text);
+    if (!a) return toast('没认出账号：要有「邮箱：」那一行');
+    const row = inp.closest('.mcs-row');
+    for (const k of ['email', 'password', 'totp_secret', 'totp_url']) if (a[k]) row.querySelector(`[data-f="${k}"]`).value = a[k];
+    if (more.length) toast(`贴进来 ${more.length + 1} 个号，这里只填了第一个；好几个号请用下面「一次粘贴好几个号」`, 5000);
+  } catch (err) { toast(err.message, 5000); }
+});
 csBox.addEventListener('click', async (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   try {
     if (b.dataset.csSave) {
-      const v = csRowVals(b.closest('.mcs-row'));
       b.disabled = true;
-      const j = await csPost('/api/muse-slot-creds', { slot: Number(b.dataset.csSave), email: v.email, password: v.password, totp_secret: v.totp_secret });
+      const j = await csPost('/api/muse-slot-creds', csSlotBody(b.dataset.csSave, csRowVals(b.closest('.mcs-row'))));
       toast(`Muse-${b.dataset.csSave} 已存 ${j.email}${j.relogin ? '，正在自动登回去' : ''}`);
-      CS.bk = j; csRender(); csBox.open = true;
+      CS.bk = j; csRender();
     } else if (b.dataset.csClear) {
       if (!confirm(`清掉 Muse-${b.dataset.csClear} 暂存的邮箱、密码和 2FA？`)) return;
-      CS.bk = await csPost('/api/muse-slot-creds', { slot: Number(b.dataset.csClear) }, 'DELETE'); csRender(); csBox.open = true;
+      CS.bk = await csPost('/api/muse-slot-creds', { slot: Number(b.dataset.csClear) }, 'DELETE'); csRender();
     } else if ('csSplit' in b.dataset) {
-      const text = csBox.querySelector('#mcs-paste').value;
-      const j = await csPost('/api/muse-parse', { text });
-      if (!j.accounts.length) return toast('没认出账号：每个号要有「邮箱：」和「密码：」');
+      const accounts = await csParse(csBox.querySelector('#mcs-paste').value);
+      if (!accounts.length) return toast('没认出账号：每个号要有「邮箱：」那一行');
       // 先按邮箱对上已存的号位，对不上的依次放进还没存的号位，号位满了就当备用号
       const slots = CS.bk?.slots || {}, used = new Set();
-      const byMail = (m) => [1, 2, 3, 4, 5].find(n => [slots[n]?.creds_email, slots[n]?.email].some(x => x && x.toLowerCase() === m.toLowerCase()));
-      CS.blocks = j.accounts.map(a => { const n = byMail(a.email); if (n) used.add(n); return { ...a, target: n || '' }; });
-      for (const blk of CS.blocks) if (!blk.target) { const n = [1, 2, 3, 4, 5].find(k => !used.has(k) && !slots[k]?.creds_has_password); if (n) used.add(n); blk.target = n || 'bk'; }
-      csRender(); csBox.open = true;
-      toast(`分出 ${CS.blocks.length} 个号，看一眼再点「全部保存」`);
+      const byMail = (m) => CS_SLOTS.find(n => [slots[n]?.creds_email, slots[n]?.email].some(x => x && x.toLowerCase() === m.toLowerCase()));
+      CS.blocks = accounts.map(a => { const n = byMail(a.email); if (n) used.add(n); return { ...a, target: n || '' }; });
+      for (const blk of CS.blocks) if (!blk.target) { const n = CS_SLOTS.find(k => !used.has(k) && !slots[k]?.creds_has_password); if (n) used.add(n); blk.target = n || 'bk'; }
+      csRender();
     } else if (b.dataset.csDrop) {
-      csSyncBlocks(); CS.blocks.splice(Number(b.dataset.csDrop), 1); csRender(); csBox.open = true;
+      csSyncBlocks(); CS.blocks.splice(Number(b.dataset.csDrop), 1); csRender();
     } else if ('csCancel' in b.dataset) {
-      CS.blocks = []; csRender(); csBox.open = true;
+      CS.blocks = []; csRender();
     } else if ('csSaveall' in b.dataset) {
       csSyncBlocks();
       const toSlot = CS.blocks.filter(x => x.target !== 'bk'), toBk = CS.blocks.filter(x => x.target === 'bk');
@@ -225,13 +236,13 @@ csBox.addEventListener('click', async (e) => {
       if (dup) return toast(`有两个号都选了存到 Muse-${dup}，改一下`);
       b.disabled = true;
       const done = [];
-      for (const x of toSlot) { await csPost('/api/muse-slot-creds', { slot: Number(x.target), email: x.email, password: x.password, totp_secret: x.totp_secret }); done.push(`Muse-${x.target}`); }
+      for (const x of toSlot) { await csPost('/api/muse-slot-creds', csSlotBody(x.target, x)); done.push(`Muse-${x.target}`); }
       if (toBk.length) {
-        const text = toBk.map(x => `邮箱：${x.email}\n密码：${x.password}\n${x.totp_secret ? `2FA密钥：${x.totp_secret}\n` : ''}`).join('\n');
+        const text = toBk.map(x => [`邮箱：${x.email}`, `密码：${x.password}`, x.totp_secret && `2FA密钥：${x.totp_secret}`, x.totp_url && `2FA取码网址：${x.totp_url}`].filter(Boolean).join('\n')).join('\n\n');
         const r = await csPost('/api/muse-backup', { text });
         done.push(`备用号 ${r.added?.length ?? toBk.length} 个${r.skipped?.length ? `（${r.skipped.length} 个已有，跳过）` : ''}`);
       }
-      CS.blocks = []; await csLoad(); csBox.open = true;
+      CS.blocks = []; CS.bulkOpen = false; await csLoad();
       toast(`已存：${done.join('、')}`, 5000);
     }
   } catch (err) { toast(err.message, 5000); b.disabled = false; }
@@ -342,84 +353,7 @@ document.addEventListener('click', async (e) => {
     toast(r.ok ? (j.message || '已开始重新登录') : (j.error || '重新登录失败'), 6000);
   } catch (err) { toast(err.message); }
 });
-csRender(); csLoad(); // ---- Muse 账号密码暂存（用户 11-29「都登录了 z 家的 muse 做个账号密码暂存吧，现在登录的账号也能暂存…我也能每个账号自己粘贴 也可以全粘贴自动分，我也能手动修改」「大框平时就收起来就行」）
-// 存进 MuseBridge 的本机 0600 文件；页面只拿邮箱和「已存」，不回显密码和 2FA 密钥。面板节点常驻，30 秒刷新总览时整块挪回去，正在填的不丢。
-const MS = { bk: null, edit: {}, pv: null, bulk: '', busy: false };
-const stashEl = document.createElement('details'); stashEl.className = 'mcs';
-const SLOTS = [1, 2, 3, 4, 5];   // 沿用 MuseBridge 账号池 1–5 号
-function mountStash() { const h = document.getElementById('mcs-host'); if (h && stashEl.parentNode !== h) h.append(stashEl); if (!stashEl.innerHTML) { drawStash(); loadStash(); } }
-async function loadStash() { try { MS.bk = await api('/api/muse-backup'); } catch (e) { MS.bk = MS.bk || { error: e.message }; } drawStash(); }
-function collect() {   // 重画前把框里正在填的收回状态里
-  stashEl.querySelectorAll('[data-f]').forEach(el => {
-    const [kind, i, k] = el.dataset.f.split(':');
-    if (kind === 'e' && MS.edit[i]) MS.edit[i][k] = el.value;
-    else if (kind === 'p' && MS.pv?.[i]) MS.pv[i][k] = el.value;
-    else if (kind === 'bulk') MS.bulk = el.value;
-  });
-}
-const fields = (kind, i, v, keep) => `<input data-f="${kind}:${i}:email" placeholder="邮箱（可整段粘贴发货文本自动填）" value="${esc(v.email || '')}">
-  <input data-f="${kind}:${i}:password" type="password" autocomplete="new-password" placeholder="${keep ? '密码（留空不改）' : '密码'}" value="${esc(v.password || '')}">
-  <input data-f="${kind}:${i}:totp_secret" placeholder="${keep ? '2FA密钥（留空不改）' : '2FA密钥'}" value="${esc(v.totp_secret || '')}">
-  <input data-f="${kind}:${i}:totp_url" placeholder="2FA取码网址" value="${esc(v.totp_url || '')}">`;
-function drawStash() {
-  const open = stashEl.open, bulkOpen = stashEl.querySelector('.mcs-bulk')?.open;
-  collect();
-  const sl = MS.bk?.slots || {}, saved = SLOTS.filter(n => sl[n]?.creds_has_password).length;
-  const rows = MS.bk?.error ? `<div class="qnote">读不到暂存（${esc(MS.bk.error)}）</div>` : SLOTS.map(n => {
-    const c = sl[n] || {}, ed = MS.edit[n];
-    const has = c.creds_has_password;
-    const line = `<div class="mcs-row"><span>${esc(c.label || 'Muse-' + n)}</span>${has ? `<span class="e">${esc(c.creds_email)}<small>已存密码${c.creds_has_totp ? '·2FA' : ''}</small></span>` : '<span class="n">没存</span>'}<span class="act">${ed ? '' : `<button type="button" class="btn sm" data-ms-edit="${n}">${has ? '改' : '填'}</button>${has ? `<button type="button" class="btn sm" data-ms-clear="${n}">清</button>` : ''}`}</span></div>`;
-    return line + (ed ? `<div class="mcs-f">${fields('e', n, ed, has)}<div class="act"><small>${has ? '密码、密钥留空就沿用已存的' : ''}</small><button type="button" class="btn sm" data-ms-cancel="${n}">取消</button><button type="button" class="btn sm pri" data-ms-save="${n}" ${MS.busy ? 'disabled' : ''}>保存</button></div></div>` : '');
-  }).join('');
-  const opt = (sel) => `<option value="bk" ${sel === 'bk' ? 'selected' : ''}>存成备用号</option>${SLOTS.map(n => `<option value="${n}" ${String(sel) === String(n) ? 'selected' : ''}>存到 ${n} 号</option>`).join('')}<option value="" ${sel === '' ? 'selected' : ''}>不存</option>`;
-  const pv = MS.pv ? `<div class="mcs-pv">${MS.pv.length ? MS.pv.map((a, i) => `<div class="mcs-f"><div class="hd"><b>第 ${i + 1} 个</b><select data-f="p:${i}:to" aria-label="存到哪">${opt(a.to)}</select></div>${fields('p', i, a, false)}</div>`).join('') + `<div class="mcs-f"><div class="act"><small>切出 ${MS.pv.length} 个号，改好再存</small><button type="button" class="btn sm" data-ms-pvclear>清空</button><button type="button" class="btn sm pri" data-ms-pvsave ${MS.busy ? 'disabled' : ''}>保存</button></div></div>` : '<div class="qnote">没认出账号：每个号要有「邮箱：」和「密码：」两行</div>'}</div>` : '';
-  stashEl.innerHTML = `<summary><b>账号密码暂存</b><small>${MS.bk && !MS.bk.error ? `已存 ${saved}/5 个号 · 备用号 ${MS.bk.ready ?? 0} 个` : ''}</small></summary>${rows}
-    <details class="mcs-bulk"><summary><b>一次粘贴好几个号</b><small>按「邮箱：」自动切开</small></summary>
-      <div class="mcs-f"><textarea data-f="bulk:0:" rows="5" style="grid-column:1/-1" placeholder="邮箱：…&#10;密码：…&#10;2FA密钥：…&#10;2FA取码网址：…&#10;（好几段一起贴）">${esc(MS.bulk)}</textarea><div class="act"><button type="button" class="btn sm" data-ms-split>自动分</button></div></div>${pv}</details>`;
-  stashEl.open = open; if (bulkOpen || MS.pv) stashEl.querySelector('.mcs-bulk').open = true;
-}
-const sendJson = async (url, method, body) => { const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || r.status); return j; };
-const parseText = async (text) => (await sendJson('/api/muse-backup-parse', 'POST', { text })).accounts || [];
-const slotOfEmail = (email) => SLOTS.find(n => [MS.bk?.slots?.[n]?.creds_email, MS.bk?.slots?.[n]?.email].some(x => x && x.toLowerCase() === email.toLowerCase()));
-const blockText = (a) => `邮箱：${a.email}\n密码：${a.password}\n2FA密钥：${a.totp_secret || ''}\n2FA取码网址：${a.totp_url || ''}\n`;
-stashEl.addEventListener('toggle', () => { if (stashEl.open) loadStash(); });
-stashEl.addEventListener('paste', async (e) => {   // 小框里整段粘贴发货文本：自动拆进四个框（用户「每个账号自己粘贴」）
-  const el = e.target.closest('[data-f^="e:"],[data-f^="p:"]'); const t = e.clipboardData?.getData('text') || '';
-  if (!el || !/邮箱\s*[:：]/.test(t)) return;
-  e.preventDefault();
-  try { const [a] = await parseText(t); if (!a) return toast('没认出账号：要有「邮箱：」和「密码：」两行'); const [kind, i] = el.dataset.f.split(':');
-    for (const k of ['email', 'password', 'totp_secret', 'totp_url']) { const x = stashEl.querySelector(`[data-f="${kind}:${i}:${k}"]`); if (x && a[k]) x.value = a[k]; } } catch (err) { toast(err.message); }
-});
-stashEl.addEventListener('click', async (e) => {
-  const b = e.target.closest('button'); if (!b) return;
-  const d = b.dataset; collect();
-  try {
-    if (d.msEdit) { const c = MS.bk?.slots?.[d.msEdit] || {}; MS.edit[d.msEdit] = { email: c.creds_email || c.email || '', totp_url: c.creds_totp_url || '' }; }
-    else if (d.msCancel) delete MS.edit[d.msCancel];
-    else if (d.msClear) { if (!confirm(`清掉 ${d.msClear} 号暂存的邮箱、密码和 2FA？`)) return; MS.bk = await sendJson('/api/muse-slot-creds', 'DELETE', { slot: Number(d.msClear) }); toast(`${d.msClear} 号的暂存清掉了`); }
-    else if (d.msSave) {
-      MS.busy = true; drawStash();
-      const v = MS.edit[d.msSave]; const r = await sendJson('/api/muse-slot-creds', 'POST', { slot: Number(d.msSave), ...v });
-      delete MS.edit[d.msSave]; MS.bk = r; toast(`${d.msSave} 号存好了${r.relogin ? '，正在自动登回去' : ''}`);
-    } else if (d.msSplit) {
-      const list = await parseText(MS.bulk);
-      MS.pv = list.map(a => ({ ...a, to: String(slotOfEmail(a.email) || 'bk') }));
-    } else if (d.msPvclear) { MS.pv = null; MS.bulk = ''; }
-    else if (d.msPvsave) {
-      MS.busy = true; drawStash();
-      const pick = MS.pv.filter(a => a.to && a.email);
-      const toBk = pick.filter(a => a.to === 'bk'), toSlot = pick.filter(a => a.to !== 'bk');
-      const dup = toSlot.map(a => a.to).filter((x, i, l) => l.indexOf(x) !== i);
-      if (dup.length) throw new Error(`${dup[0]} 号选了不止一个号`);
-      const done = [];
-      for (const a of toSlot) { MS.bk = await sendJson('/api/muse-slot-creds', 'POST', { slot: Number(a.to), email: a.email, password: a.password, totp_secret: a.totp_secret, totp_url: a.totp_url }); done.push(`${a.to} 号`); }
-      if (toBk.length) { const r = await sendJson('/api/muse-backup', 'POST', { text: toBk.map(blockText).join('\n') }); MS.bk = r; done.push(`备用号 ${r.added?.length || 0} 个${r.skipped?.length ? `（${r.skipped.length} 个录过）` : ''}`); }
-      MS.pv = null; MS.bulk = ''; toast(done.length ? `存好了：${done.join('、')}` : '都选了不存');
-    } else return;
-  } catch (err) { toast(err.message, 5000); }
-  MS.busy = false; drawStash();
-});
-load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
+csRender(); csLoad(); load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
 </script>
 </body>
 </html>

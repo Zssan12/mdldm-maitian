@@ -389,19 +389,45 @@ async function handle(req, res) {
       return send(res, 502, { error: `连不上 MuseBridge：${e.message}` });
     }
   }
+  if (u.pathname === '/api/muse-parse') {
+    // 用户 11-29「我可能同时粘贴好几个号 自动根据账号分割」：按「邮箱：」切块给页面预览，不存
+    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'POST' });
+    if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+    const j = await readJson(req);
+    if (typeof j.text !== 'string' || !j.text.trim()) return send(res, 400, { error: '把发货文本整段贴进来' });
+    try {
+      const r = await fetch(`${museBridgeUrl()}/v1/backup-accounts/parse`, {
+        method: 'POST', body: JSON.stringify({ text: j.text }),
+        headers: { authorization: `Bearer ${museBridgeKey()}`, 'content-type': 'application/json' },
+        signal: AbortSignal.timeout(10000),   // 来源：沿用下面 /api/muse-backup 的 10 秒
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) return send(res, r.status, { error: data?.detail?.error?.message || data?.error || `MuseBridge HTTP ${r.status}` });
+      return send(res, 200, data);
+    } catch (e) {
+      return send(res, 502, { error: `连不上 MuseBridge：${e.message}` });
+    }
+  }
   if (u.pathname === '/api/muse-relogin' || u.pathname === '/api/muse-slot-creds') {
     // 用户 11-29「怎么重新登录？现在z家这个大网关没有能重新登录的选项」：重新登录、给 1–5 号补录原号密码和 2FA，都转给本机 MuseBridge
-    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'POST' });
+    // 用户 11-29「做个账号密码暂存吧…每个账号自己粘贴…我也能手动修改」：暂存框逐项填（email/password/totp_secret/totp_url，密码和密钥留空不改），DELETE 清掉
+    const creds = u.pathname === '/api/muse-slot-creds';
+    if (!(req.method === 'POST' || (creds && req.method === 'DELETE'))) return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: creds ? 'POST, DELETE' : 'POST' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const j = await readJson(req);
     const slot = Number(j.slot);
     if (!Number.isInteger(slot) || slot < 1) return send(res, 400, { error: '要说是几号' });
-    const creds = u.pathname === '/api/muse-slot-creds';
-    if (creds && (typeof j.text !== 'string' || !j.text.trim())) return send(res, 400, { error: '把这个号的邮箱、密码、2FA密钥贴进来' });
-    const body = creds ? JSON.stringify({ text: j.text }) : '{}';
+    let body = '{}';
+    if (creds && req.method === 'POST') {
+      if (typeof j.email === 'string') {
+        if (!j.email.includes('@')) return send(res, 400, { error: '邮箱不对' });
+        body = JSON.stringify({ email: j.email, password: String(j.password || ''), totp_secret: String(j.totp_secret || ''), ...(typeof j.totp_url === 'string' ? { totp_url: j.totp_url } : {}) });
+      } else if (typeof j.text === 'string' && j.text.trim()) body = JSON.stringify({ text: j.text });
+      else return send(res, 400, { error: '把这个号的邮箱、密码、2FA密钥贴进来' });
+    }
     try {
       const r = await fetch(`${museBridgeUrl()}/v1/pool/slots/${slot}/${creds ? 'credentials' : 'relogin'}`, {
-        method: 'POST', body,
+        method: req.method, ...(req.method === 'POST' ? { body } : {}),
         headers: { authorization: `Bearer ${museBridgeKey()}`, 'content-type': 'application/json' },
         signal: AbortSignal.timeout(10000),   // 来源：沿用上面 /api/muse-backup 的 10 秒；登录本身在 MuseBridge 后台跑
       });
