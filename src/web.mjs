@@ -23,6 +23,12 @@ import { checkProject } from './preflight.mjs';
 import { trafficAlertConfig, validateTrafficAlertConfig, detectTrafficAlerts, trafficAlertBasis } from './traffic-alerts.mjs';
 
 const DIR = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(DIR, '..');
+const museBridgeUrl = () => (process.env.MAITIAN_MUSE_BRIDGE_URL ?? config.muse?.bridgeUrl ?? 'http://127.0.0.1:18610').replace(/\/$/, '');
+// MuseBridge 的接口密钥只从它自己的本机密钥文件读（同 MuseBridge server.py ENV_FILE）
+function museBridgeKey() {
+  try { return (fs.readFileSync(path.join(os.homedir(), '.config/bothouse/muse-local.env'), 'utf8').match(/^MUSE_LOCAL_API_KEY=(.+)$/m) || [])[1]?.trim() || ''; }
+  catch { return ''; }
+}
 let W = config.web || { port: 8787, key: '' };
 const send = (res, code, body, type = 'application/json; charset=utf-8', extra = {}) => { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra }); res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body)); };
 const readPj = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'publish.json'), 'utf8')); } catch { return null; } };
@@ -360,6 +366,29 @@ async function handle(req, res) {
       return e instanceof InvalidXhsAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存小红书账号失败' });
     }
   }
+  if (u.pathname === '/api/muse-backup') {
+    // Muse 备用号池（用户 11-29「自动上号…号真死了就自动换」）：转给本机 MuseBridge，密码只进 MuseBridge 的本机密钥文件
+    if (!['GET', 'POST'].includes(req.method)) return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
+    let body;
+    if (req.method === 'POST') {
+      if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
+      const j = await readJson(req);
+      if (typeof j.text !== 'string' || !j.text.trim()) return send(res, 400, { error: '把发货文本整段贴进来' });
+      body = JSON.stringify({ text: j.text });
+    }
+    try {
+      const r = await fetch(`${museBridgeUrl()}/v1/backup-accounts`, {
+        method: req.method, body,
+        headers: { authorization: `Bearer ${museBridgeKey()}`, ...(body ? { 'content-type': 'application/json' } : {}) },
+        signal: AbortSignal.timeout(10000),   // 来源：录入只写本机文件，换号在 MuseBridge 后台跑；沿用 muse-status 读桥 1 秒的量级再放宽到 10 秒
+      });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) return send(res, r.status, { error: data?.detail?.error?.message || data?.error || `MuseBridge HTTP ${r.status}` });
+      return send(res, 200, data);
+    } catch (e) {
+      return send(res, 502, { error: `连不上 MuseBridge：${e.message}` });
+    }
+  }
   if (u.pathname === '/api/muse-accounts') {
     if (req.method !== 'GET') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET' });
     return send(res, 200, await collectMuseAccountsStatus(config));
@@ -418,7 +447,7 @@ async function handle(req, res) {
   if (u.pathname === '/assets' || u.pathname === '/assets/') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'assets.html')), 'text/html; charset=utf-8');
   if (u.pathname.startsWith('/assets/api/')) return await proxyMediaHub(req, res, u, config);
   if (u.pathname === '/home') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'home.html')), 'text/html; charset=utf-8');   // z家总览
-  if (u.pathname === '/api/gateway') return send(res, 200, await gatewayData(config));
+  if (u.pathname === '/api/gateway') return send(res, 200, await gatewayData(config, { platforms: platformList() }));
   if (u.pathname === '/go/bothouse') { const to = bothouseJump(config); return to ? send(res, 302, '', 'text/plain', { location: to, 'cache-control': 'no-store' }) : send(res, 404, '<meta charset="utf-8">没配 config.gateway.bothouseUrl', 'text/html; charset=utf-8'); }
   if (u.pathname === '/board') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');
   if (u.pathname === '/') return send(res, 200, fs.readFileSync(path.join(DIR, 'web', 'board.html')), 'text/html; charset=utf-8');

@@ -327,6 +327,8 @@ export function museQuotaView(status) {
     slot: a.slot,
     label: `Muse-${a.slot}`,
     health: a.health || '',
+    loginState: a.loginState || '',
+    loginLabel: a.loginLabel || '',
     plan: a.quota?.plan || '',
     bonusUsedPct: a.quota?.additionalUsedPct ?? null,
     bonusLeft: a.quota?.bonusLeft || '',

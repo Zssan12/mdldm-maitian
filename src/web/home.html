@@ -45,6 +45,16 @@
 .mq-row b{font-size:11.5px;font-weight:600;color:var(--t1);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mq-row b small{font-weight:400;color:var(--t3);margin-left:6px;display:inline-block;min-width:24px}.mq-row b.low{color:var(--crit)}.mq-row b.mq-none{font-weight:400;color:var(--t3)}
 .svc .sub{font-size:12px;color:var(--t3);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:-4px}.svc .nm .chip{margin-left:auto}.svc .qrow .qnote{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gw-empty{font-size:13px;color:var(--t3);padding:14px 18px}
+.td{gap:0;padding-top:12px;padding-bottom:6px}.td.red{box-shadow:var(--shadow),inset 0 0 0 1.5px rgba(255,159,10,.6)}
+.td-g{font-size:11.5px;color:var(--t3);margin:10px 0 2px}.td-g:first-child{margin-top:0}
+.td-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px;color:var(--t1);text-decoration:none}
+.td-g+.td-row{border-top:0}.td-row .p{min-width:0}.td-row .p b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.td-row .p small{display:block;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.td-row em{font-style:normal;font-size:12px;color:var(--accent);white-space:nowrap}
+.td-ok{font-size:13px;color:var(--good);padding:4px 0 8px}
+.kv2{display:grid;grid-template-columns:76px minmax(0,1fr);gap:4px 10px;align-items:baseline;font-size:12.5px;padding:7px 0;border-top:1px solid var(--line)}.kv2:first-of-type{border-top:0}
+.kv2>span{color:var(--t3);font-size:12px}.kv2>div{min-width:0;color:var(--t1)}.kv2 .qrow{grid-template-columns:62px minmax(0,1fr) auto}.kv2 .qrow b{min-width:0}
+.kv2 .na{color:var(--t3)}.kv2 .na a{color:var(--accent);text-decoration:none}.kv2 .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kv2 .ln small{color:var(--t3);margin-left:6px}
+.cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}
 .gw-err{color:var(--crit);font-size:13px;padding:14px 18px}
 </style>
 </head>
@@ -127,6 +137,56 @@ function museJobsHTML(m, quota) {
     <div class="panel mc"><div class="mj-nums"><div><b>${m.running.length}</b><span>生成中</span></div><div><b>${m.queued.length}</b><span>排队</span></div><div><b>${m.today.videos}</b><span>今天出片${m.today.capped ? '（≥）' : ''}</span></div><div><b style="${m.today.failed ? 'color:var(--crit)' : ''}">${m.today.failed}</b><span>今天失败</span></div></div>${museQuotaHTML(quota)}<div class="mj-live">${liveRows}</div></div>
     <div class="panel mc"><div class="nm"><b>最近完成和失败</b><small><a href="/p#/system#muse-accounts">账号池详情 ›</a></small></div>${recentRows}</div></div>`;
 }
+// 「要你动手」：等你拍板的活、没登录或快过期的平台号、Muse/Flow 登录
+function todoCard(T) {
+  if (!T || T.error) return `<div class="panel gw-err">要你动手的事读不到：${esc(T?.error || '没有数据')}</div>`;
+  const row = (chip, tone, name, sub, href, act = '去处理') => `<a class="td-row" href="${esc(href || '#')}"${/^https?:/.test(href || '') ? ' target="_blank" rel="noopener"' : ''}><span class="chip ${tone}">${chip}</span><span class="p"><b>${esc(name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</span><em>${act} ›</em></a>`;
+  const groups = [];
+  if (T.waiting?.length) groups.push(['等你拍板', T.waiting.map(w => row('等你', 'busy', `#${w.id} ${w.name}`, `${w.question || ''}${w.since ? ` · 等了 ${dur((Date.now() - Date.parse(w.since)) / 1000)}` : ''}`, w.href, '去回复'))]);
+  // 体检没读到证据的号（多是 CCBagB 正忙没切过去）不一定要人动手，并成一行，不挤掉真掉线的
+  const unk = (T.logins || []).filter(p => p.state !== 'out');
+  const lg = [...(T.logins || []).filter(p => p.state === 'out').map(p => row('未登录', 'bad', p.name, p.reason, p.href, '去登录')),
+    ...(unk.length ? [row('没确认', '', `${unk.length} 个号这次体检没确认登录`, unk.map(p => p.name).join('、'), '/p#/system', '去看看')] : []),
+    ...(T.expiring || []).map(r => row(r.state === 'expired' ? '已过期' : `剩 ${Math.max(0, r.daysLeft)} 天`, r.state === 'expired' ? 'bad' : 'busy', r.name, `登录 ${when(r.expiresAt)} 到期`, r.href, '去登录'))];
+  if (lg.length) groups.push(['平台号', lg]);
+  const tools = [...(T.muse || []).map(a => row('待登录', 'bad', a.name, a.reason, a.href, '去登录')), ...(T.flow ? [row(T.flow.state === 'out' ? '要登录' : '快过期', T.flow.state === 'out' ? 'bad' : 'busy', 'Google Flow', T.flow.reason, T.flow.href, '去登录')] : [])];
+  if (tools.length) groups.push(['Muse / Flow', tools]);
+  const n = groups.reduce((a, g) => a + g[1].length, 0);
+  const note = T.waiting == null ? '<div class="qnote">任务板读不到，等你拍板的活没列上</div>' : '';
+  return `<div class="panel mc td${n ? ' red' : ''}">${n ? groups.map(([h, rows]) => `<div class="td-g">${h}</div>${rows.join('')}`).join('') : '<div class="td-ok">✓ 现在没有要你动手的事</div>'}${note}</div>`;
+}
+// 「花了多少钱」：Colab 积分、Flow 积分、生图生视频接口、AI 订阅额度、服务器流量
+function spendCard(S, G) {
+  const na = (t, href) => `<div class="na">${esc(t)}${href ? ` · <a href="${esc(href)}" target="_blank" rel="noopener">打开 ↗</a>` : ''}</div>`;
+  const colab = !S || S.error ? na('读不到：' + (S?.error || '')) : S.colab.map(c => c.error ? `<div class="ln na">${esc(c.label)}：${esc(c.error)}</div>`
+    : `<div class="ln" title="本月已用从 ${esc(when(c.since))} 起记">${esc(c.label)} 本月用 <b>${c.used}</b> · 剩 <b>${c.balance}</b> 积分${new Date(c.since).getDate() > 1 ? `<small>从 ${esc(when(c.since).split(' ')[0])} 起记</small>` : ''}</div>`).join('');
+  const api = !S?.api ? na('读不到') : S.api.error ? na(S.api.error) : `<div class="ln">本月用 <b>$${(S.api.usedUsd ?? 0).toFixed(2)}</b> · ${S.api.unlimited ? '令牌不限额' : '有额度上限'}</div>`;
+  const rs = (G.roles || []).filter(r => r.windows.length);
+  const quota = rs.length ? rs.map(r => { const w = [...r.windows].sort((a, b) => a.left - b.left)[0]; return `<div class="ln">${esc(r.display)} ${esc(w.label)}剩 <b class="${w.left <= 10 ? 'low' : ''}" style="${w.left <= 10 ? 'color:var(--crit)' : ''}">${w.left}%</b>${w.resetIn ? `<small>${dur(w.resetIn)}后满</small>` : ''}</div>`; }).join('') : na('各角色的接口都不报剩余额度');
+  const sv = (G.servers || []).filter(m => m.traffic);
+  const traf = sv.length ? sv.map(m => traffic(m.traffic).replace('<span>流量</span>', `<span title="${esc(m.name)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}</span>`)).join('') : na(G.servers == null ? '服务器监控没连上' : '服务器没配流量周期');
+  return `<div class="panel mc"><div class="nm"><b>花了多少钱</b><small>${S?.at ? `${ago(S.at)}读的 · 十分钟一读` : ''}</small></div>
+    <div class="kv2"><span>Colab 积分</span><div>${colab}</div></div>
+    <div class="kv2"><span>Flow 积分</span><div>${S?.flow ? na('未接入：没有程序接口，只在网页里看', S.flow.href) : na('未接入')}</div></div>
+    <div class="kv2"><span>生图生视频</span><div>${api}</div></div>
+    <div class="kv2"><span>AI 订阅额度</span><div>${quota}</div></div>
+    <div class="kv2"><span>服务器流量</span><div>${traf}</div></div></div>`;
+}
+// 「片子做到哪了」：剧本 → 首帧 → 生视频 → 渲染 → 待发
+function progressCard(P, G) {
+  const na = (t) => `<div class="na">${esc(t)}</div>`;
+  const m = G.museJobs, rq = (G.services || []).find(s => s.id === 'render-queue');
+  const gen = (m && m.ok ? `<div class="ln">Muse <b>${m.running.length}</b> 条在生成 · <b>${m.queued.length}</b> 条排队${m.today ? `<small>今天出 ${m.today.videos} 条</small>` : ''}</div>` : na('Muse 任务记录读不到')) + na('Flow：未接入（网页手动生成，没有记录）');
+  const cq = P?.colabQueue;
+  const render = (rq ? `<div class="ln">本机 ${esc(rq.detail || '')}</div>` : '') + (cq == null ? na('Colab 队列读不到') : `<div class="ln">Colab 队列 <b>${cq.length}</b> 条${(G.colab || []).length ? `<small>开着 ${G.colab.length} 张卡</small>` : ''}</div>` + cq.slice(0, 3).map(t => `<div class="ln" title="${esc(t.title)}"><span class="chip ${t.status === 'running' ? 'busy' : ''}">${t.status === 'running' ? '在跑' : '排队'}</span> ${esc(t.title)}<small>${esc(t.owner)}</small></div>`).join(''));
+  const pend = P?.pending || [];
+  const wait = pend.length ? `<div class="ln"><b>${pend.length}</b> 期还有平台没发</div>` + pend.slice(0, 3).map(e => `<div class="ln" title="${esc(e.name)}">${esc(e.name)}<small>${e.total ? `${e.left}/${e.total} 个平台没发` : '还没建发布任务'}</small></div>`).join('') : '<div class="ln">没有待发的</div>';
+  return `<div class="panel mc"><div class="nm"><b>片子做到哪了</b><small><a href="/p#/traffic">内容大屏 ›</a></small></div>
+    <div class="kv2"><span>剧本 · 首帧</span><div>${na('未接入：还没有统一的进度记录')}</div></div>
+    <div class="kv2"><span>生视频</span><div>${gen}</div></div>
+    <div class="kv2"><span>渲染</span><div>${render}</div></div>
+    <div class="kv2"><span>待发</span><div>${wait}</div></div></div>`;
+}
 let O = null, G = null;
 function render() {
   const app = $('#app');
@@ -139,7 +199,10 @@ function render() {
   const machines = [...(G.machines || []), ...(G.servers || [])];
   const svcs = G.services || [], svcBad = svcs.filter(x => x.state === 'bad').length;
   const services = svcs.length ? `<div class="gw-sec"><h2>z家服务</h2><span>${svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队'}</span></div><div class="gw-grid">${svcs.map(serviceCard).join('')}</div>` : '';
-  app.innerHTML = (O ? topbar(O, 'home') : '') + head + services +
+  const T = G.todo || {}, tn = (T.waiting || []).length + (T.logins || []).filter(p => p.state === 'out').length + ((T.logins || []).some(p => p.state !== 'out') ? 1 : 0) + (T.expiring || []).length + (T.muse || []).length + (T.flow ? 1 : 0);
+  const todo = `<div class="gw-sec"><h2>要你动手</h2><span>${tn ? `<b style="color:var(--warn)">${tn} 件</b> · 点一行去处理` : '没有'}${T.warnDays ? ` · 登录提前 ${T.warnDays} 天提醒` : ''}</span></div>${todoCard(G.todo)}`;
+  const cards = `<div class="gw-grid cards2" style="margin-top:14px">${spendCard(G.spend, G)}${progressCard(G.progress, G)}</div>`;
+  app.innerHTML = (O ? topbar(O, 'home') : '') + head + todo + cards + services +
     `<div class="gw-sec"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}` +
     (G.museJobs ? `<div class="gw-sec"><h2>Muse 出视频</h2><span>${G.museJobs.ok ? (G.museJobs.running.length + G.museJobs.queued.length ? `${G.museJobs.running.length} 条在生成 · ${G.museJobs.queued.length} 条排队` : '空闲') : ''}</span></div>${museJobsHTML(G.museJobs, G.museQuota)}` : '') +
     `<div class="gw-sec"><h2>机器</h2><span>${machines.filter(m => m.online).length}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''}</span></div><div class="gw-grid">${machines.map(machineCard).join('')}</div>` +

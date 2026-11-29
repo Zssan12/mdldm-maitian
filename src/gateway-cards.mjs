@@ -1,0 +1,182 @@
+// z家总览的三张卡：「要你动手」「花了多少钱」「片子做到哪了」，以及平台号登录快过期时推 Discord。
+// 只读：CCBagB 各号资料夹里的登录凭证到期时间、桥的任务板、Colab 命令行余额、生图生视频接口用量、
+// Colab 团队队列、z家 自己的发布记录。拿不到的数显示「未接入」，不编。
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { episodes, getTasks, getMeta, setMeta } from './db.mjs';
+import { ROOT as CCBAG_ROOT, accountsTable } from './ccbag.mjs';
+import { notifyDiscord } from './discord.mjs';
+
+const HOME = os.homedir();
+const run = (cmd, args, opts = {}) => new Promise((ok) => execFile(cmd, args, { timeout: 20000, ...opts }, (e, out) => ok(e ? null : String(out))));   // 来源：实测 colab usage 3.6 秒、sqlite3 读一个资料夹不到 0.1 秒，留余量
+const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const DAY = 864e5;   // 来源：沿用 traffic-alerts.mjs DAY_MS，一整天的毫秒数
+const hm = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+
+// ---- 登录凭证到期：Chrome 的 Cookies 库里存着每个登录凭证的到期时间（expires_utc，1601 年起的微秒）----
+// 每个平台认哪个凭证：抖音 sessionid、B站 SESSDATA、小红书创作者后台的会话、Google（Flow、YouTube）SID
+const SESSION = {
+  douyin: { label: '抖音', cookies: [['douyin.com', 'sessionid']] },
+  bilibili: { label: 'B站', cookies: [['bilibili.com', 'SESSDATA']] },
+  xhs: { label: '小红书', cookies: [['xiaohongshu.com', 'access-token-creator.xiaohongshu.com'], ['xiaohongshu.com', 'galaxy_creator_session_id'], ['xiaohongshu.com', 'web_session']] },
+  google: { label: 'Google（Flow / YouTube）', cookies: [['google.com', 'SID']] },
+};
+// 提前几天提醒：实测抖音 sessionid 一次登录管约 60 天（CCBagB 里 11-26 登录、01-25 到期），取一周，给用户留出周末不在的余量（C酱 定，交回「我加的」里写明）
+export const EXPIRY_WARN_DAYS = 7;
+const chromeMs = (us) => Number(us) / 1000 - 11644473600000;   // 来源：Chrome expires_utc 从 1601-01-01 起算，和 1970 差 11644473600 秒
+
+// CCBagB 一号一资料夹：当前号在 automation-profile，其他号停在 accounts/<号名>（同 douyin-account.py）
+export function ccbagProfiles(root = CCBAG_ROOT) {
+  const t = accountsTable();
+  return Object.keys(t.accounts || {}).map(name => ({ name, dir: name === t.active ? path.join(root, 'automation-profile') : path.join(root, 'accounts', name) }));
+}
+
+async function cookieExpiries(dir) {
+  const f = path.join(dir, 'Default', 'Cookies');
+  if (!fs.existsSync(f)) return [];
+  const names = [...new Set(Object.values(SESSION).flatMap(s => s.cookies.map(c => c[1])))].map(n => `'${n}'`).join(',');
+  // immutable=1：浏览器开着时库被锁，只读快照照样能读，不碰浏览器
+  const out = await run('/usr/bin/sqlite3', ['-readonly', '-separator', '\t', `file:${f}?mode=ro&immutable=1`, `SELECT host_key, name, expires_utc FROM cookies WHERE name IN (${names})`]);
+  return (out || '').trim().split('\n').filter(Boolean).map(l => { const [host, name, exp] = l.split('\t'); return { host, name, exp: +exp ? chromeMs(exp) : null }; });
+}
+
+// 每个 CCBagB 号 × 每个平台：找得到登录凭证的才列（没凭证 = 没登录过，由登录体检报未登录）
+export async function loginExpiries({ profiles = ccbagProfiles(), now = Date.now(), readCookies = cookieExpiries } = {}) {
+  const rows = [];
+  for (const p of profiles) {
+    const cs = await readCookies(p.dir);
+    for (const [pid, s] of Object.entries(SESSION)) {
+      let hit = null;
+      for (const [host, name] of s.cookies) { hit = cs.find(c => c.name === name && c.host.replace(/^\./, '').endsWith(host)); if (hit) break; }
+      if (!hit) continue;
+      const daysLeft = hit.exp == null ? null : (hit.exp - now) / DAY;
+      const state = daysLeft == null ? 'ok' : daysLeft <= 0 ? 'expired' : daysLeft <= EXPIRY_WARN_DAYS ? 'soon' : 'ok';
+      rows.push({ id: `${pid}@${p.name}`, platform: pid, account: p.name, name: `${s.label} · ${p.name}`, expiresAt: hit.exp ? new Date(hit.exp).toISOString() : '', daysLeft: daysLeft == null ? null : Math.floor(daysLeft), state });
+    }
+  }
+  return rows;
+}
+
+// 快过期推 Discord：「好 → 快过期/已过期」和「→ 续上了」各推一次，状态没变不重发（同 service-health.mjs pushHealthChanges）
+export async function pushLoginExpiry(rows, { now = Date.now(), notifyFn = notifyDiscord } = {}) {
+  const sent = [];
+  for (const r of rows) {
+    const key = `loginExpiryPush:${r.id}`;
+    let prev = null; try { prev = JSON.parse(getMeta(key) || 'null'); } catch {}
+    const bad = r.state !== 'ok';
+    if (bad && !prev?.bad) {
+      const when = r.expiresAt ? hm(Date.parse(r.expiresAt)) : '';
+      const text = r.state === 'expired'
+        ? `🔴 平台号登录已过期：${r.name}\n${when} 到期，去 CCBagB 重新登录一次（z家 总览「要你动手」里有入口）`
+        : `🟠 平台号登录快过期：${r.name}\n还剩 ${Math.max(0, r.daysLeft)} 天（${when} 到期），趁有空在 CCBagB 重新登录一次（z家 总览「要你动手」里有入口）`;
+      setMeta(key, JSON.stringify({ bad: true, since: new Date(now).toISOString() }));
+      sent.push(text); await notifyFn(text);
+    } else if (!bad && prev?.bad) {
+      const text = `🟢 平台号登录续上了：${r.name}\n新的到期时间 ${r.expiresAt ? hm(Date.parse(r.expiresAt)) : '未知'}`;
+      setMeta(key, JSON.stringify({ bad: false, since: new Date(now).toISOString() }));
+      sent.push(text); await notifyFn(text);
+    } else if (!prev) setMeta(key, JSON.stringify({ bad, since: new Date(now).toISOString() }));
+  }
+  return sent;
+}
+
+// ---- 等你拍板：桥的任务板里「去向是用户」的提问暂停（ws-up --ask 转给用户后 wait_kind=user，桥的团队板标「等你」）----
+export function waitingForUser(boardFile) {
+  let lines = []; try { lines = fs.readFileSync(boardFile, 'utf8').split('\n'); } catch { return null; }
+  const out = [];
+  for (const l of lines) {
+    if (!l.startsWith('{')) continue;
+    let d; try { d = JSON.parse(l); } catch { continue; }
+    if (d.backlog || d.wait_kind !== 'user') continue;
+    out.push({ id: d.id, name: d.short || String(d.what || '').slice(0, 20), question: d.ask?.title || '', kind: d.ask?.kind || '', since: d.ask?.at || d.paused_at || '', href: d.post || '' });
+  }
+  return out;
+}
+
+export async function todoData({ platforms = [], museQuota = null, boardFile } = {}) {
+  const expiry = await loginExpiries().catch(() => []);
+  const logins = platforms.filter(p => !p.disabled && (p.state === 'out' || p.state === 'unknown'))
+    .map(p => ({ id: p.id, name: p.name, state: p.state, reason: p.reason || '', href: '/p#/system' }));
+  const expiring = expiry.filter(r => r.state !== 'ok' && r.platform !== 'google').map(r => ({ ...r, href: '/p#/system' }));
+  // Flow 登在 CCBagB 的 Google 账号里：哪个号都找不到 Google 登录凭证，或全过期，就是要登录
+  const g = expiry.filter(r => r.platform === 'google');
+  const flow = !g.length ? { state: 'out', reason: 'CCBagB 里找不到 Google 登录' }
+    : g.every(r => r.state === 'expired') ? { state: 'out', reason: 'Google 登录已过期' }
+    : !g.some(r => r.state === 'ok') ? { state: 'soon', reason: `Google 登录还剩 ${Math.max(...g.map(r => r.daysLeft))} 天` } : null;
+  const muse = (museQuota || []).filter(a => a.loginState === 'not_logged_in' || a.loginState === 'pending_login').map(a => ({ id: a.label, name: a.label, reason: a.loginLabel || '待登录', href: '/p#/system' }));
+  return {
+    logins, expiring, muse,
+    flow: flow && { ...flow, href: 'https://labs.google/fx/tools/flow' },
+    waiting: waitingForUser(boardFile),
+    warnDays: EXPIRY_WARN_DAYS,
+  };
+}
+
+// ---- 花了多少钱 ----
+// Colab：colab usage 报的余额；本月已用 = 本月第一次读到的余额 − 现在（中途充值就从充值后重记）
+const monthKey = (now) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+export function monthUsed(id, balance, now = Date.now()) {
+  const key = `spendBase:${id}:${monthKey(now)}`;
+  let base = null; try { base = JSON.parse(getMeta(key) || 'null'); } catch {}
+  if (!base || balance > base.balance) { base = { balance, at: new Date(now).toISOString() }; setMeta(key, JSON.stringify(base)); }
+  return { used: Math.round((base.balance - balance) * 100) / 100, since: base.at };
+}
+async function colabBalances(homes, now) {
+  return Promise.all(homes.map(async (h) => {
+    const tag = path.basename(h), label = tag === path.basename(HOME) ? '主号' : tag.replace(/^\.colab-|-home$/g, '');
+    const out = await run('colab', ['usage'], { env: { ...process.env, HOME: h } });
+    const m = out && out.match(/Current balance:\s*([\d.]+)/);
+    if (!m) return { label, error: '读不到余额（colab 命令行没登录或连不上）' };
+    const balance = +m[1];
+    return { label, balance, ...monthUsed(`colab:${tag}`, balance, now) };
+  }));
+}
+// 生图生视频接口（NewAPI 中转）：令牌本月用量和额度。凭据只在本进程里读，不进页面
+const MEDIA_ENV = path.join(HOME, '.config', 'bothouse', 'media-generation.env');
+async function mediaApiUsage(now) {
+  let base = '', key = '';
+  try {
+    for (const l of fs.readFileSync(MEDIA_ENV, 'utf8').split('\n')) { const [k, ...v] = l.split('='); if (k.trim() === 'BASE_URL') base = v.join('=').trim(); if (k.trim() === 'API_KEY') key = v.join('=').trim(); }
+  } catch { return { error: '没配生图生视频接口' }; }
+  if (!base || !key) return { error: '没配生图生视频接口' };
+  const root = base.replace(/\/+$/, '').replace(/\/v1$/, ''), h = { authorization: 'Bearer ' + key };
+  const d = new Date(now), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  try {
+    const [u, t] = await Promise.all([
+      fetch(`${root}/v1/dashboard/billing/usage?start_date=${monthKey(now)}-01&end_date=${monthKey(now)}-${String(last).padStart(2, '0')}`, { headers: h, signal: AbortSignal.timeout(10000) }).then(r => r.json()),   // 来源：实测 1 秒内返回，留余量
+      fetch(`${root}/api/usage/token/`, { headers: h, signal: AbortSignal.timeout(10000) }).then(r => r.json()),   // 来源：同上
+    ]);
+    const tok = t?.data || {};
+    // NewAPI 照 OpenAI 旧账单接口，total_usage 单位是美分（实测本月 3739.9 = 令牌累计用量 18699500 ÷ 每美元 500000 × 100）
+    return { usedUsd: Number.isFinite(+u?.total_usage) ? +u.total_usage / 100 : null, unlimited: !!tok.unlimited_quota };
+  } catch (e) { return { error: '接口没连上：' + e.message }; }
+}
+let SPEND = { at: 0, v: null };
+const SPEND_TTL = 10 * 60e3;   // 来源：余额和用量按小时变化，十分钟读一次够用，也不每 30 秒去敲 Google 和中转站（C酱 定）
+export async function spendData(homes, now = Date.now()) {
+  if (SPEND.v && now - SPEND.at < SPEND_TTL) return SPEND.v;
+  const [colab, api] = await Promise.all([colabBalances(homes, now), mediaApiUsage(now)]);
+  SPEND = { at: now, v: { at: new Date(now).toISOString(), colab, api, flow: { error: '未接入：Flow 没有程序接口，积分只在 Flow 网页里看', href: 'https://labs.google/fx/tools/flow' } } };
+  return SPEND.v;
+}
+
+// ---- 片子做到哪了 ----
+const QUEUE_STATE = path.join(HOME, '.cc-connect-maomao', 'data', 'colab-team-queue', 'state.json');   // colab-team-queue 技能写的共享状态
+export function progressData({ queueFile = QUEUE_STATE } = {}) {
+  const q = readJSON(queueFile);
+  const tasks = q ? Object.values(q.tasks || {}) : null;
+  const colabQueue = tasks && tasks.filter(t => t && !['done', 'failed', 'cancelled', 'canceled'].includes(t.status))
+    .map(t => ({ id: t.task_id, title: t.title, status: t.status, owner: t.owner || '', since: t.started_at || t.created_at || '' }));
+  // 待发：z家 发布记录里还有平台没发出去的期
+  const pending = [];
+  try {
+    for (const ep of episodes()) {
+      const ts = getTasks(ep.id);
+      const left = ts.filter(t => !['published', 'skipped'].includes(t.state));
+      if (!ts.length || left.length) pending.push({ id: ep.id, name: String(ep.name || ep.id).split(/[｜|]/)[0].trim(), schedule: ep.schedule || '', left: left.length, total: ts.length });
+    }
+  } catch {}
+  return { colabQueue, pending };
+}

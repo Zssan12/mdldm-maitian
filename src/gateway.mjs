@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-status.mjs';
 import { serviceHealth } from './service-health.mjs';
+import { todoData, spendData, progressData } from './gateway-cards.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
@@ -27,6 +28,7 @@ function cfgOf(config) {
     macName: g.macName || 'Mac mini',
     win: g.win === false ? null : { host: (g.win || {}).host || '100.97.84.11', user: (g.win || {}).user || 'zxy', name: (g.win || {}).name || 'Win3060 笔记本' },   // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
     colabHomes: g.colabHomes || [HOME, path.join(HOME, '.colab-acct2-home')],
+    boardFile: g.boardFile || path.join(bridgeHome, 'team', 'board.jsonl'),   // 桥的任务板（BOARD_DIR）
   };
 }
 
@@ -156,15 +158,17 @@ async function roles(c) {
 // ---- 汇总，带缓存（SSH 和哪吒不必每次刷都打）----
 let CACHE = { at: 0, v: null }, PENDING = null;
 const TTL = 30000;   // 来源：页面 30 秒刷一次，和看板刷新节奏一致
-export async function gatewayData(config) {
+// extra.platforms：web.mjs 的平台登录列表（各号登录体检结果），给「要你动手」卡用
+export async function gatewayData(config, extra = {}) {
   const museJobs = config.muse?.enabled === false ? null : readMuseJobs(config.muse?.bridgeTasksPath || path.join(HOME, 'Applications', 'MuseBridge', 'tasks.json'));   // 本地文件，每次现读不进缓存
   if (CACHE.v && Date.now() - CACHE.at < TTL) return { ...CACHE.v, museJobs };
   if (PENDING) return PENDING;
   const c = cfgOf(config);
   PENDING = (async () => {
-    const [mac, win, servers, rl, services, museQuota] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config),
-      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null)]);
-    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, ...rl };
+    const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config),
+      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes).catch(e => ({ error: e.message }))]);
+    const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile }).catch(e => ({ error: e.message }));
+    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, todo, spend, progress: progressData(), ...rl };
     CACHE = { at: Date.now(), v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });
   return PENDING;
