@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -18,6 +19,7 @@ from pathlib import Path
 import cv2
 
 from . import analyze as A
+from . import hq
 from .breakdown import ask_muse
 from .core import Project, file_sha, now, read_json, run, write_json
 
@@ -156,6 +158,16 @@ def run_stage(p: Project) -> str:
         return 'awaiting_human:成片、标题、封面都备好了，等你在 z家 点「确认发布」'
     ep = episode_by_dir(d)
     if not ep:
+        # 先出 1080 高清终版、留一份上云，发布工程里的成片换成高清版，再登记（用户 11-30「他得先渲染成 1080才能发布 还有就是留一个1080上云」）
+        try:
+            rep = hq.ensure(p, final, Path(plan['cover']), lambda t: p.set_stage('publish', 'running', note=t))
+        except Exception as e:
+            log['entries'].append({'time': now(), 'action': 'hq', 'ok': False, 'error': str(e)[-400:]})
+            write_json(p.a('publish_log.json'), log)
+            return f'failed:出 1080 高清或上云失败：{str(e)[-200:]}'
+        if file_sha(d / '成片.mp4') != rep['hq_sha']:
+            shutil.copyfile(rep['hq'], d / '成片.mp4')
+        log['entries'].append({'time': now(), 'action': 'hq', 'ok': True, 'size': rep['size'], 'cloud': rep['cloud']})
         try:
             out = node('src/hub.mjs', 'plan', str(d))
         except RuntimeError as e:

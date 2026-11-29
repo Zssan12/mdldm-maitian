@@ -176,7 +176,7 @@ export function syncFeedback({ now = Date.now() } = {}, deps = {}) {
 
 // ---------- 页面 ----------
 const FILES = { qa_sheet: ['artifacts/qa_sheet.jpg', 'image/jpeg'], compare: ['artifacts/compare_sheet.jpg', 'image/jpeg'],
-  final: ['assets/render/final.mp4', 'video/mp4'], cover: [null, 'image/png'] };   // 封面在发布工程目录里，路径照 publish_plan.cover
+  final: ['assets/render/final.mp4', 'video/mp4'], hq: ['assets/render/final_1080.mp4', 'video/mp4'], cover: [null, 'image/png'] };   // hq 同 pipeline/autoremake/hq.py HQ_WIDTH   // 封面在发布工程目录里，路径照 publish_plan.cover
 export function taskFile(id, f) {
   const row = getRow(id), spec = FILES[f];
   if (!row || !spec) return null;
@@ -188,7 +188,7 @@ function view(row) {
   const art = artOf(row), st = readJ(path.join(art, 'state.json'), {}).stages || {};
   const qa = readJ(path.join(art, 'qa_report.json')), plan = readJ(path.join(art, 'production_plan.json'));
   const pub = readJ(path.join(art, 'publish_plan.json')), log = readJ(path.join(art, 'publish_log.json')), fb = readJ(path.join(art, 'feedback_report.json'));
-  const confirm = readJ(path.join(art, 'publish_confirm.json'));
+  const confirm = readJ(path.join(art, 'publish_confirm.json')), hq = readJ(path.join(art, 'hq_report.json'));
   const shots = qa ? Object.entries(qa.shots).map(([sid, r]) => {
     const s = r.scores?.[r.adopted] || {}, sh = plan?.shots?.[sid] || {};
     return { id: sid, start: sh.start, end: sh.end, route: sh.route, verdict: r.verdict, adopted: r.adopted, rerolls: (r.rerolls || []).length,
@@ -202,6 +202,7 @@ function view(row) {
     publish: pub?.final_sha ? { copy: pub.copy, platforms: pub.platforms, group: pub.group || null, status: pub.status, episode: log?.episode_id || null,
       confirmed: confirm?.final_sha === pub.final_sha && confirm?.group && confirm.group === projOf(row).publish?.group ? confirm : null } : null,
     group: projOf(row).publish?.group || null,
+    hq: hq?.final_sha && pub?.final_sha === hq.final_sha ? { size: hq.size, cloud: hq.cloud ? hq.cloud[hq.hq] : null } : null,
     feedback: fb?.days && Object.keys(fb.days).length ? { days: fb.days, lessons: fb.lessons || [] } : null,
     files: Object.fromEntries(Object.keys(FILES).map(f => [f, has(f)])) };
 }
