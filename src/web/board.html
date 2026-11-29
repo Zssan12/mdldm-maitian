@@ -4,12 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#f5f5f7">
+<meta name="theme-color" content="#f2f3f7">
 <title>z家</title>
 <meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
 <link rel="icon" href="/static/icon-180.png">
 <link rel="manifest" href="/manifest.webmanifest">
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/mt.css">
 </head>
 <body>
@@ -173,7 +174,7 @@ function drawFans(el, days, marks) {
   const X = (i) => L + (n < 2 ? pw / 2 : i * band);
   const Y = (v) => T + ph - v / top * ph;
   let s = `<svg width="${w}" height="${h}"><defs>${series.map((x, idx) => `<linearGradient id="fg-${idx}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${pColor(x.p)}" stop-opacity=".78"/><stop offset="1" stop-color="${pColor(x.p)}" stop-opacity=".3"/></linearGradient>`).join('')}</defs>`;
-  for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(0,0,0,.07)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--t3)">${fmt(t)}</text>`;
+  for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end" font-size="11" fill="var(--t3)">${fmt(t)}</text>`;
   // 堆叠面积：从下往上按平台叠，总面积 = 粉丝总量
   const acc = days.map(() => 0), pts = series.map(() => []);
   series.forEach((x, si) => days.forEach((d, i) => { const base = acc[i]; acc[i] += x.arr[i] || 0; pts[si].push([X(i), Y(acc[i]), Y(base)]); }));
@@ -181,7 +182,7 @@ function drawFans(el, days, marks) {
     s += `<path d="M${tp.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' L')} L${bp.map(p => `${p[0].toFixed(1)},${p[2].toFixed(1)}`).join(' L')} Z" fill="url(#fg-${si})"/>`; });
   // 总量走势线 + 最新值标签
   s += `<polyline points="${tot.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--t1)" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/>`;
-  s += `<circle cx="${X(n - 1).toFixed(1)}" cy="${Y(tot[n - 1]).toFixed(1)}" r="4" fill="var(--accent)" stroke="#fff" stroke-width="1.5"/><text x="${(X(n - 1) + 8).toFixed(1)}" y="${(Y(tot[n - 1]) + 4).toFixed(1)}" font-size="13" font-weight="700" fill="var(--t1)">${fmt(tot[n - 1])}</text>`;
+  s += `<circle cx="${X(n - 1).toFixed(1)}" cy="${Y(tot[n - 1]).toFixed(1)}" r="4" fill="var(--accent)" stroke="var(--card)" stroke-width="1.5"/><text x="${(X(n - 1) + 8).toFixed(1)}" y="${(Y(tot[n - 1]) + 4).toFixed(1)}" font-size="13" font-weight="700" fill="var(--t1)">${fmt(tot[n - 1])}</text>`;
   drawFans.lastLab = -1e9;
   days.forEach((d, i) => {
     const mk = marks[d], x = X(i);
@@ -557,11 +558,11 @@ function render() {
   };
   const f0 = O.feed[0];
   $('#screen').innerHTML = `
-  <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div>
-    <div class="nav"><a href="/home">总览</a><a class="on" href="/">账号</a><a href="/assets">素材</a><a href="/p#/system">系统</a></div><div class="nav subnav"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div>
+  <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>
+    <div class="nav"><a data-k="home" href="/home">总览</a><a class="on" data-k="acct" href="/">账号</a><div class="subnav open"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div><a data-k="topics" href="/p#/topics">选题</a><a data-k="assets" href="/assets">素材</a><a data-k="system" href="/p#/system">系统</a></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
-    <div class="clock" id="clock"></div></div>
+    <div class="clock" id="clock"></div><button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>
 
   ${groupSectionHTML(O.groups || [], O.accessUrls)}
   ${museSectionHTML(MUSE || O.muse)}

@@ -36,14 +36,15 @@ function navHTML(on, salesOnly) {
   const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/bench', '对标', 'bench'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
   const inAcct = sub.some(x => x[2] === on);
   const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/p#/system', '系统', 'system']];
-  const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" href="${u}">${t}</a>`;
-  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on)).join('')}</div>${inAcct ? `<div class="nav subnav">${sub.map(x => a(x, on)).join('')}</div>` : ''}`;
+  const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" data-k="${k}" href="${u}">${t}</a>`;
+  // 账号的子页面跟在「账号」后面：电脑侧栏常显，手机只在账号里显示成一行
+  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on) + (x[2] === 'acct' ? `<div class="subnav${inAcct ? ' open' : ''}">${sub.map(y => a(y, on)).join('')}</div>` : '')).join('')}</div>`;
 }
 function topbar(O, on) {
   const h = O.health, n = new Date(), [lc, lt] = loginLight(h);
-  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="tag">内容与粉丝监控</div>${navHTML(on, O.siteSalesOnly)}
+  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML(on, O.siteSalesOnly)}
     <div class="lights">${[['ok', '守护进程 运行中'], [h.nas ? 'ok' : 'bad', `发布工程目录 ${h.nas ? '可读' : '读不到'}`], [h.chrome ? 'ok' : 'bad', `专用浏览器 ${h.chrome ? '在线' : '没开'}`], [lc, lt]].map(([c, t]) => `<span class="light ${c}" title="${esc(t)}">${esc(t)}</span>`).join('')}</div>
-    <div class="clock"><small>${n.getMonth() + 1}/${n.getDate()} 周${'日一二三四五六'[n.getDay()]}</small>${pad(n.getHours())}:${pad(n.getMinutes())}</div></div>`;
+    <div class="clock"><small>${n.getMonth() + 1}/${n.getDate()} 周${'日一二三四五六'[n.getDay()]}</small>${pad(n.getHours())}:${pad(n.getMinutes())}</div><button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>`;
 }
 function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1)))); const m = v / p; return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 7.5 ? 7.5 : 10) * p; }
 // 按天的柱图；最后 7 根更亮
@@ -52,8 +53,8 @@ function drawCols(el, rows, unit = '') {
   const value = n => unit === '¥' ? n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : fmt(n);
   const L = 52, R = 6, T = 18, B = 20, n = rows.length, pw = w - L - R, ph = h - T - B, band = pw / n, bw = Math.min(24, Math.max(2, band - 4));
   const top = niceMax(Math.max(...rows.map(r => r.y), 1)), Y = (v) => T + ph - v / top * ph, id = 'g' + Math.random().toString(36).slice(2, 7);
-  let s = `<svg width="${w}" height="${h}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0071e3"/><stop offset="1" stop-color="#0071e3" stop-opacity=".45"/></linearGradient></defs>`;
-  for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(0,0,0,.07)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${unit}${t >= 10000 ? t / 10000 + '万' : fmt(t)}</text>`;
+  let s = `<svg width="${w}" height="${h}"><defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".45"/></linearGradient></defs>`;
+  for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${unit}${t >= 10000 ? t / 10000 + '万' : fmt(t)}</text>`;
   rows.forEach((r, i) => {
     const x = L + i * band + (band - bw) / 2, bh = r.y / top * ph, y = Y(r.y), rr = Math.min(5, bh, bw / 2);
     if (r.y > 0) s += `<path class="bar" style="animation-delay:${i * 14}ms" opacity="${i >= n - 7 ? 1 : .42}" d="M${x.toFixed(1)},${(T + ph).toFixed(1)} V${(y + rr).toFixed(1)} q0,${-rr} ${rr},${-rr} h${(bw - 2 * rr).toFixed(1)} q${rr},0 ${rr},${rr} V${(T + ph).toFixed(1)} Z" fill="url(#${id})"/>`;
@@ -73,11 +74,11 @@ function drawLines(el, series) {
   const L = 52, R = 70, T = 14, B = 22, x0 = Math.min(...all.map(p => p[0])), x1 = Math.max(...all.map(p => p[0])), top = niceMax(Math.max(...all.map(p => p[1]), 1));
   const X = (t) => L + (t - x0) / (x1 - x0) * (w - L - R), Y = (v) => T + (h - T - B) - v / top * (h - T - B);
   let s = `<svg width="${w}" height="${h}">`;
-  for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="rgba(42,54,200,.2)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${t >= 10000 ? t / 10000 + '万' : fmt(t)}</text>`;
+  for (const t of [0, top / 2, top]) s += `<line x1="${L}" x2="${w - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="var(--line)"/><text x="${L - 6}" y="${Y(t) + 4}" text-anchor="end">${t >= 10000 ? t / 10000 + '万' : fmt(t)}</text>`;
   series.forEach((sr, i) => { if (!sr.pts.length) return; const op = Math.max(.3, 1 - i * .17), last = sr.pts[sr.pts.length - 1];
     const baseKey = String(sr.platform || '').split('@')[0];
     const colorKey = Object.hasOwn(PN, baseKey) ? baseKey : (Object.keys(PN).find(k => PN[k] === sr.name) || 'douyin');
-    s += `<polyline points="${sr.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--p-${colorKey})" stroke-opacity="1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="4" fill="var(--p-${colorKey})" stroke="#fff" stroke-width="2" data-tip="${esc(sr.name)}  ${fmt(last[1])}"/><text x="${(X(last[0]) + 8).toFixed(1)}" y="${(Y(last[1]) + 4).toFixed(1)}" style="fill:var(--t2)">${esc(sr.name)}</text>`; });
+    s += `<polyline points="${sr.pts.map(p => X(p[0]).toFixed(1) + ',' + Y(p[1]).toFixed(1)).join(' ')}" fill="none" stroke="var(--p-${colorKey})" stroke-opacity="1" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="4" fill="var(--p-${colorKey})" stroke="var(--card)" stroke-width="2" data-tip="${esc(sr.name)}  ${fmt(last[1])}"/><text x="${(X(last[0]) + 8).toFixed(1)}" y="${(Y(last[1]) + 4).toFixed(1)}" style="fill:var(--t2)">${esc(sr.name)}</text>`; });
   const f = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:00`; };
   s += `<text x="${L}" y="${h - 5}">${f(x0)}</text><text x="${w - R}" y="${h - 5}" text-anchor="end">${f(x1)}</text>`;
   el.innerHTML = s + '</svg>';
