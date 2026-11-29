@@ -12,6 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/mt.css">
+<script src="/static/muse-invite.js"></script>
 </head>
 <body>
 <div class="bgfx"><i></i><i></i><i></i></div>
@@ -468,6 +469,7 @@ function museSectionHTML(muse) {
         <span class="muse-port">${portText}</span>
       </div>
       <div class="muse-foot" title="${esc(a.error || a.note || '')}">${museQuotaText(a)}</div>
+      ${a.quota?.invite ? `<div class="muse-invite">${museInviteBtn(`Muse-${a.slot}`, a.quota.invite)}</div>` : ''}
     </div>`;
   }).join('');
   const poolLabel = s.bridgeUp

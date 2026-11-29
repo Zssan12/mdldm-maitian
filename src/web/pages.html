@@ -18,6 +18,7 @@
 <div class="bgfx"><i></i><i></i><i></i></div>
 <div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
 <script src="/static/mt.js"></script>
+<script src="/static/muse-invite.js"></script>
 <script>
 let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
@@ -710,6 +711,7 @@ function museSystemSectionHTML(muse) {
     if (a.quota) {
       const q = a.quota;
       detailParts.push(`${esc(q.plan || 'Muse')}${q.bonusLeft ? ' · 赠送剩 ' + esc(q.bonusLeft) : ''}`);
+      if (q.invite) detailParts.push(museInviteBtn(`Muse-${a.slot}`, q.invite));
     }
     if (a.totalTasks > 0) detailParts.push(`累计 ${a.completedTasks ?? 0}/${a.totalTasks}`);
     if (a.lastTask) detailParts.push(`最近任务 ${esc(a.lastTask.id)} (${esc(a.lastTask.status)})`);

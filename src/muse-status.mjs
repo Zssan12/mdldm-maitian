@@ -333,6 +333,7 @@ export function museQuotaView(status) {
     bonusUsedPct: a.quota?.additionalUsedPct ?? null,
     bonusLeft: a.quota?.bonusLeft || '',
     fetchedAt: a.quota?.fetchedAt || null,
+    invite: a.quota?.invite || null,
   }));
 }
 
@@ -360,6 +361,8 @@ function normalizeQuota(q) {
     additionalLeft: q.additional_left || '',
     bonusLeft: bonusLeftText(q.additional_left),
     fetchedAt: q.fetched_at ? Math.round(Number(q.fetched_at) * 1000) : null,
+    // 本号邀请码（用户 11-29「muse 邀请码可以也显示在z家吗 就是他们账号里的 方便我邀请别人这样」），MuseBridge 读额度时顺手从邀请面板读
+    invite: q.invite?.code ? { code: String(q.invite.code), usesLeft: q.invite.uses_left ?? null } : null,
   };
 }
 

@@ -558,3 +558,14 @@ td .lg{vertical-align:middle;margin-top:-2px}
 .tile.good .lab::before,.tile.bad .lab::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .tile.good .lab::before{background:var(--ok);box-shadow:0 0 0 3px var(--good-bg)}.tile.bad .lab::before{background:var(--bad);box-shadow:0 0 0 3px var(--crit-bg)}
 .tile.bad{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--crit-line)}.tile.bad .val{color:var(--crit)}
+/* Muse 邀请码一键复制（用户 11-29「muse 邀请码可以也显示在z家吗…方便我邀请别人这样」）：小胶囊，点一下复制 */
+.ivc{display:inline-flex;align-items:center;gap:5px;max-width:100%;margin-top:4px;padding:2px 4px 2px 8px;border:0;border-radius:999px;background:var(--card2);box-shadow:inset 0 0 0 1px var(--line2);font:inherit;font-size:11px;line-height:1.6;color:var(--t3);cursor:pointer;white-space:nowrap;transition:background .15s,box-shadow .15s}
+.ivc b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-weight:650;letter-spacing:.04em;color:var(--t1)}
+.ivc i{font-style:normal;padding:0 7px;border-radius:999px;background:var(--brand);color:#fff;font-size:10.5px}
+.ivc:hover{box-shadow:inset 0 0 0 1px var(--brand)}.ivc:active{transform:scale(.97)}
+td .ivc{margin-top:0;vertical-align:middle}
+.muse-invite{margin-top:6px}.muse-invite .ivc{margin-top:0}
+/* 总览环形格子很窄：只留码和一个复制小图标 */
+.rg .ivc{gap:3px;padding:1px 6px;overflow:hidden}.rg .ivc span{display:none}.rg .ivc b{font-size:11px;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
+.rg .ivc i{padding:0;background:none;color:var(--brand);font-size:0;line-height:1}.rg .ivc i::before{content:"⧉";font-size:11px}
+@media(max-width:600px){.rg .ivc{padding:1px 4px;gap:2px}.rg .ivc b{font-size:10.5px}}
