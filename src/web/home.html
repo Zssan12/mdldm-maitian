@@ -207,11 +207,11 @@ function render() {
   const T = G.todo || {}, tn = (T.waiting || []).length + (T.logins || []).filter(p => p.state === 'out').length + ((T.logins || []).some(p => p.state !== 'out') ? 1 : 0) + (T.expiring || []).length + (T.muse || []).length + (T.flow ? 1 : 0);
   const todo = `<div class="gw-sec"><h2>要你动手</h2><span>${tn ? `<b style="color:var(--warn)">${tn} 件</b> · 点一行去处理` : '没有'}${T.warnDays ? ` · 登录提前 ${T.warnDays} 天提醒` : ''}</span></div>${todoCard(G.todo)}`;
   const cards = `<div class="gw-grid cards2" style="margin-top:14px">${spendCard(G.spend, G)}${progressCard(G.progress, G)}</div>`;
-  app.innerHTML = (O ? topbar(O, 'home') : '') + head + todo + cards + services +
-    `<div class="gw-sec"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}` +
+  const rolesSec = `<div class="gw-sec"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}`;
+  app.innerHTML = (O ? topbar(O, 'home') : '') + head + todo + cards +
     (G.museJobs ? `<div class="gw-sec"><h2>Muse 出视频</h2><span>${G.museJobs.ok ? (G.museJobs.running.length + G.museJobs.queued.length ? `${G.museJobs.running.length} 条在生成 · ${G.museJobs.queued.length} 条排队` : '空闲') : ''}</span></div>${museJobsHTML(G.museJobs, G.museQuota)}` : '') +
     `<div class="gw-sec"><h2>机器</h2><span>${machines.filter(m => m.online).length}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''}</span></div><div class="gw-grid">${machines.map(machineCard).join('')}</div>` +
-    `<div class="gw-sec"><h2>Colab 卡</h2><span>${(G.colab || []).length ? (G.colab.length + ' 张开着') : ''}</span></div>${(G.colab || []).length ? `<div class="gw-grid">${G.colab.map(colabCard).join('')}</div>` : '<div class="panel gw-empty">现在没有开着的 Colab 卡</div>'}`;
+    `<div class="gw-sec"><h2>Colab 卡</h2><span>${(G.colab || []).length ? (G.colab.length + ' 张开着') : ''}</span></div>${(G.colab || []).length ? `<div class="gw-grid">${G.colab.map(colabCard).join('')}</div>` : '<div class="panel gw-empty">现在没有开着的 Colab 卡</div>'}` + services + rolesSec;
 }
 async function load() {
   try {
