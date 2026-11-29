@@ -190,9 +190,9 @@ async function fetchXhs(acc) {
 }
 // 在 z家 专用浏览器里打开对应平台网页版，让人扫码登录（抖音、小红书看别人主页要登录）
 export const LOGIN_URLS = { bilibili: 'https://passport.bilibili.com/login', douyin: 'https://www.douyin.com/', xhs: 'https://www.xiaohongshu.com/explore' };
-export async function openLogin(platform) {
+export async function openLogin(platform, { force = false } = {}) {
   const drv = await import('./driver.mjs');
-  await drv.openTargetLogin(browserTarget(platform), [LOGIN_URLS[platform]]);
+  await drv.openTargetLogin(browserTarget(platform), [LOGIN_URLS[platform]], { force });
 }
 const FETCH = { bilibili: fetchBilibili, douyin: fetchDouyin, xhs: fetchXhs };
 
