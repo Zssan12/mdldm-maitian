@@ -24,7 +24,7 @@ const art = (id) => path.join(dir, 'tasks', `remake-${id}`, 'artifacts');
 const put = (id, name, v) => { fs.mkdirSync(art(id), { recursive: true }); fs.writeFileSync(path.join(art(id), name), JSON.stringify(v)); };
 
 test('对标作品一键建任务：project.json 只换原片、人物和门槛照模板；跑到发布停下等确认', async () => {
-  const sp = fakeSpawn(3, () => {
+  const sp = fakeSpawn(0, () => {
     put(1, 'state.json', { stages: { edit: { status: 'completed' }, publish: { status: 'awaiting_human', note: '等你在 z家 点「确认发布」' } } });
     put(1, 'publish_plan.json', { final_sha: 'aaa', platforms: ['douyin'], copy: { douyin: { title: '标题', body: '正文', topics: ['猫'] } } });
   });
@@ -45,7 +45,7 @@ test('确认发布只认当前这版成片：写确认文件并续跑', async ()
   put(1, 'publish_plan.json', { final_sha: 'bbb', platforms: ['douyin'], copy: {} });
   const sp = fakeSpawn(0);
   const r = R.start(1, [], { spawnFn: sp }); await r.job;   // 先结束上一个进程
-  R.confirmPublish(1, 'z家', { spawnFn: fakeSpawn(3) });
+  R.confirmPublish(1, 'z家', { spawnFn: fakeSpawn(0) });
   const c = JSON.parse(fs.readFileSync(path.join(art(1), 'publish_confirm.json'), 'utf8'));
   assert.equal(c.final_sha, 'bbb');
   assert.ok(R.tasksView().tasks[0].publish.confirmed);

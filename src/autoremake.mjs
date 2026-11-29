@@ -14,7 +14,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 来源：流水线的环顺序和名字，同 pipeline/autoremake/core.py STAGES
 export const STAGES = [['source', '选源'], ['breakdown', '拆解'], ['plan', '规划'], ['produce', '生产'], ['qa', '质检'], ['edit', '剪辑'], ['publish', '发布'], ['feedback', '回流']];
 // 来源：流水线 CLI 退出码（pipeline/README.md）：0 跑完、1 某环失败、2 预检 blocked、3 某环等人
-const EXIT = { 0: ['done', '跑完了'], 1: ['failed', '有一环失败了'], 2: ['failed', '开跑前预检没过'], 3: ['waiting', '等你'] };
+const EXIT = { 0: ['done', '跑完了'], 1: ['failed', '有一环失败了'], 2: ['failed', '开跑前预检没过'] };
 // 来源：复盘看第 1/3/7 天（review.mjs due）
 const FEEDBACK_DAYS = [1, 3, 7];
 // 来源：沿用 benchmark.mjs / traffic-alerts.mjs 的 DAY_MS，一整天的毫秒数
@@ -97,8 +97,9 @@ export function start(id, extra = [], { spawnFn = spawn } = {}) {
   const done = new Promise((ok) => {
     child.on('error', (e) => { setRow(row.id, { state: 'failed', detail: '起不来：' + e.message }); ok(); });
     child.on('exit', (code) => {
-      const [state, what] = EXIT[code] || ['failed', `退出码 ${code}`];
       const st = readJ(path.join(artOf(row), 'state.json'), {}).stages || {};
+      const waiting = code === 0 && STAGES.some(([k]) => st[k]?.status === 'awaiting_human');   // 停下等人确认时流水线正常退出 0，等不等人看 state
+      const [state, what] = waiting ? ['waiting', '等你'] : EXIT[code] || ['failed', `退出码 ${code}`];
       const at = STAGES.find(([k]) => ['awaiting_human', 'failed'].includes(st[k]?.status));
       setRow(row.id, { state, detail: at ? `${what}：${at[1]}——${st[at[0]].note || st[at[0]].status}` : what });
       ok();

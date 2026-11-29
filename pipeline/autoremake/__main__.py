@@ -51,7 +51,7 @@ def cmd_run(p: Project, until: str | None) -> int:
         status, _, note = res.partition(':')
         p.set_stage(s, status, note=note, fingerprint=fingerprint(p, s))
         if status == 'awaiting_human':
-            return 3
+            return 0   # 停下等人确认不是失败：状态已写进 state.json，调用方读 state 判「等你」
         if status == 'failed':
             return 1
         if s == until:
