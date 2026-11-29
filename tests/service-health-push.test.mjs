@@ -62,3 +62,15 @@ test('只在坏了和恢复时各推一次，状态没变不重发', async () =>
   assert.match(sent[0], /坏了：素材同步[\s\S]*几点起：11-29 13:01[\s\S]*错误：素材服务连不上/);
   assert.match(sent[1], /恢复了：素材同步[\s\S]*约 10 分钟/);
 });
+
+test('带 mention 的项坏了和恢复时推送开头 @ 真人', async () => {
+  const sent = [];
+  const notifyFn = async (t) => { sent.push(t); };
+  const r = (state) => [{ id: 'inspiration-push-test', name: '灵感收藏箱', state, lastSuccessAt: '', error: state === 'bad' ? '收藏箱连不上：fetch failed' : '', mention: '42' }];
+  await pushHealthChanges(r('ok'), { now: Date.now(), notifyFn });
+  await pushHealthChanges(r('bad'), { now: Date.now() + 60e3, notifyFn });
+  await pushHealthChanges(r('ok'), { now: Date.now() + 6 * 60e3, notifyFn });
+  assert.equal(sent.length, 2);
+  assert.match(sent[0], /^<@42> 🔴 z家服务坏了：灵感收藏箱/);
+  assert.match(sent[1], /^<@42> 🟢 z家服务恢复了：灵感收藏箱/);
+});

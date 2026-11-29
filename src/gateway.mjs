@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-status.mjs';
 import { serviceHealth } from './service-health.mjs';
-import { todoData, spendData, progressData } from './gateway-cards.mjs';
+import { todoData, spendData, progressData, closedLoginKeys } from './gateway-cards.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
@@ -167,7 +167,7 @@ export async function gatewayData(config, extra = {}) {
   PENDING = (async () => {
     const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes).catch(e => ({ error: e.message }))]);
-    const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile }).catch(e => ({ error: e.message }));
+    const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile, skip: closedLoginKeys(config) }).catch(e => ({ error: e.message }));
     const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, todo, spend, progress: progressData(), ...rl };
     CACHE = { at: Date.now(), v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });

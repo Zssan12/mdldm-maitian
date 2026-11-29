@@ -76,6 +76,13 @@ test('groups validation, duplicate-account guard, applyGroupToPlatforms, and one
   // applyGroupToPlatforms remaps generic keys to group targets
   const mapped = applyGroupToPlatforms(nextCfg, { douyin: { title: 'a' }, xhs: { title: 'b' }, bilibili: { title: 'c' } }, 'tech');
   assert.deepEqual(Object.keys(mapped).sort(), ['bilibili@tech', 'douyin@tech', 'xhs@tech']);
+
+  // 这组没开的平台（号在账号表里关了）：发片跳过，不落到别的号上
+  const closed = { ...nextCfg, bilibiliAccounts: nextCfg.bilibiliAccounts.map(a => a.id === 'tech' ? { ...a, enabled: false } : a) };
+  const part = applyGroupToPlatforms(closed, { douyin: { title: 'a' }, xhs: { title: 'b' }, bilibili: { title: 'c' } }, 'tech');
+  assert.deepEqual(Object.keys(part).filter(k => !part[k].skip).sort(), ['douyin@tech', 'xhs@tech']);
+  assert.equal(part.bilibili.skip, true);
+  assert.deepEqual(groupTargetIds(closed, 'tech').sort(), ['douyin@tech', 'xhs@tech']);
 });
 
 test('Web API & UI render matrix groups, xhs accounts, traffic filter, and /p?key redirect safely', async (t) => {

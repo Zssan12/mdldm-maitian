@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#f1f0f7">
+<meta name="theme-color" content="#f4f3ef">
 <title>z家</title>
 <meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -18,6 +18,7 @@
 <div class="bgfx"><i></i><i></i><i></i></div>
 <div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
 <script src="/static/mt.js"></script>
+<script src="/static/muse-invite.js"></script>
 <script>
 let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
@@ -495,7 +496,7 @@ function vGroups() {
   const data = G || { groups: O.groups || [], availableAccounts: { douyin: [], xhs: [], bilibili: [] }, accessUrls: O.accessUrls };
   const groups = data.groups || [], avail = data.availableAccounts || {};
   const stChip = (s) => {
-    if (s.disabled) return '<span class="st-chip off"><i>–</i>已停用</span>';
+    if (s.disabled) return '<span class="st-chip off"><i>–</i>没开</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
     if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
     if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
@@ -505,6 +506,8 @@ function vGroups() {
     <div class="ph">
       <h3>${esc(g.name)}</h3>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
+      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字" aria-label="改分组名字"></button>
+      <span class="g-plats" role="group" aria-label="${esc(g.name)}开启的平台"><i>开启的平台</i>${(g.slots || []).filter(s => ['douyin', 'xhs', 'bilibili'].includes(s.platform)).map(s => `<button type="button" class="g-plat${s.disabled ? '' : ' on'}" aria-pressed="${s.disabled ? 'false' : 'true'}" data-plat-toggle="${esc(s.platform)}" data-acc="${esc(s.accountId)}" data-on="${s.disabled ? '1' : '0'}" data-label="${esc(g.name)}的${esc(s.platformName)}" title="${s.disabled ? '点一下打开' : '点一下关掉：关掉后这个号不体检、不提醒登录、不发布'}">${esc(s.platformName)}</button>`).join('')}</span>
       <span class="note">${esc(g.note || g.id)}</span>
       <div class="btns" style="margin-left:12px">
         ${abtn({ type: 'doctor', group: g.id }, '检查本组')}
@@ -512,7 +515,7 @@ function vGroups() {
       </div>
     </div>
     <div class="tw"><table><thead><tr><th>平台</th><th>绑定账号</th><th>核对昵称</th><th>登录状态</th><th class="n">粉丝</th><th class="n">作品</th><th class="n">累计播放</th><th>操作</th></tr></thead><tbody>
-      ${(g.slots || []).map(s => `<tr>
+      ${(g.slots || []).map(s => `<tr${s.disabled ? ' class="g-off"' : ''}>
         <td>${logo(s.targetId)}${esc(s.platformName)}</td>
         <td><b>${esc(s.name)}</b> <small>${esc(s.targetId)}</small></td>
         <td>${esc(s.verifiedNickname || s.nickname || s.uid || '–')}</td>
@@ -520,7 +523,7 @@ function vGroups() {
         <td class="n">${s.followers == null ? '–' : fmt(s.followers)}</td>
         <td class="n">${s.videosCount ? fmt(s.videosCount) : '–'}</td>
         <td class="n">${s.viewsTotal == null ? '–' : fmt(s.viewsTotal)}</td>
-        <td><div class="btns">${abtn({ type: 'doctor', platform: s.targetId }, '检查')}${abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
+        <td><div class="btns">${s.disabled ? '<span class="g-offnote">没开，不体检不发布</span>' : abtn({ type: 'doctor', platform: s.targetId }, '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
       </tr>`).join('')}
     </tbody></table></div>
   </div>`).join('') || '<div class="panel empty" style="height:100px">还没有矩阵分组，可以在下面一键创建</div>';
@@ -539,8 +542,10 @@ function vGroups() {
     </div>
   </fieldset>`).join('');
 
-  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。</p>
+  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。每组可以只开一部分平台：点名字旁那排平台小开关。</p>
+  <div class="btns group-quick"><button type="button" class="btn pri" data-jump="group-new">＋ 新建分组</button><button type="button" class="btn" data-jump="group-move">把号挪到别的组</button></div>
   ${groupCards}
+  <span id="group-new"></span>
   ${sec('一键新建矩阵组（自动配齐独立 抖音 + 小红书 + B站 账号）')}
   <div class="panel"><form id="group-provision-form" class="group-edit-row" style="border-top:0;padding-top:0">
     <label>新分组 ID（英文/数字）<input name="pId" placeholder="如 tech" maxlength="48" required></label>
@@ -549,7 +554,8 @@ function vGroups() {
     <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
     <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
   </form></div>
-  ${sec('编辑现有分组绑定')}
+  <span id="group-move"></span>
+  ${sec('编辑现有分组：名字、定位、绑定的号', '挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存（一个号同时只能在一个组）')}
   <div class="panel"><form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
     <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button><button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
   </form></div>`;
@@ -712,6 +718,7 @@ function museSystemSectionHTML(muse) {
     if (a.quota) {
       const q = a.quota;
       detailParts.push(`${esc(q.plan || 'Muse')}${q.bonusLeft ? ' · 赠送剩 ' + esc(q.bonusLeft) : ''}`);
+      if (q.invite) detailParts.push(museInviteBtn(`Muse-${a.slot}`, q.invite));
     }
     if (a.totalTasks > 0) detailParts.push(`累计 ${a.completedTasks ?? 0}/${a.totalTasks}`);
     if (a.lastTask) detailParts.push(`最近任务 ${esc(a.lastTask.id)} (${esc(a.lastTask.status)})`);
@@ -1187,6 +1194,7 @@ document.addEventListener('click', async (e) => {
     finally { ab.disabled = false; }
     return;
   }
+  const jump = e.target.closest('[data-jump]'); if (jump) { document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
   const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; await render(); return; }
   const cu = e.target.closest('[data-copy-url]'); if (cu) { try { await navigator.clipboard.writeText(cu.dataset.copyUrl); toast('已复制网址'); } catch {} return; }
   const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
@@ -1405,5 +1413,6 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 </script>
+<script src="/static/gedit.js"></script>
 </body>
 </html>

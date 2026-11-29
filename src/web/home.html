@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#f1f0f7">
+<meta name="theme-color" content="#f4f3ef">
 <title>z家 · 总览</title>
 <meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -15,7 +15,7 @@
 <style>
 .gw-head{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:0 2px 16px}.gw-head .h1{margin:0}.gw-head time{font-size:12px;color:var(--t3)}
 .gw-head .btns{margin-left:auto}
-.gw-sec{display:flex;align-items:baseline;gap:10px;margin:26px 2px 10px;scroll-margin-top:70px}.gw-sec h2{flex:none;white-space:nowrap;margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.gw-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--brand)}.gw-sec span{font-size:12px;color:var(--t3)}
+.gw-sec{display:flex;align-items:baseline;gap:10px;margin:34px 2px 12px;scroll-margin-top:70px}.gw-sec h2{flex:none;white-space:nowrap;margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.gw-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--hot)}.gw-sec span{font-size:12px;color:var(--t3)}
 .kpi{position:relative;display:flex;flex-direction:column;gap:2px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;min-width:0;transition:box-shadow .2s,transform .2s}
 .kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
 .kpi>span:first-child{font-size:12.5px;color:var(--t2);font-weight:500}
@@ -127,6 +127,7 @@
 <div class="bgfx"><i></i><i></i><i></i></div>
 <div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
 <script src="/static/mt.js"></script>
+<script src="/static/muse-invite.js"></script>
 <script>
 const GB = (n) => n == null ? '–' : n >= 1e12 ? (n / 1e12).toFixed(1) + ' TB' : (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
 const dur = (s) => s == null ? '' : s >= 86400 ? Math.floor(s / 86400) + ' 天' : s >= 3600 ? Math.floor(s / 3600) + ' 小时' : Math.max(1, Math.round(s / 60)) + ' 分钟';
@@ -214,10 +215,11 @@ const reloginBtn = (slot) => `<button type="button" class="btn sm" data-muse-rel
 function museQuotaHTML(list) {
   if (!list) return '<div class="mq"><div class="mq-h"><b>每个号赠送额度</b></div><div class="qnote">读不到账号池额度</div></div>';
   const cells = list.map(a => {
-    if (MUSE_OUT.has(a.loginState)) return `<div class="rg">${ring(0, { tone: 'low', mid: '!' })}<b>${esc(a.label)}</b><small class="mq-out">${esc(a.loginLabel || '掉登录')}</small>${reloginBtn(a.slot)}</div>`;
-    if (!a.bonusLeft) return rgOff(a.label, '还没读到');
+    const iv = museInviteBtn(a.label, a.invite);
+    if (MUSE_OUT.has(a.loginState)) return `<div class="rg">${ring(0, { tone: 'low', mid: '!' })}<b>${esc(a.label)}</b><small class="mq-out">${esc(a.loginLabel || '掉登录')}</small>${reloginBtn(a.slot)}${iv}</div>`;
+    if (!a.bonusLeft) return rgOff(a.label, '还没读到').replace(/<\/div>$/, iv + '</div>');
     const left = a.bonusUsedPct == null ? 100 : Math.max(0, 100 - a.bonusUsedPct);
-    return leftRing(left, esc(a.label), `剩 ${esc(a.bonusLeft)}`, `${a.label} 赠送剩 ${a.bonusLeft}${a.bonusUsedPct != null ? '，用了 ' + a.bonusUsedPct + '%' : ''}`);
+    return leftRing(left, esc(a.label), `剩 ${esc(a.bonusLeft)}`, `${a.label} 赠送剩 ${a.bonusLeft}${a.bonusUsedPct != null ? '，用了 ' + a.bonusUsedPct + '%' : ''}`).replace(/<\/div>$/, iv + '</div>');
   }).join('');
   const full = list.filter(a => a.bonusUsedPct != null && a.bonusUsedPct >= 100).length;
   const at = Math.max(0, ...list.map(a => a.fetchedAt || 0));
@@ -429,10 +431,10 @@ function render() {
     ${m ? kpi('#sec-muse', 'Muse 出视频', mOk ? m.running.length : '–', '条在生成', mOk ? `排队 ${m.queued.length} · 出片 ${m.today.videos}${m.today.failed ? ` · <em>败 ${m.today.failed}</em>` : ''}` : '任务记录读不到', mOk && m.running.length ? 'live' : '') : ''}
     ${qs.length ? kpi('#sec-quota', '最紧的额度', qs[0][1], '% 剩余', `${esc(qs[0][0])} · 共 ${qs.length} 项`, tone(qs[0][1]) === 'low' ? 'bad' : tone(qs[0][1]) === 'mid' ? 'warn' : '', ring(qs[0][1], { tone: tone(qs[0][1]), size: 'sm' })) : ''}
     ${kpi('#sec-machines', '机器', `${online}<u>/${machines.length}</u>`, '在线', G.servers == null ? '<em>服务器监控没连上</em>' : colab.length ? `Colab 开 ${colab.length} 张卡` : 'Colab 没有开着的卡', online < machines.length ? 'bad' : '', pips(online, machines.length, '', machines.length - online))}
-    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染', svcBad ? 'bad' : '', pips(svcs.length - svcBad, svcs.length, '', svcBad)) : ''}
+    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染、收藏箱', svcBad ? 'bad' : '', pips(svcs.length - svcBad, svcs.length, '', svcBad)) : ''}
     ${kpi('#sec-roles', '角色', `${busy}<u>/${rs.length}</u>`, '在忙', red ? `<em>${red} 个额度用完</em>` : `${rs.length - busy} 个没在做事`, red ? 'bad' : '', pips(busy, rs.length, 'u', red))}</div>`;
   const sec = (id, title, note) => `<div class="gw-sec" id="${id}"><h2>${title}</h2><span>${note}</span></div>`;
-  const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
+  const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量、渲染排队和收藏箱') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
   const rolesSec = sec('sec-roles', '角色', `${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}`) + roles;
   app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +

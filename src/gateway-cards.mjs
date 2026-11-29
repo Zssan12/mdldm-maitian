@@ -43,14 +43,23 @@ async function cookieExpiries(dir) {
 }
 
 // 每个 CCBagB 号 × 每个平台：找得到登录凭证的才列（没凭证 = 没登录过，由登录体检报未登录）
-export async function loginExpiries({ profiles = ccbagProfiles(), now = Date.now(), readCookies = cookieExpiries } = {}) {
+// 分组里关掉的平台号（账号表里 enabled:false 的那条，用户 11-29 21:20「我要能选择开启一些平台」）：登录到期也不提醒。
+// 到期表按 CCBagB 号名记（bilibili@号2），所以用账号表里的 CCBagB 号名或名字去对
+export function closedLoginKeys(cfg = {}) {
+  const out = new Set();
+  for (const [p, key] of [['douyin', 'douyinAccounts'], ['xhs', 'xhsAccounts'], ['bilibili', 'bilibiliAccounts']]) {
+    for (const a of Array.isArray(cfg[key]) ? cfg[key] : []) if (a && (a.enabled === false || a.removed) && (a.ccbagAccount || a.name)) out.add(`${p}@${a.ccbagAccount || a.name}`);
+  }
+  return out;
+}
+export async function loginExpiries({ profiles = ccbagProfiles(), now = Date.now(), readCookies = cookieExpiries, skip = new Set() } = {}) {
   const rows = [];
   for (const p of profiles) {
     const cs = await readCookies(p.dir);
     for (const [pid, s] of Object.entries(SESSION)) {
       let hit = null;
       for (const [host, name] of s.cookies) { hit = cs.find(c => c.name === name && c.host.replace(/^\./, '').endsWith(host)); if (hit) break; }
-      if (!hit) continue;
+      if (!hit || skip.has(`${pid}@${p.name}`)) continue;
       const daysLeft = hit.exp == null ? null : (hit.exp - now) / DAY;
       const state = daysLeft == null ? 'ok' : daysLeft <= 0 ? 'expired' : daysLeft <= EXPIRY_WARN_DAYS ? 'soon' : 'ok';
       rows.push({ id: `${pid}@${p.name}`, platform: pid, account: p.name, name: `${s.label} · ${p.name}`, expiresAt: hit.exp ? new Date(hit.exp).toISOString() : '', daysLeft: daysLeft == null ? null : Math.floor(daysLeft), state });
@@ -95,8 +104,8 @@ export function waitingForUser(boardFile) {
   return out;
 }
 
-export async function todoData({ platforms = [], museQuota = null, boardFile } = {}) {
-  const expiry = await loginExpiries().catch(() => []);
+export async function todoData({ platforms = [], museQuota = null, boardFile, skip } = {}) {
+  const expiry = await loginExpiries({ skip }).catch(() => []);
   const logins = platforms.filter(p => !p.disabled && (p.state === 'out' || p.state === 'unknown'))
     .map(p => ({ id: p.id, name: p.name, state: p.state, reason: p.reason || '', href: '/p#/system' }));
   const expiring = expiry.filter(r => r.state !== 'ok' && r.platform !== 'google').map(r => ({ ...r, href: '/p#/system' }));
