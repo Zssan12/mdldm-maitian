@@ -69,7 +69,7 @@ test('回流：发出去第 1 天的数据写进库表和 feedback_report，第 
   upsertEpisode({ id: 'ep1', episode: 1, name: '黑猫复刻', dir: '/d', schedule: new Date(t0).toISOString() });
   setTask('ep1', 'douyin', 'published', '已发');
   db.prepare('INSERT INTO metrics (day, episode_id, platform, views, likes, comments, favorites, shares) VALUES (?,?,?,?,?,?,?,?)')
-    .run(new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), 'ep1', 'douyin', 1234, 56, 7, 8, 9);
+    .run(new Date(t0 + 864e5 + 8 * 3600e3).toISOString().slice(0, 10), 'ep1', 'douyin', 1234, 56, 7, 8, 9);
   put(1, 'publish_log.json', { episode_id: 'ep1', entries: [] });
   assert.deepEqual(R.syncFeedback(), ['1:1']);
   const fb = JSON.parse(fs.readFileSync(path.join(art(1), 'feedback_report.json'), 'utf8'));

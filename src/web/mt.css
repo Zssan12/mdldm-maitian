@@ -569,13 +569,13 @@ td .lg{vertical-align:middle;margin-top:-2px}
 .rm-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--fill);color:var(--t2);white-space:nowrap}
 .rm-chip.ok{background:var(--good-bg);color:var(--good)}.rm-chip.wait{background:var(--warn-bg);color:var(--warn)}.rm-chip.bad{background:var(--crit-bg);color:var(--crit)}.rm-chip.run{background:var(--accent-bg);color:var(--accent)}
 /* 主导 AI 身份栏 */
-.rm-owner-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 12px;border-radius:13px;background:var(--card2);box-shadow:inset 0 0 0 1px var(--line)}
+.rm-owner-bar{display:flex;align-items:center;gap:10px;flex-wrap:nowrap;padding:9px 12px;border-radius:13px;background:var(--card2);box-shadow:inset 0 0 0 1px var(--line)}
 .rm-avatar{position:relative;flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px;letter-spacing:-.02em;background:linear-gradient(135deg,var(--av1,#f97316),var(--av2,#f43f5e));box-shadow:0 4px 12px -4px rgba(0,0,0,.35)}
 .rm-avatar.sm{width:22px;height:22px;font-size:11px;box-shadow:none}
 .rm-avatar-dot{position:absolute;right:-1px;bottom:-1px;width:9px;height:9px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 2px var(--card2)}
 .rm-avatar-dot.busy{background:var(--busy)}
 .rm-avatar-dot.off{background:var(--idle)}
-.rm-owner-info{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;font-size:12.5px;color:var(--t2)}
+.rm-owner-info{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0;flex:1;font-size:12.5px;color:var(--t2)}
 .rm-owner-name{font-size:13.5px;font-weight:700;color:var(--t1);display:inline-flex;align-items:center;gap:5px}
 .rm-owner-role{font-size:10.5px;font-weight:650;padding:1px 6px;border-radius:999px;background:var(--warn-bg);color:var(--warn)}
 .rm-pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;font-size:11.5px;background:var(--fill);color:var(--t2);box-shadow:inset 0 0 0 1px var(--line);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -656,6 +656,9 @@ td .lg{vertical-align:middle;margin-top:-2px}
 .rm-shot-edit{border:0;padding:2px 8px;border-radius:7px;background:var(--fill);color:var(--t2);font:inherit;font-size:11.5px;cursor:pointer;transition:background .15s,color .15s}
 .rm-shot-edit:hover{background:var(--accent-bg);color:var(--accent)}
 .rm-pub{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:16px;align-items:start}
+.rm-pub.no-video{grid-template-columns:1fr}
+:root[data-theme=dark] .rm-tl-item,:root[data-theme=dark] .rm-textarea,:root[data-theme=dark] .rm-dropzone{background:var(--card3)}
+:root[data-theme=dark] .rm-comp-field select{background:var(--card3)}
 .rm-video{width:100%;aspect-ratio:9/16;max-height:520px;border-radius:14px;background:#000;object-fit:contain}
 .rm-pubside{display:flex;flex-direction:column;gap:10px;min-width:0}
 .rm-copy{padding:12px 14px;border-radius:12px;background:var(--card2);box-shadow:inset 0 0 0 1px var(--line);display:flex;flex-direction:column;gap:6px}
@@ -688,7 +691,7 @@ td .lg{vertical-align:middle;margin-top:-2px}
  .rm-step-actor{font-size:10px;padding:1px 4px}
  .rm-pub{grid-template-columns:1fr}.rm-video{max-height:420px}.rm-days{grid-template-columns:1fr}
  .rm-redo{opacity:.85;width:20px;height:20px;top:3px;right:3px}
- .rm-owner-bar{padding:8px 10px;gap:8px}
+ .rm-owner-bar{padding:9px 10px;gap:9px;align-items:flex-start}
  .rm-state{width:100%;justify-content:flex-start}
  .rm-composer{padding:12px}
  .rm-comp-foot{flex-direction:column;align-items:stretch}
