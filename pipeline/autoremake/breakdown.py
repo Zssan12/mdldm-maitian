@@ -122,7 +122,9 @@ def rea_methods(p: Project, video: Path) -> tuple[list[dict], dict, list[float]]
         # 没有人工复核的答案就让 Muse 看图答（z家 一键复刻要自动跑到待发，不能停在这里等人）
         if not (out / 'review_tasks.json').is_file():
             run([REA, 'review', out])
-        if not (out / 'review_answers.json').is_file():
+        # rea-video review 会先写一份空答案模板（by 为空、image_source 没填），有人或 Muse 答过的才算数
+        prev = read_json(out / 'review_answers.json', {}) or {}
+        if not any(a.get('image_source') not in (None, '', 'unknown') for a in prev.get('shots', [])):
             write_json(out / 'review_answers.json', auto_review(out))
             p.decide('breakdown', 'auto_review', '没有人工复核答案，Muse 看每镜关键帧判制作方式', answers=str(out / 'review_answers.json'))
         ans = read_json(out / 'review_answers.json')
