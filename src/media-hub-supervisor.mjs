@@ -43,21 +43,37 @@ async function healthOk(host, port) {
   }
 }
 
-async function stopPidFileIfAny(pidFile, label, log) {
-  if (!fs.existsSync(pidFile)) return;
+function alive(pid) {
+  try { process.kill(pid, 0); return true; } catch { return false; }
+}
+
+// 旧素材进程要真退了才放行拉新的：11-29 13:04 守护重启时旧进程 13:04:32 收 SIGTERM、13:04:47 才退（SIGKILL 也没让它更快），
+// 原来只等 3 秒就照拉新进程，新进程撞 8790 端口 EADDRINUSE 退出，到下一轮保活（5 分钟）前素材服务一直连不上
+const TERM_GRACE_MS = 3000;   // 来源：沿用原来 SIGTERM 后等 15×200ms
+const OLD_EXIT_WAIT_MS = 20000;   // 来源：沿用 launchd 默认 ExitTimeOut 20 秒；实测 11-29 旧进程 15 秒才退
+
+/** 按 pid 文件停掉旧进程；进程确实退了（或本来就不在）返回 true，等满仍没退返回 false 且保留 pid 文件。 */
+export async function stopPidFileIfAny(pidFile, label, log, { termGraceMs = TERM_GRACE_MS, exitWaitMs = OLD_EXIT_WAIT_MS } = {}) {
+  if (!fs.existsSync(pidFile)) return true;
   let pid = 0;
   try { pid = Number(fs.readFileSync(pidFile, 'utf8').trim()); } catch {}
-  if (pid > 1) {
-    try {
-      process.kill(pid, 'SIGTERM');
-      for (let i = 0; i < 15; i++) {
-        await new Promise(r => setTimeout(r, 200));
-        try { process.kill(pid, 0); } catch { break; }
-      }
-      log(`已接管并停止${label} (pid ${pid})`);
-    } catch {}
+  if (pid > 1 && alive(pid)) {
+    const t0 = Date.now();
+    try { process.kill(pid, 'SIGTERM'); } catch {}
+    let killed = false;
+    while (alive(pid) && Date.now() - t0 < exitWaitMs) {
+      if (!killed && Date.now() - t0 >= termGraceMs) { try { process.kill(pid, 'SIGKILL'); } catch {} killed = true; }
+      await new Promise(r => setTimeout(r, 200));
+    }
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    if (alive(pid)) {
+      log(`${label} (pid ${pid}) 停了 ${secs} 秒还没退出，端口还占着，这次先不拉新的`);
+      return false;
+    }
+    log(`已接管并停止${label} (pid ${pid}，用时 ${secs} 秒)`);
   }
   try { fs.unlinkSync(pidFile); } catch {}
+  return true;
 }
 
 /**
@@ -76,8 +92,8 @@ export async function startMediaHubSupervisor(config = {}, { log = console.log, 
     if (stopping) return false;
     if (starting) return starting;
     starting = (async () => {
-      await stopPidFileIfAny(path.join(cfg.hubHome, 'server.pid'), '旧独立媒体素材进程', log);
-      await stopPidFileIfAny(supPidFile, '上次托管的媒体素材进程', log);
+      if (!await stopPidFileIfAny(path.join(cfg.hubHome, 'server.pid'), '旧独立媒体素材进程', log)) return false;
+      if (!await stopPidFileIfAny(supPidFile, '上次托管的媒体素材进程', log)) return false;
       if (await healthOk(cfg.host, cfg.port)) {
         log(`媒体素材服务已在线：http://${cfg.host}:${cfg.port}`);
         return true;
