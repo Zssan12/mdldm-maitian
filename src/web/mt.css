@@ -595,3 +595,30 @@ td .ivc{margin-top:0;vertical-align:middle}
 tr.g-off td:not(:last-child){opacity:.45}.g-offnote{font-size:12px;color:var(--t3)}
 .group-slot.g-off{opacity:.55;box-shadow:none;background:transparent;outline:1px dashed var(--line2);outline-offset:-1px}
 .group-quick{margin:0 0 var(--gap)}
+/* v12 深色专项（用户 11-29 21:46「夜间模式还是丑了点 看看针对性优化下」）。看图找到的毛病：底和卡片只差一点分不出层、卡片里的小块比页面底还黑像挖了洞、顶上蓝橙光晕在黑底上发脏发棕、橙色提醒卡是一块脏棕色、按钮全是硬白边、占用条是发白的灰、环和条的渐变尾端太暗、小字太暗。
+   改法：中性炭黑底，越靠上的层越亮；光晕只留一点蓝；提醒只留橙边和顶上一抹；按钮改成半透明填充；环和条在深色下用更亮的同色；小字提亮 */
+:root[data-theme=dark]{
+ --bg:#0d0e11;--card:#17191e;--card2:#1f2228;--card3:#2c3038;--side-bg:rgba(23,25,30,.84);
+ --t1:#f3f4f6;--t2:#b6bcc8;--t3:#868d9b;--line:rgba(255,255,255,.085);--line2:rgba(255,255,255,.15);--fill:rgba(255,255,255,.055);--fill2:rgba(255,255,255,.1);
+ --accent:#82b1ff;--accent-h:#a5c7ff;--accent-bg:rgba(88,142,255,.16);--accent-line:rgba(110,160,255,.38);--pri:#3b7dff;--brand:linear-gradient(135deg,#4f8fff,#2f66e8);--hot:#ff9147;--busy:#ff9147;
+ --info:#8fb8ff;--info-bg:rgba(88,142,255,.15);--good:#4fdba2;--good-bg:rgba(52,211,153,.12);--warn:#ffab6b;--warn-bg:rgba(255,145,71,.12);--warn-line:rgba(255,145,71,.42);--crit:#ff7a93;--crit-bg:rgba(255,95,130,.13);--crit-line:rgba(255,95,130,.45);
+ --idle:#4b515d;
+ --g-ok:linear-gradient(90deg,#86b8ff,#3b7dff);--g-u:linear-gradient(90deg,#66728a,#9ba7bc);--g-mid:linear-gradient(90deg,#ffc590,#ff9147);--g-low:linear-gradient(90deg,#ff9fb0,#f4496a);
+ --au1:rgba(59,125,255,.1);--au2:rgba(59,125,255,0);--au3:rgba(59,125,255,0);
+ --shadow:0 0 0 1px var(--line),inset 0 1px 0 rgba(255,255,255,.035),0 16px 34px -22px rgba(0,0,0,.85);--shadow-h:0 0 0 1px var(--line2),inset 0 1px 0 rgba(255,255,255,.05),0 18px 40px -18px rgba(0,0,0,.9)}
+/* 卡片里的小块（标签、内嵌卡、进度条底）在深色下比卡片亮一层，不再比页面底还黑 */
+:root[data-theme=dark] :is(.panel,.kpi,.sv,.gdlg,.modal-card,.asset-card,.stat-card){--bg:#22252c}
+:root[data-theme=dark] :is(.group-card,.muse-card){--card:#2b2f37;box-shadow:inset 0 0 0 1px var(--line)}
+:root[data-theme=dark] .muse-card.is-busy{background:var(--bg);box-shadow:inset 0 0 0 1.5px var(--warn-line)}
+:root[data-theme=dark] .kpi.warn{background:linear-gradient(180deg,rgba(255,145,71,.1),rgba(255,145,71,0) 70%),var(--card);box-shadow:0 0 0 1px var(--warn-line)}
+:root[data-theme=dark] .td.red{background:linear-gradient(180deg,rgba(255,145,71,.09),rgba(255,145,71,0) 72px),var(--card);box-shadow:0 0 0 1px var(--warn-line)}
+:root[data-theme=dark] .btn{background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.09)}
+:root[data-theme=dark] .btn:hover{background:rgba(255,255,255,.11);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16)}
+:root[data-theme=dark] .btn.pri,:root[data-theme=dark] .btn.pri:hover{background:var(--brand);box-shadow:inset 0 1px 0 rgba(255,255,255,.18)}
+:root[data-theme=dark] .ring .rt{stroke:rgba(255,255,255,.09)}
+:root[data-theme=dark] .ring .rf{stroke:#5f9dff}:root[data-theme=dark] .ring.u .rf{stroke:#97a3b8}:root[data-theme=dark] .ring.mid .rf{stroke:#ff9a52}:root[data-theme=dark] .ring.low .rf{stroke:#ff6b84}
+:root[data-theme=dark] .pips i.on{background:linear-gradient(180deg,#86b8ff,#3b7dff)}:root[data-theme=dark] .pips.u i.on{background:linear-gradient(180deg,#ffc590,#ff9147)}
+:root[data-theme=dark] .ct.on,:root[data-theme=dark] .gp-pill.on{box-shadow:none}
+@media (min-width:1101px){:root[data-theme=dark] .top{box-shadow:0 0 0 1px var(--line),inset 0 1px 0 rgba(255,255,255,.04)}
+ :root[data-theme=dark] .nav>a.on{background:var(--accent-bg);color:#d6e4ff;box-shadow:inset 0 0 0 1px var(--accent-line)}
+ :root[data-theme=dark] .nav>a.on:has(+.subnav a.on){background:none;color:var(--t1);box-shadow:none}}
