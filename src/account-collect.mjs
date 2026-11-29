@@ -24,6 +24,7 @@ export async function collectTraffic(skip = []) {
   const targets = currentAccountTargets().filter(t => !skip.includes(t.id) && !skip.includes(t.platform));
   if (!targets.length) return [];
   const results = await syncAccountTraffic({ db, targets, currentTargets: currentAccountTargets,
+    runBatch: (items, fn) => drv.runByBrowser(items, fn),
     read: target => drv.withTrafficBrowser(target, async () => {
       if (target.platform === 'douyin') {
         const before = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));

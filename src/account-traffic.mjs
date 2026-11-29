@@ -51,7 +51,7 @@ export function accountTrafficView(db, ids) {
   return { videos, history, statuses: ids.map(id => saved.find(s => s.id === id) || {id,syncedAt:null,count:0,error:''}) };
 }
 
-export async function syncAccountTraffic({ db, targets, read, currentTargets = () => targets }) {
+export async function syncAccountTraffic({ db, targets, read, currentTargets = () => targets, runBatch = async (items, fn) => { for (const x of items) await fn(x, null); } }) {
   const owner = randomUUID(), started = Date.now(), until = started + 15 * 60000;
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -61,8 +61,9 @@ export async function syncAccountTraffic({ db, targets, read, currentTargets = (
   } catch (e) { db.exec('ROLLBACK'); throw e; }
   const result = [];
   try {
-    for (const target of targets) {
+    await runBatch(targets, async (target, groupErr) => {
       try {
+        if (groupErr) throw groupErr;
         const checkTarget = async () => {
           const active = (await currentTargets()).find(t => t.id === target.id);
           if (!active || ['chromePort','chromeProfile'].some(k => active[k] !== target[k]) || target.uid !== active.uid) throw new Error('账号配置已变更，请重新采集');
@@ -79,7 +80,7 @@ export async function syncAccountTraffic({ db, targets, read, currentTargets = (
         if (Date.now() < until && db.prepare('SELECT owner FROM account_traffic_lock WHERE id=1').get()?.owner === owner) db.prepare('INSERT INTO account_traffic_state(platform,error) VALUES (?,?) ON CONFLICT(platform) DO UPDATE SET error=excluded.error').run(target.id,error);
         result.push({ id: target.id, error });
       }
-    }
+    });
     return result;
   } finally { db.prepare('DELETE FROM account_traffic_lock WHERE id=1 AND owner=?').run(owner); }
 }

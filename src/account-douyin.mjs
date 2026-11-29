@@ -1,10 +1,39 @@
 import { withTab, evaluate, click, sleep } from './driver.mjs';
 
 const NEXT = '[aria-label="下一页"],[title="下一页"],[aria-label="Next Page"],[title="Next Page"],[class*="page-next"]';
+const PAGE_SIZE = 50; // 来源：沿用 account-bilibili.mjs 与实测 /janus/douyin/creator/pc/work_list 每页上限
+const MAX_PAGES = 200; // 来源：沿用 account-bilibili.mjs 最大分页保护
+
+export function parseDouyinWorkListItem(video, nowMs = Date.now()) {
+  if (!video || !/^\d+$/.test(String(video.aweme_id))) return { error: '抖音作品数据格式已变化' };
+  const id = String(video.aweme_id);
+  const published = Number(video.publish_time || video.create_time);
+  if (video.status?.in_reviewing || video.status?.is_delete || video.status?.is_private || (Number.isFinite(published) && published * 1000 > nowMs)) {
+    return { skip: true, id };
+  }
+  const stat = video.statistics;
+  if (!stat || typeof stat !== 'object') return { error: '抖音作品统计数据未读到' };
+  const metric = key => stat[key] == null ? null : typeof stat[key] === 'number' || (typeof stat[key] === 'string' && /^\d+$/.test(stat[key])) ? Number(stat[key]) : NaN;
+  const m = { views: metric('play_count'), likes: metric('digg_count'), comments: metric('comment_count'), favorites: metric('collect_count'), shares: metric('share_count') };
+  if (Object.values(m).every(v => v == null) || Object.values(m).some(v => v != null && (!Number.isSafeInteger(v) || v < 0))) return { error: '抖音作品统计数据格式已变化' };
+  return {
+    id,
+    row: {
+      id,
+      title: String(video.item_title || video.desc || id),
+      url: 'https://www.douyin.com/video/' + id,
+      publishedAt: Number.isFinite(published) && published > 0 ? new Date(published * 1000).toISOString() : null,
+      ...m,
+      extra: {},
+    },
+  };
+}
+
 const readPage = `(() => {
   const cards = [...document.querySelectorAll('[class*=video-card-info]')], text = document.body.innerText || '';
   if (!cards.length) {
     if (/扫码登录|登录后查看|请先登录/.test(text)) return {error:'请先登录抖音'};
+    if (/为保护账号安全|页面暂时无法打开/.test(text)) return {error:'抖音创作者后台安全页拦截（请确认国内直连并刷新重试）', securityPage:true};
     if (/暂无作品|暂无视频|还没有作品/.test(text)) return {videos:[], signature:'empty', finished:true};
     return null;
   }
@@ -39,8 +68,43 @@ const readPage = `(() => {
   return {videos,signature:uniqueIds.join(','),finished:disabled || !next};
 })()`;
 
+async function collectDouyinViaApi(tab) {
+  const videos = new Map(), seenCursors = new Set(['0']);
+  let cursor = '0';
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res = await evaluate(tab, `(async()=>{try{
+      const r=await fetch('/janus/douyin/creator/pc/work_list?status=0&count=${PAGE_SIZE}&max_cursor='+encodeURIComponent(${JSON.stringify(cursor)})+'&scene=star_atlas&device_platform=android&aid=1128',{credentials:'include',signal:AbortSignal.timeout(15000)});
+      if(!r.ok)return {error:'HTTP '+r.status,status:r.status};
+      return {body:await r.json(),href:location.href};
+    }catch(e){return {error:e.message||'请求失败'}}})()`, 20000);
+    if (!res || res.error || !res.body || typeof res.body !== 'object') {
+      return { unavailable: true, reason: res?.error || '接口未返回 JSON' };
+    }
+    const body = res.body;
+    if (body.status_code === 8 || body.status_code === 401 || /\/login/i.test(res.href || '')) throw new Error('请先登录抖音');
+    if (body.status_code !== 0 || !Array.isArray(body.aweme_list)) {
+      return { unavailable: true, reason: `status_code=${body.status_code}` };
+    }
+    for (const item of body.aweme_list) {
+      const parsed = parseDouyinWorkListItem(item);
+      if (parsed.error) return { unavailable: true, reason: parsed.error };
+      if (!parsed.skip) videos.set(parsed.id, parsed.row);
+    }
+    if (!body.has_more) return { ok: true, rows: [...videos.values()] };
+    const nextCursor = body.max_cursor == null ? '' : String(body.max_cursor);
+    if (!nextCursor || seenCursors.has(nextCursor)) throw new Error('抖音分页游标异常，未保存不完整采集');
+    seenCursors.add(nextCursor);
+    cursor = nextCursor;
+    await sleep(600);
+  }
+  throw new Error(`抖音作品超过 ${MAX_PAGES} 页，未保存不完整采集`);
+}
+
 export async function collectDouyinVideos() {
   return withTab('https://creator.douyin.com/creator-micro/content/manage', async tab => {
+    const apiResult = await collectDouyinViaApi(tab);
+    if (apiResult.ok) return apiResult.rows;
+
     const videos = new Map(), seen = new Set();
     let previous = '';
     // shortcut: cap at 500 pages, raise this only when a verified account needs more.
@@ -62,5 +126,5 @@ export async function collectDouyinVideos() {
       await sleep(1000);
     }
     throw new Error('抖音作品超过 500 页，未保存不完整采集');
-  }, { wait: 6000 });
+  }, { wait: 3500 });
 }

@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import { execFile } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { db, NAMES, STATE_CN, episodes, getTasks, setMeta, getMeta } from './db.mjs';
 import { config, CFG } from './feishu.mjs';
-import { evaluate, withTab } from './driver.mjs';
+import { evaluate, withTab, withDefaultBrowser } from './driver.mjs';
 import { SITE } from './site.mjs';
 import { randomUUID } from 'node:crypto';
 import { saveXiaoeLive } from './xiaoe-live.mjs';
@@ -87,7 +87,7 @@ export async function fetchSite({ history = true } = {}) {
     }
   }
   if (getMeta('siteShopName')) throw new Error('该数据库已绑定小鹅通店铺，请为其他站点使用独立数据库');
-  const d = await withTab(SITE.admin, (t) => evaluate(t, `fetch(${JSON.stringify(SITE.dashboardApi)},{credentials:'include'}).then(r=>r.ok?r.json():null).then(x=>x&&({reg:x.registrationTrend,rev:x.revenueTrend,ch:x.channelStats,camp:x.campaignStats||null}))`), { wait: 8000 });
+  const d = await (withDefaultBrowser || (f => f()))(() => withTab(SITE.admin, (t) => evaluate(t, `fetch(${JSON.stringify(SITE.dashboardApi)},{credentials:'include'}).then(r=>r.ok?r.json():null).then(x=>x&&({reg:x.registrationTrend,rev:x.revenueTrend,ch:x.channelStats,camp:x.campaignStats||null}))`), { wait: 8000 }));
   if (!d) throw new Error('知识站后台数据没读到（管理员登录过期？）');
   const days = {};
   for (const r of d.reg || []) days[r.date] = { reg: r.count || 0, vip: r.vipCount || 0, orders: 0, revenue: 0 };

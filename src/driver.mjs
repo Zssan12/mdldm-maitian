@@ -85,7 +85,7 @@ export async function links(project, ids) {
 let loadedShim = null;
 async function shimMod() { return (loadedShim ||= await import('./chrome-shim.mjs')); }
 // 人主动点「去登录」时在 CCBagB 主屏单开窗口并置前，人在窗口里登录一次，之后 z家 和 AI 都用这份登录
-export async function openForLogin(urls) {
+async function openHumanUrls(urls) {
   const shim = await shimMod();
   await shim.launchChrome();
   for (let i = 0; i < urls.length; i++) {
@@ -93,6 +93,14 @@ export async function openForLogin(urls) {
   }
   shim.bringToFront();
   return shim.currentAccount();
+}
+export async function openForLogin(urls, { force = false } = {}) {
+  const shim = await shimMod();
+  if (mode !== 'plugin' && !shim.inBrowserSession()) {
+    const def = shim.defaultCcbagAccount();
+    if (def) return shim.withBrowser(def, () => openHumanUrls(urls), { stay: true, force });
+  }
+  return openHumanUrls(urls);
 }
 export async function close() { if (lib) lib.shim.closeConnection(); else if (loadedShim) loadedShim.closeConnection(); }
 // 页面截图（存档用），返回 JPEG Buffer
@@ -102,12 +110,17 @@ export async function screenshot(tabId) {
   return Buffer.from(r.data, 'base64');
 }
 
+export async function withDefaultBrowser(fn, opts = {}) {
+  if (mode === 'plugin') { await ensure(); return fn(); }
+  const shim = await shimMod();
+  return shim.withBrowser(shim.defaultCcbagAccount(), async () => { await shim.launchChrome(); return fn(); }, opts);
+}
+
 // Scope target operations (multi-Douyin publishing/doctor/metrics/followers or
 // multi-Bilibili account traffic) to that account's isolated Chrome profile.
 export async function withTargetBrowser(target, fn) {
   if (!target || (!target.chromePort && !target.chromeProfile)) {
-    await ensure();
-    return fn();
+    return withDefaultBrowser(fn);
   }
   const isCustom = (target.accountId && target.accountId !== 'default') || (target.chromePort && target.chromePort !== (config.chromePort || 9333));
   if (mode === 'plugin') {
@@ -118,6 +131,22 @@ export async function withTargetBrowser(target, fn) {
   // 只起浏览器，不装插件：体检、采集这些只读流程不该被「还没装麦田发布助手」卡住；发布流程自己会加载插件
   const shim = await import('./chrome-shim.mjs');
   return shim.withBrowser(target, async () => { await shim.launchChrome(); return fn(); });
+}
+
+export async function runByBrowser(items, fn, getTarget = x => x) {
+  if (mode === 'plugin') {
+    await ensure();
+    for (const item of items) await fn(item, null);
+    return;
+  }
+  const shim = await shimMod();
+  return shim.runBrowserGroups(items, getTarget, fn);
+}
+
+export async function openDefaultLogin(urls, { force = false } = {}) {
+  if (mode === 'plugin') return openForLogin(urls);
+  const shim = await shimMod();
+  return shim.withBrowser(shim.defaultCcbagAccount(), () => openForLogin(urls), { stay: true, force });
 }
 
 export async function withTrafficBrowser(target, fn) {

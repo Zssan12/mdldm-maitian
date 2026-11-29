@@ -28,11 +28,12 @@ export const DEFAULT_DOMESTIC_HOSTS = [
 
 // 来源：核对本机 Clash Verge 运行规则（clash-verge.yaml DIRECT 列表）及四大国内平台二维码/静态资源/上传后缀
 export const DEFAULT_DOMESTIC_SUFFIXES = [
-  // 抖音 / 字节系（创作者后台、登录扫码、图片/静态资源、视频上传与点播）
+  // 抖音 / 字节系（创作者后台、登录扫码、风控检测静态页、图片/静态资源、视频上传与点播）
   'douyin.com', 'douyincdn.com', 'douyinpic.com', 'douyinstatic.com',
   'douyinvod.com', 'douyinliving.com', 'douyinfe.com', 'douyinec.com',
   'iesdouyin.com', 'amemv.com', 'snssdk.com',
   'byteimg.com', 'bytedance.com', 'byted-static.com', 'bytescm.com', 'bytetos.com',
+  'yhgfb-cn-static.com', 'bytegoofy.com', 'zijieapi.com', 'ibytedapm.com',
   'pstatp.com', 'zjcdn.com', 'toutiao.com', 'toutiaocdn.com', 'toutiaovod.com',
   // B站（创作者后台、登录、封面静态资源、分片上传）
   'bilibili.com', 'bilibili.cn', 'biliapi.com', 'biliapi.net',

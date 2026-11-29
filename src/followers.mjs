@@ -94,24 +94,23 @@ export function saveFollowers(platform, r) {
 export async function collectFollowers(only, skip = []) {
   const out = {}, off = new Set([...(config.disabled || []), ...skip]);
   const allTargets = getTargets(config);
+  const jobs = [];
   for (const [p, fn] of Object.entries(followerCollectors)) {
     if (p === 'douyin') {
       if (off.has('douyin')) continue;
       for (const target of douyinTargets(config)) {
         if (off.has(target.id)) continue;
         if (only && !only.includes('douyin') && !only.includes(target.id)) continue;
-        try {
-          const r = await runInBrowser(target, async () => {
+        jobs.push({
+          target,
+          run: async () => {
             if (!target.isLegacy) {
               const idInfo = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
               if (idInfo.followerCount != null) return { total: idInfo.followerCount, history: [] };
             }
             return fn();
-          });
-          if (!r) { out[target.id] = '没读到'; continue; }
-          const n = saveFollowers(target.id, r);
-          out[target.id] = { total: r.total, backfilled: n };
-        } catch (e) { out[target.id] = '出错：' + e.message.slice(0, 80); }
+          },
+        });
       }
       continue;
     }
@@ -120,13 +119,20 @@ export async function collectFollowers(only, skip = []) {
     for (const target of pTargets) {
       if (off.has(target.id)) continue;
       if (only && !only.includes(p) && !only.includes(target.id)) continue;
-      try {
-        const r = target.chromePort || target.chromeProfile ? await runInBrowser(target, fn) : await fn();
-        if (!r) { out[target.id] = '没读到'; continue; }
-        const n = saveFollowers(target.id, r);
-        out[target.id] = { total: r.total, backfilled: n };
-      } catch (e) { out[target.id] = '出错：' + e.message.slice(0, 80); }
+      jobs.push({ target, run: fn });
     }
   }
+  const exec = drv.runByBrowser
+    ? (items, step) => drv.runByBrowser(items, step, j => j.target)
+    : async (items, step) => { for (const j of items) await step(j, null); };
+  await exec(jobs, async ({ target, run }, groupErr) => {
+    try {
+      if (groupErr) throw groupErr;
+      const r = await (target.chromePort || target.chromeProfile ? runInBrowser(target, run) : (drv.withDefaultBrowser ? drv.withDefaultBrowser(run) : run()));
+      if (!r) { out[target.id] = '没读到'; return; }
+      const n = saveFollowers(target.id, r);
+      out[target.id] = { total: r.total, backfilled: n };
+    } catch (e) { out[target.id] = '出错：' + e.message.slice(0, 80); }
+  });
   return out;
 }

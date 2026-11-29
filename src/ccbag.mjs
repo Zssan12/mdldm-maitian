@@ -127,11 +127,26 @@ export class CCBagClient {
   async newPage(url, { forHuman = false } = {}) {
     // background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点；
     // 仅人主动点「去登录」时传 forHuman:true：由 CCBagB 单开主屏窗口并置前（沿用 11-30 #1536）。
+    let beforeIds = null;
+    try { beforeIds = new Set((await this.pages()).map(p => p.id)); } catch {}
     const args = { url: url || 'about:blank', background: false, timeout: NEW_PAGE_TIMEOUT, ...(forHuman ? { forHuman: true } : {}) };
-    const r = await this.call('new_page', args, NEW_PAGE_TIMEOUT + 15000);
-    const sel = parsePages(r.text).find(p => p.selected);
-    if (!sel) throw new Error('CCBagB 开了页面但没拿到页面编号');
-    return sel.id;
+    try {
+      const r = await this.call('new_page', args, NEW_PAGE_TIMEOUT + 15000);
+      const sel = parsePages(r.text).find(p => p.selected);
+      if (!sel) throw new Error('CCBagB 开了页面但没拿到页面编号');
+      return sel.id;
+    } catch (e) {
+      // new_page 在 goto 超时时仍可能已经把标签页建出来了：关闭孤儿页或退回 about:blank，避免阻塞后续自动切号
+      if (beforeIds) {
+        const after = await this.pages().catch(() => []);
+        for (const p of after) {
+          if (beforeIds.has(p.id)) continue;
+          try { await this.closePage(p.id); }
+          catch { await this.navigate(p.id, 'about:blank').catch(() => {}); }
+        }
+      }
+      throw e;
+    }
   }
   closePage(pageId) { return this.call('close_page', { pageId }); }
   navigate(pageId, url, initScript) { return this.call('navigate_page', { pageId, type: 'url', url, ...(initScript ? { initScript } : {}) }, CALL_TIMEOUT); }

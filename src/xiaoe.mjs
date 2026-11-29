@@ -46,9 +46,9 @@ export async function fetchXiaoe(site) {
 
 async function readXiaoe(site, expression) {
   if (new URL(site.admin).origin !== 'https://admin.xiaoe-tech.com' || !site.shopName) throw new Error('请配置小鹅通后台地址和店铺名称');
-  const { withTab, evaluate } = await import('./driver.mjs');
+  const { withTab, evaluate, withDefaultBrowser = (f) => f() } = await import('./driver.mjs');
   // shortcut: 后台统计接口可能随小鹅通升级变化，字段校验失败时停止同步并保留旧数据。
-  return withTab(site.admin, (tab) => evaluate(tab, `(async()=>{
+  return withDefaultBrowser(() => withTab(site.admin, (tab) => evaluate(tab, `(async()=>{
     if (location.origin !== 'https://admin.xiaoe-tech.com' || /login|chooseShop/i.test(location.href))
       throw new Error(${JSON.stringify('请在麦田专用 Chrome 登录并选择' + site.shopName + '店铺')});
     const read = async (path, body) => {
@@ -62,7 +62,7 @@ async function readXiaoe(site, expression) {
     const identity = await read('/xe.merchant-serve.shop_info.get/1.0.0');
     if (identity.data?.shop_name !== ${JSON.stringify(site.shopName)}) throw new Error('麦田专用 Chrome 的当前店铺不匹配，原数据未改动');
     ${expression}
-  })()`), { wait: 8000 });
+  })()`), { wait: 8000 }));
 }
 
 export function parseXiaoeRefund(payload, day, dateField, amountField) {

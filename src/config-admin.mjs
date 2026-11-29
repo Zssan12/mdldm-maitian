@@ -441,7 +441,8 @@ export async function testSite(fields = {}) {
   const admin = base + (fields.adminPath || '/admin');
   const api = fields.dashboardApi || '/api/admin/dashboard';
   try {
-    const d = await drv.withTab(admin, (t) => drv.evaluate(t, `fetch(${JSON.stringify(api)},{credentials:'include'}).then(r=>r.ok?r.json():null).then(x=>x&&({reg:x.registrationTrend,rev:x.revenueTrend}))`), { wait: 8000 });
+    const run = fn => (drv.withDefaultBrowser ? drv.withDefaultBrowser(fn) : fn());
+    const d = await run(() => drv.withTab(admin, (t) => drv.evaluate(t, `fetch(${JSON.stringify(api)},{credentials:'include'}).then(r=>r.ok?r.json():null).then(x=>x&&({reg:x.registrationTrend,rev:x.revenueTrend}))`), { wait: 8000 }));
     if (!d) return { ok: false, error: '知识站后台数据没读到（管理员登录过期？）' };
     const today = dayStr(Date.now()), cut = dayStr(Date.now() - 6 * 86400e3);
     const in7 = (d0) => { const k = String(d0 || '').slice(0, 10); return k >= cut && k <= today; };

@@ -385,8 +385,7 @@ async function run() {
   try {
     const checkNonDouyin = defaultBrowserTodo.filter(i => i !== 'zsz');
     if (checkNonDouyin.length) {
-      await drv.ensure();
-      const lr = await drv.checkLogin(checkNonDouyin);
+      const lr = await drv.withDefaultBrowser(() => drv.checkLogin(checkNonDouyin));
       loggedOut.push(...checkNonDouyin.filter(i => lr[i] && !lr[i].ok));
     }
     if (loggedOut.length) await notify(`🔑 ${ep.name}\n这些平台没登录：${loggedOut.map(nameOf).join('、')}\n请现在在 CCBagB 里扫码，其他平台先跑；扫完 20 分钟内会自动补跑\n${loggedOut.map(i => LOGIN_PAGES[baseOf(i)]).join('\n')}`);
@@ -424,7 +423,7 @@ async function run() {
     }
     if (!std.length) continue;
     let res;
-    try { res = await runBatch(ep, pj, std); }
+    try { res = await drv.withDefaultBrowser(() => runBatch(ep, pj, std)); }
     catch (e) { for (const id of std) setTask(ep.id, id, 'failed', e.message); await notify(`❌ ${ep.name}\n${std.map(nameOf).join('、')} 这一批没跑起来：${e.message}${helpTip()}`); continue; }
     for (const id of std) if (res[id]) pending.push(after(ep, pj, id, res[id]).then(async () => {
       const t = getTask(ep.id, id);
@@ -461,14 +460,16 @@ async function sync(ep, ids, quiet = false) {
   const isolatedIds = ids.filter(i => isDouyinTarget(i) || isIsolatedTarget(i));
   const r = {};
   if (nonIsolatedIds.length) {
-    await drv.ensure();
-    Object.assign(r, await drv.links(projectOf(ep, pj), nonIsolatedIds));
+    Object.assign(r, await drv.withDefaultBrowser(() => drv.links(projectOf(ep, pj), nonIsolatedIds)));
   }
-  for (const id of isolatedIds) {
-    const base = baseOf(id);
-    const target = isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id);
-    const sub = await drv.withTargetBrowser(target, () => drv.links(projectForSingleTarget(ep, pj, id), [base]));
-    if (sub?.[base]) r[id] = sub[base];
+  if (isolatedIds.length) {
+    const items = isolatedIds.map(id => ({ id, target: isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id) }));
+    await drv.runByBrowser(items, async ({ id, target }, groupErr) => {
+      if (groupErr) throw groupErr;
+      const base = baseOf(id);
+      const sub = await drv.withTargetBrowser(target, () => drv.links(projectForSingleTarget(ep, pj, id), [base]));
+      if (sub?.[base]) r[id] = sub[base];
+    }, x => x.target);
   }
   let touchedPlat = false;
   for (const [id, v] of Object.entries(r)) {
@@ -533,7 +534,7 @@ async function collectMetrics(ep, health) {
         const target = getTarget(config, t.platform);
         m = await drv.withTargetBrowser(target, () => fn({ url: t.url, p, detail: t.detail }));
       } else {
-        m = await fn({ url: t.url, p, detail: t.detail });
+        m = await drv.withDefaultBrowser(() => fn({ url: t.url, p, detail: t.detail }));
       }
     } catch (e) { log(ep.id, t.platform, 'metrics-error', e.message); }
     if (!m) { if (health) health.unread = (health.unread || 0) + 1; lines.push(`${nameOf(t.platform)}：没读到`); continue; }
@@ -642,22 +643,19 @@ async function doctor(explicitIds = null) {
   }
   if (!ids.length) throw new Error('没有可体检的平台或账号');
 
-  const douyinIds = ids.filter(id => isDouyinTarget(id));
-  const isolatedOtherIds = ids.filter(id => !isDouyinTarget(id) && isIsolatedTarget(id));
-  const nonDouyin = ids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id));
+  const doctorItems = ids.map(id => ({ id, target: isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id) }));
   const r = {};
 
-  // 登录态探测不依赖麦田发布助手：直接打开上传页看证据（发布助手只管填写，不该决定能不能检查登录）
-  if (nonDouyin.length) {
-    await Promise.all(nonDouyin.map(async id => { r[id] = await drv.withTargetBrowser(getTarget(config, id), () => probePlatformLogin(id, LOGIN_PAGES[id])); }));
-  }
-  for (const id of isolatedOtherIds) {
-    r[id] = await doctorOneIsolatedNonDouyin(getTarget(config, id));
-  }
-  for (const id of douyinIds) {
-    const target = resolveDouyinTarget(config, id);
-    r[id] = await doctorOneDouyin(target);
-  }
+  // 登录态探测不依赖麦田发布助手：直接打开上传页看证据（按 CCBagB 账号分组串行开页，避免并发 new_page 超时和反复重启切换）
+  await drv.runByBrowser(doctorItems, async ({ id, target }, groupErr) => {
+    if (groupErr) { r[id] = { ok: false, state: 'unknown', reason: groupErr.message }; return; }
+    if (isDouyinTarget(id)) r[id] = await doctorOneDouyin(target);
+    else if (isIsolatedTarget(id)) r[id] = await doctorOneIsolatedNonDouyin(target);
+    else {
+      try { r[id] = await drv.withTargetBrowser(target, () => probePlatformLogin(id, LOGIN_PAGES[id])); }
+      catch (e) { r[id] = { ok: false, state: 'unknown', reason: e.message }; }
+    }
+  }, x => x.target);
 
   const lines = ids.map(id => {
     const res = r[id];
@@ -829,7 +827,7 @@ async function groupCli() {
     const tids = groupTargetIds(config, args[2]);
     const std = tids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id));
     const iso = tids.filter(id => isDouyinTarget(id) || isIsolatedTarget(id) || hasCcbagAccount(id));
-    if (std.length) await drv.openForLogin(std.map(i => LOGIN_PAGES[baseOf(i)]));
+    if (std.length) await drv.openDefaultLogin(std.map(i => LOGIN_PAGES[baseOf(i)]), { force });
     for (const id of iso) {
       const target = isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id);
       await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]], { force });
@@ -990,7 +988,7 @@ async function daemon() {
       for (const id of config.keepAlive || []) {
         if (DISABLED.has(id) || !canPublish(id)) continue;
         if (!every(`keep:${id}`, (config.keepAliveMinutes || 60) * MIN)) continue;
-        const res = await probePlatformLogin(id, LOGIN_PAGES[id]);
+        const res = await drv.withDefaultBrowser(() => probePlatformLogin(id, LOGIN_PAGES[id])).catch(e => ({ ok: false, state: 'unknown', reason: e.message }));
         const was = getMeta(`login:${id}`);
         if (res.state === 'ok' && was !== 'ok') { setMeta(`login:${id}`, 'ok'); setMeta(`loginReason:${id}`, ''); setMeta(`loginSince:${id}`, Date.now()); }
         if (res.state === 'out' && was !== 'out') {
@@ -1108,7 +1106,7 @@ try {
     if (!ids.length && !douyinOnly.length && !allIsoOther.length && !(config.douyinAccounts?.length)) throw new Error('没有可打开的平台（都被停用了？）');
     if (ids.length) {
       const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
-      await drv.openForLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])]);
+      await drv.openDefaultLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])], { force });
       if (needStore) console.log(`第一步：在专用 Chrome 里的应用商店页面点「添加至 Chrome」，装上麦田发布助手（之后 Chrome 会自动更新它）`);
       console.log(`CCBagB 已打开 ${ids.length} 个平台页面，登录完运行 hub doctor 检查`);
     }

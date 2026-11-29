@@ -103,10 +103,25 @@ export function ccbagAccountOf(target, cfg = config) {
   return name && accountsTable().accounts?.[name] ? name : null;
 }
 
+// 默认浏览器平台（视频号/YouTube/X/IG/Threads/知识站）归属主组 CCBagB 号，避免前一次别的号扫码停住后后台任务误跑进别的号。
+export function defaultCcbagAccount(cfg = config) {
+  const accounts = accountsTable().accounts || {};
+  if (typeof cfg?.ccbagAccount === 'string' && cfg.ccbagAccount.trim() && accounts[cfg.ccbagAccount.trim()]) return cfg.ccbagAccount.trim();
+  for (const key of ['douyinAccounts', 'bilibiliAccounts', 'xhsAccounts']) {
+    const list = cfg?.[key];
+    if (!Array.isArray(list) || !list.length) continue;
+    const def = list.find(x => x?.id === 'default' || x?.id === 'jieguang') || list[0];
+    const name = (typeof def?.ccbagAccount === 'string' && def.ccbagAccount.trim()) || (typeof def?.name === 'string' && def.name.trim()) || '';
+    if (name && accounts[name]) return name;
+  }
+  if (accounts['借光']) return '借光';
+  return Object.keys(accounts)[0] || null;
+}
+
 // CCBagB 同一时间只开一个号：不同号的操作排队，同一个号的可以并行。
-// 为了别的号的活切走了，做完切回原来的号（CCBagB 平时的号还给 AI 和别的工具用）。
+// 为了别的号的活切走了，做完视 restore 切回原来的号（批量换号时整批结束后切回一次）。
 let lease = { account: null, count: 0, home: null }, waiters = [], restoring = null;
-async function acquire(account, { stay = false, force = false } = {}) {
+async function acquire(account, { stay = false, force = false, restore = true } = {}) {
   for (;;) {
     if (restoring) { await restoring; continue; }
     if (lease.count > 0 && account && lease.account && lease.account !== account) { await new Promise(r => waiters.push(r)); continue; }
@@ -114,7 +129,7 @@ async function acquire(account, { stay = false, force = false } = {}) {
   }
   lease.count++;
   if (account) lease.account = account;
-  try { const prev = await ensureAccount(account, { stay, force }); if (prev && !lease.home && !stay) lease.home = prev; }
+  try { const prev = await ensureAccount(account, { stay, force }); if (prev && !lease.home && !stay && restore) lease.home = prev; }
   catch (e) { await release(); throw e; }
 }
 async function release() {
@@ -148,12 +163,49 @@ async function ensureAccount(account, { stay = false, force = false } = {}) {
   return current;
 }
 
-// stay=true：做完留在这个号（打开登录页给人扫码时用，不切回）；force=true：用户二次确认后强制切号
-export const withBrowser = async (options, fn, { stay = false, force = false } = {}) => {
-  const account = ccbagAccountOf(options);
-  await acquire(account, { stay, force });
+// stay=true：做完留在这个号（打开登录页给人扫码时用，不切回）；force=true：用户二次确认后强制切号；restore=false：由批量调用方统一切回原号
+export const inBrowserSession = () => Boolean(context.getStore());
+export const withBrowser = async (options, fn, { stay = false, force = false, restore = true } = {}) => {
+  const account = typeof options === 'string' ? options : ccbagAccountOf(options);
+  await acquire(account, { stay, force, restore });
   try { return await context.run({ account }, fn); } finally { await release(); }
 };
+// 按 CCBagB 账号合并同一账号的多个目标，当前号先跑，号间直接切换不折返，整批结束切回原号一次
+export async function runBrowserGroups(items, getTarget, fn) {
+  if (!items.length) return;
+  const startAccount = activeAccount();
+  const defAccount = defaultCcbagAccount();
+  const groups = new Map();
+  for (const item of items) {
+    const t = getTarget ? getTarget(item) : item;
+    const isDefaultTarget = !t || (typeof t !== 'string' && !t.chromePort && !t.chromeProfile && (!t.accountId || t.accountId === 'default'));
+    const acct = (typeof t === 'string' ? t : ccbagAccountOf(t)) || (isDefaultTarget ? defAccount : '') || '';
+    if (!groups.has(acct)) groups.set(acct, []);
+    groups.get(acct).push(item);
+  }
+  const ordered = [];
+  if (startAccount && groups.has(startAccount)) { ordered.push([startAccount, groups.get(startAccount)]); groups.delete(startAccount); }
+  for (const entry of groups) ordered.push(entry);
+  try {
+    for (const [acct, group] of ordered) {
+      const started = new Set();
+      try {
+        await withBrowser(acct || null, async () => {
+          await launchChrome();
+          for (const item of group) { started.add(item); await fn(item, null); }
+        }, { restore: false });
+      } catch (err) {
+        const unstarted = group.filter(item => !started.has(item));
+        if (!unstarted.length) throw err;
+        for (const item of unstarted) await fn(item, err);
+      }
+    }
+  } finally {
+    if (startAccount && activeAccount() !== startAccount) {
+      await withBrowser(startAccount, async () => {}, { restore: false }).catch(e => console.error(`CCBagB 没切回「${startAccount}」：${e.message}`));
+    }
+  }
+}
 // 连上 CCBagB（没在跑会自动起）。foreground 参数保留兼容：CCBagB 一律不抢前台
 export const launchChrome = async () => { await client.connect(); };
 export const bringToFront = () => bringCcbagWindowToFront();
@@ -215,7 +267,19 @@ export const chrome = {
     async get(id) { const { targetInfo } = await sendCommand(id, 'Target.getTargetInfo'); return { id, url: targetInfo.url, title: targetInfo.title, windowId: 1 }; },
     query: async () => [],
     async update(id) { tabOf(id); return { id }; },   // CCBagB 不抢前台
-    async remove(ids) { for (const id of [].concat(ids)) { const t = tabs.get(id); if (!t) continue; tabs.delete(id); await client.closePage(t.pageId).catch(() => {}); } },
+    async remove(ids) {
+      for (const id of [].concat(ids)) {
+        const t = tabs.get(id);
+        if (!t) continue;
+        tabs.delete(id);
+        try {
+          await client.closePage(t.pageId);
+        } catch {
+          // 最后一页在 McpContext 里无法关闭：退回 about:blank，避免后续自动切号被原页面挡住
+          await client.navigate(t.pageId, 'about:blank').catch(() => {});
+        }
+      }
+    },
   },
   debugger: {
     onDetach: { addListener() {} },
