@@ -5,7 +5,7 @@
   const apply = () => {
     const m = get(), dark = m === 'dark' || (m === 'auto' && mq.matches);
     root.dataset.theme = dark ? 'dark' : 'light'; root.dataset.themeMode = m;
-    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0c0e13' : '#f2f3f7');
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0a0a12' : '#f1f0f7');
   };
   apply();
   mq.addEventListener('change', apply);

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#f2f3f7">
+<meta name="theme-color" content="#f1f0f7">
 <title>z家 · 总览</title>
 <meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -15,17 +15,17 @@
 <style>
 .gw-head{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:0 2px 16px}.gw-head .h1{margin:0}.gw-head time{font-size:12px;color:var(--t3)}
 .gw-head .btns{margin-left:auto}
-.gw-sec{display:flex;align-items:baseline;gap:10px;margin:26px 2px 10px;scroll-margin-top:70px}.gw-sec h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em}.gw-sec span{font-size:12px;color:var(--t3)}
+.gw-sec{display:flex;align-items:baseline;gap:10px;margin:26px 2px 10px;scroll-margin-top:70px}.gw-sec h2{margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.gw-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--brand)}.gw-sec span{font-size:12px;color:var(--t3)}
 .kpi{position:relative;display:flex;flex-direction:column;gap:2px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;min-width:0;transition:box-shadow .2s,transform .2s}
 .kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
 .kpi>span:first-child{font-size:12.5px;color:var(--t2);font-weight:500}
-.kpi>b{font:700 30px/1.15 -apple-system,"SF Pro Display","PingFang SC",sans-serif;letter-spacing:-.03em;white-space:nowrap}.kpi>b u{text-decoration:none;color:var(--t3);font-weight:500;font-size:20px;letter-spacing:0}.kpi>b i{font-style:normal;font-size:12.5px;font-weight:500;color:var(--t2);margin-left:6px;letter-spacing:0}
+.kpi>b{font:750 32px/1.15 var(--num);letter-spacing:-.02em;white-space:nowrap}.kpi>b u{text-decoration:none;color:var(--t3);font-weight:500;font-size:20px;letter-spacing:0}.kpi>b i{font-style:normal;font-size:12.5px;font-weight:500;color:var(--t2);margin-left:6px;letter-spacing:0}
 .kpi>small{font-size:12px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi em{font-style:normal;color:var(--crit);font-weight:600}
-.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--idle)}
-.kpi.good::before{background:var(--ok)}.kpi.good>b{color:var(--good)}
-.kpi.warn{background:linear-gradient(180deg,var(--warn-bg),var(--card) 85%)}.kpi.warn::before{background:var(--busy)}.kpi.warn>b{color:var(--warn)}
-.kpi.bad::before{background:var(--bad)}
-.kpi.live::before{background:var(--accent)}.kpi.live>b{color:var(--accent)}
+.kpi>span:first-child::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px;background:var(--idle)}
+.kpi.good>span:first-child::before{background:var(--ok)}.kpi.good>b{color:var(--good)}
+.kpi.warn{background:linear-gradient(160deg,var(--warn-bg),var(--card) 78%);box-shadow:0 0 0 1px var(--warn-line),0 10px 28px -16px var(--warn-line)}.kpi.warn>span:first-child::before{background:var(--busy)}.kpi.warn>b{color:var(--warn)}
+.kpi.bad>span:first-child::before{background:var(--bad)}
+.kpi.live>span:first-child::before{background:var(--accent);box-shadow:0 0 0 0 var(--accent-line);animation:kpulse 1.8s ease-out infinite}@keyframes kpulse{to{box-shadow:0 0 0 7px transparent}}.kpi.live>b{color:var(--accent)}
 .g6>.panel,.gw-sec{scroll-margin-top:70px}.g6 .mc{gap:0}.g6 .mc>.nm{padding-bottom:8px}.g6 .mc>.nm b{font-size:15px;font-weight:650}.g6 .mc>.nm small,.g6 .mc>.nm small a{font-size:12px;color:var(--t3)}
 .g6 .mj-nums{padding:4px 0 12px}.g6 .mj-recent .mj-row:first-of-type{border-top:0}
 .cnt{flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--busy);color:#fff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
@@ -52,7 +52,7 @@
 .mj-row .chip.ok{background:none;color:var(--t3);padding-left:0}.mj-row .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}.mj-row .e{display:block;color:var(--crit);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.mj-row time{font-size:11.5px;color:var(--t3);white-space:nowrap}
 .mj-grid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}.mj-recent .mj-row{padding:4px 0;font-size:12px;grid-template-columns:40px 52px minmax(0,1fr) auto}.mj-recent .mj-row .e{display:inline;margin-left:6px;font-size:11px}.mj-recent .chip{font-size:10.5px;padding:0 6px}@media(max-width:760px){.mj-grid{grid-template-columns:1fr}}
 .mj-row{grid-template-columns:64px 58px minmax(0,1fr) auto}
-.mj-nums{display:flex;gap:26px;flex-wrap:wrap}.mj-nums div{display:flex;flex-direction:column}.mj-nums b{font-size:26px;font-weight:700;letter-spacing:-.02em;color:var(--t1)}.mj-nums span{font-size:12px;color:var(--t3)}
+.mj-nums{display:flex;gap:26px;flex-wrap:wrap}.mj-nums div{display:flex;flex-direction:column}.mj-nums b{font:750 30px/1.15 var(--num);letter-spacing:-.02em;color:var(--t1)}.mj-nums div.live b{background:var(--brand);-webkit-background-clip:text;background-clip:text;color:transparent}.mj-nums span{font-size:12px;color:var(--t3)}
 .mq{display:flex;flex-direction:column;gap:5px;border-top:1px solid var(--line);padding-top:10px}.mj-live:has(.mj-row){border-top:1px solid var(--line)}.mj-more{font-size:11.5px;color:var(--t3);padding-top:6px;border-top:1px solid var(--line)}
 .mq-h{display:flex;align-items:baseline;gap:8px;margin-bottom:2px}.mq-h b{font-size:12.5px;font-weight:600;color:var(--t1)}.mq-h small{margin-left:auto;font-size:11px;color:var(--t3);white-space:nowrap}
 .mq-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:10px;font-size:11.5px;color:var(--t2)}
@@ -72,7 +72,7 @@
 .mcs-b{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .svc .sub{font-size:12px;color:var(--t3);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:-4px}.svc .nm .chip{margin-left:auto}.svc .qrow .qnote{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gw-empty{font-size:13px;color:var(--t3);padding:14px 18px}
-.td{gap:0;padding-bottom:6px}.td.red{box-shadow:0 0 0 1.5px var(--warn-line),0 6px 20px -8px var(--warn-line)}
+.td{gap:0;padding-bottom:6px}.td.red{background:linear-gradient(180deg,var(--warn-bg),var(--card) 96px);box-shadow:0 0 0 1px var(--warn-line),0 12px 30px -18px var(--warn-line)}
 .td-g{font-size:11.5px;color:var(--t3);margin:10px 0 2px}.td-g:first-child{margin-top:0}
 .td-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px;color:var(--t1);text-decoration:none}
 .td-g+.td-row{border-top:0}.td-row .p{min-width:0}.td-row .p b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.td-row .p small{display:block;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -93,8 +93,8 @@
 @media(max-width:900px){.g6>*{grid-column:span 3}.g6>.s1,.g6>.q{grid-column:span 2}.g6>.s3{grid-column:1/-1}}
 @media(max-width:700px){.g6>.q{grid-column:1/-1}}
 @media(max-width:600px){.g6{gap:10px}.g6>*{grid-column:1/-1}.g6>.s1{grid-column:span 3}.kpi{padding:11px 13px 10px}.kpi>b{font-size:25px}.role-grid .panel{padding:12px 13px}.rc .ft span:first-child{display:none}.rc .nm b{font-size:15px}}
-.kpi.hasr{padding-right:66px}.kpi>.ring{position:absolute;right:14px;top:50%;margin-top:-22px}
-@media(max-width:600px){.kpi.hasr{padding-right:56px}.kpi>.ring{right:10px;--s:38px;margin-top:-19px}}
+.kpi.hasr{padding-right:66px}.kpi.hasr:has(.pips){padding-right:16px}.kpi:has(.pips)>b{padding-right:56px}.kpi>.ring{position:absolute;right:14px;top:50%;margin-top:-22px}.kpi>.pips{position:absolute;right:16px;top:50%;margin-top:-13px}
+@media(max-width:600px){.kpi.hasr{padding-right:56px}.kpi>.ring{right:10px;--s:38px;margin-top:-19px}.kpi>.pips{right:11px;gap:3px;margin-top:-11px}.kpi>.pips i{width:5px;height:22px}}
 /* 圆环格：环在上、名字和一行小字在下，格子等宽所以横竖都齐（用户 11-29「一些额度啥的可以做成圆环」） */
 .rgs{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:12px 6px;padding:6px 0 2px}
 .rg{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;text-align:center}
@@ -116,6 +116,11 @@
 .svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));padding:0;overflow:hidden}
 .sv{display:flex;flex-direction:column;gap:6px;padding:14px 16px 12px;min-width:0;box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)}
 .sv.red{background:var(--crit-bg);box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)}.sv .nm b{font-size:14px;font-weight:650}.sv .sub{margin-top:0}.sv .ft{margin-top:auto;font-size:12px}
+/* v10：环和条搭配——机器卡左边一个大环看现在的负载，右边几条看容量；额度块里订阅用环、花费和流量用条；角色卡里的订阅窗口用条 */
+.mach{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 16px;align-items:center;padding-top:4px}
+.mach .rg>b{font-size:12.5px}.mbars{display:flex;flex-direction:column;gap:10px;min-width:0}
+.qbars{display:flex;flex-direction:column;gap:13px;padding:8px 0 6px}.q .mrow{font-size:12.5px}.q .mrow>b{font-size:13.5px}.q .mtr{height:8px}
+.rc .mbars{gap:8px}.rc .mrow{font-size:11.5px}.rc .mrow>b{font-size:12px}.rc .mtr{height:5px}
 </style>
 </head>
 <body>
@@ -138,6 +143,19 @@ const useRing = (lab, used, total, what = '') => {
 };
 // 剩余环（额度用）：环画剩下的，颜色沿用 tone()
 const leftRing = (left, name, sub, title = '', size = '') => { const l = Math.max(0, Math.min(100, Math.round(left))); return rg(ring(l, { tone: tone(l), mid: `${l}<i>%</i>`, size }), name, sub, title); };
+// 条：lab 和 val 由调用方先转义；kind 空=剩余（绿）、u=占用（蓝紫），lvl 是 mid/low
+const meter = (lab, p, val, { kind = '', lvl = '', title = '' } = {}) => `<div class="mrow"${title ? ` title="${esc(title)}"` : ''}><span>${lab}</span><b class="${lvl === 'low' ? 'low' : ''}">${val}</b><span class="mtr ${kind}">${p > 0 ? `<i class="${lvl}" style="width:${Math.max(2, Math.min(100, p)).toFixed(1)}%"></i>` : ''}</span></div>`;
+const barOff = (lab, val, title = '') => `<div class="mrow none"${title ? ` title="${esc(title)}"` : ''}><span>${esc(lab)}</span><b>${esc(val)}</b><span class="mtr"></span></div>`;
+// 占用条（机器卡用）：阈值沿用占用环的 75% 橙、90% 红
+const useBar = (lab, used, total, what = '', title = '') => {
+  if (used == null || !total) return barOff(lab, '没拿到');
+  const p = Math.min(100, used / total * 100);
+  return meter(lab, p, what || pair(used, total), { kind: 'u', lvl: p >= 90 ? 'low' : p >= 75 ? 'mid' : '', title: title || `${lab} ${GB(used)} / ${GB(total)}` });
+};
+// 剩余条（额度用）：条画剩下的，颜色沿用 tone()
+const leftBar = (lab, left, val, title = '') => { const l = Math.max(0, Math.min(100, left)); return meter(lab, l, val, { lvl: tone(Math.round(l)), title }); };
+// 小竖条：total 个里亮 on 个
+const pips = (on, total, cls = '', bad = 0) => `<span class="pips ${cls}">${Array.from({ length: total }, (_, i) => `<i class="${i < on ? 'on' : i >= total - bad ? 'bad' : ''}"></i>`).join('')}</span>`;
 const usage = (lab, used, total, extra = '') => {
   if (used == null || !total) return `<div class="qrow"><span>${lab}</span><span class="qnote">没拿到</span><span></span></div>`;
   const p = Math.round(used / total * 100);
@@ -152,7 +170,7 @@ function roleCard(r) {
   const st = !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
   let q = '';
   if (r.cooling) q = `<div class="qnote red">额度用完，冷却到 ${esc(when(r.cooling))}</div>`;
-  if (r.windows.length) q += `<div class="rgs" style="--n:2">${r.windows.map(w => leftRing(w.left, esc(w.label), w.resetIn ? `${dur(w.resetIn)}后满` : '', `${w.label} 剩 ${w.left}%`, 'sm')).join('')}</div>`;
+  if (r.windows.length) q += `<div class="mbars">${r.windows.map(w => leftBar(esc(w.label), w.left, `${Math.round(w.left)}%${w.resetIn ? `<small> · ${dur(w.resetIn)}后满</small>` : ''}`, `${w.label} 剩 ${w.left}%`)).join('')}</div>`;
   else if (!r.cooling) q = '<div class="qnote">这个角色的接口不报剩余额度</div>';
   const task = r.busy ? r.task : (r.task && r.task !== '空闲' ? r.task : '');
   return `<div class="panel rc s1${r.exhausted ? ' red' : ''}">
@@ -164,19 +182,20 @@ function roleCard(r) {
 function machineCard(m) {
   const sub = m.kind === 'mac' ? '本机' : m.kind === 'win' ? 'Tailscale' : m.kind === 'server' ? (m.country ? m.country.toUpperCase() + ' · 服务器' : '服务器') : '';
   if (!m.online) return `<div class="panel mc"><div class="nm"><i class="dot bad"></i><b>${esc(m.name)}</b><small>${sub}</small></div><div class="off">离线${m.note ? '：' + esc(m.note) : ''}</div></div>`;
-  // 四格固定：CPU、内存、硬盘、流量；本机没有 CPU 百分比，用负载 ÷ 核数画
-  const cpu = m.cpu != null ? rg(ring(Math.min(100, m.cpu), { tone: m.cpu >= 90 ? 'low' : m.cpu >= 75 ? 'mid' : 'u', mid: `${m.cpu.toFixed(0)}<i>%</i>` }), 'CPU', '')
-    : m.load != null && m.cpus ? useRing('负载', m.load, m.cpus, `${m.load.toFixed(1)} / ${m.cpus} 核`).replace(/title="[^"]*"/, `title="负载 ${m.load.toFixed(1)}，${m.cpus} 核"`)
-    : rgOff('CPU', '不上报');
+  // 左边一个大环看现在的负载（本机没有 CPU 百分比，用负载 ÷ 核数画），右边几条看容量：内存、硬盘、流量
+  const big = (p, lab, sub, title) => rg(ring(p, { tone: p >= 90 ? 'low' : p >= 75 ? 'mid' : 'u', mid: `${Math.round(p)}<i>%</i>`, size: 'xl' }), lab, sub, title);
+  const cpu = m.cpu != null ? big(Math.min(100, m.cpu), 'CPU', '', `CPU ${m.cpu.toFixed(0)}%`)
+    : m.load != null && m.cpus ? big(Math.min(100, m.load / m.cpus * 100), '负载', `${m.load.toFixed(1)} / ${m.cpus} 核`, `负载 ${m.load.toFixed(1)}，${m.cpus} 核`)
+    : rg(ring(0, { tone: 'off', mid: '–', size: 'xl' }), 'CPU', '不上报', '', 'dim');
   const t = m.traffic;
-  const traf = t && t.total ? useRing('流量', t.used, t.total, `用 ${GB(t.used)}`).replace(/title="[^"]*"/, `title="本月流量 · 套餐 ${GB(t.total)}，用 ${GB(t.used)}，剩 ${GB(Math.max(0, t.total - t.used))}，${esc(when(t.resetAt))} 重置"`) : '';
+  const traf = t && t.total ? useBar('流量', t.used, t.total, `用 ${GB(t.used)}<small> / ${GB(t.total)}</small>`, `本月流量 · 套餐 ${GB(t.total)}，用 ${GB(t.used)}，剩 ${GB(Math.max(0, t.total - t.used))}，${when(t.resetAt)} 重置`) : '';
   return `<div class="panel mc"><div class="nm"><i class="dot ok"></i><b>${esc(m.name)}</b><small>${sub}${m.uptime ? ' · 开机 ' + dur(m.uptime) : ''}</small></div>
-    <div class="rgs">${cpu}${useRing('内存', m.memUsed, m.memTotal)}${useRing('硬盘', m.diskUsed, m.diskTotal)}${traf}</div></div>`;
+    <div class="mach">${cpu}<div class="mbars">${useBar('内存', m.memUsed, m.memTotal)}${useBar('硬盘', m.diskUsed, m.diskTotal)}${traf}</div></div></div>`;
 }
 function colabCard(c) {
   const u = c.util != null ? Math.round(c.util * 100) : null;
   return `<div class="panel mc"><div class="nm"><i class="dot ${c.util > 0 ? 'busy' : 'ok'}"></i><b>Colab ${esc(c.gpu || '卡')}</b><small title="${esc(c.name)}">${esc(c.account)}${c.hours != null ? ' · 开了 ' + c.hours + ' 小时' : ''} · 看门狗 ${esc(c.seenAt)} 报</small></div>
-    <div class="rgs">${u == null ? rgOff('显卡', '没拿到') : rg(ring(u, { tone: 'u', mid: `${u}<i>%</i>` }), '显卡', '')}${rgOff('内存', '不上报')}${rgOff('硬盘', '已用 ' + GB(c.diskUsed))}</div></div>`;
+    <div class="mach">${u == null ? rg(ring(0, { tone: 'off', mid: '–', size: 'xl' }), '显卡', '没拿到', '', 'dim') : rg(ring(u, { tone: 'u', mid: `${u}<i>%</i>`, size: 'xl' }), '显卡', '')}<div class="mbars">${barOff('内存', '不上报')}${barOff('硬盘', '已用 ' + GB(c.diskUsed))}</div></div></div>`;
 }
 function serviceCard(s) {
   const tone = s.state === 'bad' ? 'bad' : s.state === 'warn' ? 'busy' : 'ok';
@@ -320,7 +339,7 @@ function museCards(m, quota) {
   const recentRows = m.recent.slice(0, 4)   /* 来源：用户 11-29「最近完成和失败占的地方太大了」，5→4 条 */.map(t => row(t, `${ago(t.createdAt)}${t.seconds ? ' · ' + Math.round(t.seconds) + ' 秒' : ''}`)).join('') || '<div class="gw-empty" style="padding:6px 0">还没有记录</div>';
   return `<div class="panel mc mu s6" id="sec-muse"><div class="nm"><b>Muse 出视频</b><small>${m.running.length + m.queued.length ? `${m.running.length} 条在生成 · ${m.queued.length} 条排队` : '空闲'} · <a href="/p#/system#muse-accounts">账号池详情 ›</a></small></div>
     <div class="mu-g"><div class="mu-l">
-      <div class="mj-nums"><div><b>${m.running.length}</b><span>生成中</span></div><div><b>${m.queued.length}</b><span>排队</span></div><div><b>${m.today.videos}</b><span>今天出片${m.today.capped ? '（≥）' : ''}</span></div><div><b style="${m.today.failed ? 'color:var(--crit)' : ''}">${m.today.failed}</b><span>今天失败</span></div></div>${museQuotaHTML(quota)}</div>
+      <div class="mj-nums"><div class="${m.running.length ? 'live' : ''}"><b>${m.running.length}</b><span>生成中</span></div><div><b>${m.queued.length}</b><span>排队</span></div><div><b>${m.today.videos}</b><span>今天出片${m.today.capped ? '（≥）' : ''}</span></div><div><b style="${m.today.failed ? 'color:var(--crit)' : ''}">${m.today.failed}</b><span>今天失败</span></div></div>${museQuotaHTML(quota)}</div>
     <div class="mu-r"><div class="mu-h">正在生成和排队</div><div class="mj-live">${liveRows}</div><div class="mu-h">最近完成和失败</div><div class="mj-recent">${recentRows}</div></div></div>
     <div id="mcs-host"></div></div>`;
 }
@@ -346,18 +365,18 @@ function todoCard(T) {
 // 「额度」三张卡：云端花费（Colab 积分、生图生视频、Flow）、AI 订阅、服务器流量；环一律画剩余
 function quotaCards(S, G, rs) {
   const colab = !S || S.error ? [] : S.colab.map(c => {
-    if (c.error) return rgOff(c.label, c.error, c.error);
-    // Colab 积分没有总量，环按「剩余 ÷（剩余 + 本月已用）」画，中间写剩几分
-    const all = c.balance + c.used, left = all ? Math.round(c.balance / all * 100) : 100;
-    return rg(ring(left, { tone: tone(left), mid: Math.round(c.balance) }), 'Colab ' + esc(c.label), `本月用 ${c.used}`, `${c.label} 剩 ${c.balance} 积分，本月已用 ${c.used}（从 ${when(c.since)} 起记）`);
+    if (c.error) return barOff('Colab ' + c.label, c.error, c.error);
+    // Colab 积分没有总量，条按「剩余 ÷（剩余 + 本月已用）」画
+    const all = c.balance + c.used, left = all ? c.balance / all * 100 : 100;
+    return leftBar('Colab ' + esc(c.label), left, `剩 ${Math.round(c.balance)} 积分<small> · 本月用 ${c.used}</small>`, `${c.label} 剩 ${c.balance} 积分，本月已用 ${c.used}（从 ${when(c.since)} 起记）`);
   });
   const a = S?.api;
-  const api = !a ? rgOff('生图生视频', '读不到') : a.error ? rgOff('生图生视频', a.error, a.error)
-    : rg(ring(0, { tone: 'dash', mid: a.unlimited ? '∞' : '$' }), '生图生视频', `本月 $${(a.usedUsd ?? 0).toFixed(2)}`, a.unlimited ? '令牌不限额' : '有额度上限');
+  const api = !a ? barOff('生图生视频', '读不到') : a.error ? barOff('生图生视频', a.error, a.error)
+    : `<div class="mrow" title="${a.unlimited ? '令牌不限额' : '有额度上限'}"><span>生图生视频</span><b>本月 $${(a.usedUsd ?? 0).toFixed(2)}<small> · ${a.unlimited ? '不限额 ∞' : '有上限'}</small></b><span class="mtr dash"></span></div>`;
   const since = !S || S.error ? '' : (S.colab.find(c => c.since && new Date(c.since).getDate() > 1) || {}).since;
   const flow = S?.flow ? `Flow 积分未接入：只在网页里看 · <a href="${esc(S.flow.href)}" target="_blank" rel="noopener">打开 ↗</a>` : 'Flow 积分未接入';
   const cloud = `<div class="panel mc q"><div class="nm"><b>云端花费</b><small>${S?.at ? `${ago(S.at)}读的 · 一小时一读` : ''}</small></div>
-    ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="rgs" style="--n:3">${colab.join('')}${api}</div>
+    ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="qbars">${colab.join('')}${api}</div>
     <div class="qft">${since ? `Colab 从 ${esc(when(since).split(' ')[0])} 起记 · ` : ''}${flow}</div></div>`;
   const ai = rs.flatMap(r => r.windows.length ? r.windows.map(w => leftRing(w.left, `${esc(r.display)} ${esc(w.label)}`, w.resetIn ? `${dur(w.resetIn)}后满` : '', `${r.display} ${w.label} 剩 ${w.left}%`))
     : r.exhausted ? [leftRing(0, esc(r.display), r.cooling ? `${esc(when(r.cooling))} 恢复` : '用完', `${r.display} 额度用完${r.cooling ? '，冷却到 ' + when(r.cooling) : ''}`)] : []);
@@ -368,7 +387,7 @@ function quotaCards(S, G, rs) {
   const sv = (G.servers || []).filter(m => m.traffic && m.traffic.total);
   const next = sv.map(m => m.traffic.resetAt).filter(Boolean).sort()[0];
   const traf = `<div class="panel mc q"><div class="nm"><b>服务器流量</b><small>本月</small></div>
-    ${sv.length ? `<div class="rgs" style="--n:3">${sv.map(m => { const t = m.traffic, left = Math.max(0, 100 - t.used / t.total * 100); return leftRing(left, esc(m.name), `剩 ${GB(Math.max(0, t.total - t.used))}`, `${m.name} 套餐 ${GB(t.total)}，用 ${GB(t.used)}，${when(t.resetAt)} 重置`); }).join('')}</div>` : `<div class="qnote">${G.servers == null ? '服务器监控没连上' : '服务器没配流量周期'}</div>`}
+    ${sv.length ? `<div class="qbars">${sv.map(m => { const t = m.traffic, left = Math.max(0, 100 - t.used / t.total * 100); return leftBar(esc(m.name), left, `剩 ${GB(Math.max(0, t.total - t.used))}<small> / ${GB(t.total)}</small>`, `${m.name} 套餐 ${GB(t.total)}，用 ${GB(t.used)}，${when(t.resetAt)} 重置`); }).join('')}</div>` : `<div class="qnote">${G.servers == null ? '服务器监控没连上' : '服务器没配流量周期'}</div>`}
     ${next ? `<div class="qft">最早 ${esc(when(next).split(' ')[0])} 重置</div>` : ''}</div>`;
   return cloud + sub + traf;
 }
@@ -404,22 +423,21 @@ function render() {
     ...rs.flatMap(r => r.windows.length ? r.windows.map(w => [`${r.display} ${w.label}`, w.left]) : r.exhausted ? [[r.display, 0]] : []),
     ...(G.servers || []).filter(s => s.traffic && s.traffic.total).map(s => [`${s.name} 流量`, Math.max(0, Math.round(100 - s.traffic.used / s.traffic.total * 100))])].sort((a, b) => a[1] - b[1]);
   // 顶上一排大数：一眼看完现在的情况，点一格跳到下面对应的块；能算比例的右边带一个环
-  const kpi = (href, lab, val, unit, sub, tone = '', rp = null, rt = '') => `<a class="kpi s1 ${tone}${rp == null ? '' : ' hasr'}" href="${href}"><span>${lab}</span><b>${val}<i>${unit}</i></b><small>${sub}</small>${rp == null ? '' : ring(rp, { tone: rt, size: 'sm' })}</a>`;
-  const part = (a, b) => b ? a / b * 100 : 0;
+  const kpi = (href, lab, val, unit, sub, tone = '', viz = '') => `<a class="kpi s1 ${tone}${viz ? ' hasr' : ''}" href="${href}"><span>${lab}</span><b>${val}<i>${unit}</i></b><small>${sub}</small>${viz}</a>`;
   const kpis = `<div class="g6 kpis">
     ${kpi('#sec-todo', '要你动手', tn, '件', tn ? '点开一行一行处理' : '现在没有', tn ? 'warn' : 'good')}
-    ${m ? kpi('#sec-muse', 'Muse 出视频', mOk ? m.running.length : '–', '条在生成', mOk ? `排队 ${m.queued.length} · 今天出片 ${m.today.videos}${m.today.failed ? ` · <em>失败 ${m.today.failed}</em>` : ''}` : '任务记录读不到', mOk && m.running.length ? 'live' : '') : ''}
-    ${qs.length ? kpi('#sec-quota', '最紧的额度', qs[0][1], '% 剩余', `${esc(qs[0][0])} · 共 ${qs.length} 项`, tone(qs[0][1]) === 'low' ? 'bad' : tone(qs[0][1]) === 'mid' ? 'warn' : '', qs[0][1], tone(qs[0][1])) : ''}
-    ${kpi('#sec-machines', '机器', `${online}<u>/${machines.length}</u>`, '在线', G.servers == null ? '<em>服务器监控没连上</em>' : colab.length ? `Colab 开着 ${colab.length} 张卡` : 'Colab 没有开着的卡', online < machines.length ? 'bad' : '', part(online, machines.length), online < machines.length ? 'mid' : '')}
-    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染', svcBad ? 'bad' : '', part(svcs.length - svcBad, svcs.length), svcBad ? 'mid' : '') : ''}
-    ${kpi('#sec-roles', '角色', `${busy}<u>/${rs.length}</u>`, '在忙', red ? `<em>${red} 个额度用完</em>` : `${rs.length - busy} 个没在做事`, red ? 'bad' : '', part(busy, rs.length), 'u')}</div>`;
+    ${m ? kpi('#sec-muse', 'Muse 出视频', mOk ? m.running.length : '–', '条在生成', mOk ? `排队 ${m.queued.length} · 出片 ${m.today.videos}${m.today.failed ? ` · <em>败 ${m.today.failed}</em>` : ''}` : '任务记录读不到', mOk && m.running.length ? 'live' : '') : ''}
+    ${qs.length ? kpi('#sec-quota', '最紧的额度', qs[0][1], '% 剩余', `${esc(qs[0][0])} · 共 ${qs.length} 项`, tone(qs[0][1]) === 'low' ? 'bad' : tone(qs[0][1]) === 'mid' ? 'warn' : '', ring(qs[0][1], { tone: tone(qs[0][1]), size: 'sm' })) : ''}
+    ${kpi('#sec-machines', '机器', `${online}<u>/${machines.length}</u>`, '在线', G.servers == null ? '<em>服务器监控没连上</em>' : colab.length ? `Colab 开 ${colab.length} 张卡` : 'Colab 没有开着的卡', online < machines.length ? 'bad' : '', pips(online, machines.length, '', machines.length - online))}
+    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染', svcBad ? 'bad' : '', pips(svcs.length - svcBad, svcs.length, '', svcBad)) : ''}
+    ${kpi('#sec-roles', '角色', `${busy}<u>/${rs.length}</u>`, '在忙', red ? `<em>${red} 个额度用完</em>` : `${rs.length - busy} 个没在做事`, red ? 'bad' : '', pips(busy, rs.length, 'u', red))}</div>`;
   const sec = (id, title, note) => `<div class="gw-sec" id="${id}"><h2>${title}</h2><span>${note}</span></div>`;
   const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
   const rolesSec = sec('sec-roles', '角色', `${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}`) + roles;
   app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +
-    sec('sec-quota', '额度', '环是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
-    sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
+    sec('sec-quota', '额度', '环和条画的都是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
+    sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是现在的负载，条是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
 }
 async function load() {
   try {
