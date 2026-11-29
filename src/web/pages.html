@@ -114,6 +114,39 @@ function vTrafficAlerts() {
 
 // 对标账号盯梢
 let BM = null, benchDraft = '', benchTimer = null;
+let bdDraft = '';
+// 拆解卡、复刻草稿是 Muse 回的 Markdown：只认标题、列表、表格，其余当段落（先转义再排版）
+function bdMd(md) {
+  const out = [], lines = String(md || '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i].trim();
+    if (!l) continue;
+    if (l.startsWith('|')) {
+      const rows = []; while (i < lines.length && lines[i].trim().startsWith('|')) rows.push(lines[i++].trim()); i--;
+      const cells = (r) => r.replace(/^\||\|$/g, '').split('|').map(c => esc(c.trim()));
+      const body = rows.filter(r => !/^\|[\s:|-]+\|$/.test(r));
+      out.push(`<div class="tw"><table><thead><tr>${cells(body[0]).map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${body.slice(1).map(r => `<tr>${cells(r).map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
+    } else if (/^#{1,4}\s/.test(l)) out.push(`<h4>${esc(l.replace(/^#+\s*/, ''))}</h4>`);
+    else if (/^[-*]\s/.test(l)) out.push(`<li>${esc(l.slice(2))}</li>`);
+    else out.push(`<p>${esc(l)}</p>`);
+  }
+  return out.join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+}
+function bdCard(b) {
+  const st = b.stats || {}, run = b.state === 'running', rrun = b.remake_state === 'running';
+  const topics = (BM.remakeTopics || []).map(t => `<option ${t === b.remake_topic ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  return `<div class="panel bd-card" id="bd-${b.id}">
+    <div class="bd-head"><a class="bm-title" href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title || b.url)}</a>
+      <div class="bm-meta">${esc(b.owner || '')}${st.like != null ? ` · 赞 ${bmNum(st.like)} · 藏 ${bmNum(st.collect)} · 转 ${bmNum(st.share)} · 评 ${bmNum(st.reply)}` : ''}</div>
+      <div class="bm-save"><span class="bm-st ${b.state === 'failed' ? 'bad' : ''}">${run ? '⏳ ' : b.state === 'done' ? '✅ ' : '⚠ '}${esc(b.detail || '')}</span>
+        ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}</div></div>
+    ${b.sections.length ? `<div class="bd-grid">${b.sections.map(x => `<div class="bd-sec"><b>${esc(x.title)}</b>${bdMd(x.body)}</div>`).join('')}</div>` : ''}
+    ${b.card ? `<div class="bd-remake"><label class="lab" for="bd-topic-${b.id}">照这条的套路，给我们哪个题材写复刻剧本+分镜</label>
+      <div class="bm-addrow"><select class="inp" id="bd-topic-${b.id}">${topics}</select><button type="button" class="btn pri" data-bd-remake="${b.id}" ${rrun ? 'disabled' : ''}>${rrun ? '复刻中…' : '复刻'}</button></div>
+      ${b.remake_detail ? `<span class="bm-st ${b.remake_state === 'failed' ? 'bad' : ''}">${rrun ? '⏳ ' : b.remake_state === 'done' ? '✅ ' : '⚠ '}${esc(b.remake_detail)}</span>` : ''}
+      ${b.remake ? `<details class="bd-out" open><summary>「${esc(b.remake_topic)}」复刻草稿</summary><div class="bd-md">${bdMd(b.remake)}</div></details>` : ''}</div>` : ''}
+  </div>`;
+}
 const bmSpark = (pts) => {
   const v = pts.map(p => p[1]).filter(x => x != null); if (v.length < 2) return '';
   const w = 96, h = 28, lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1;
@@ -141,6 +174,7 @@ function vBench() {
         <div class="bm-num"><span><b>${bmNum(p.metric)}</b> ${esc(p.metricName)}</span>${p.gain24h != null ? `<span class="bm-gain">24 小时 +${bmNum(p.gain24h)}</span>` : ''}${bmSpark(p.trend)}</div>
         <div class="bm-save">${canSave ? `<button type="button" class="btn" data-bench-save="${esc(p.platform)}|${esc(p.post_id)}">下载进素材库 + 转文字稿</button>` : ''}
           ${s ? `<span class="bm-st ${s.state === 'failed' ? 'bad' : ''}">${s.state === 'running' ? '⏳ ' : s.state === 'done' ? '✅ ' : '⚠ '}${esc(s.detail || '')}</span>` : ''}</div>
+        <div class="bm-save">${(() => { const b = (BM.breakdowns || []).find(x => x.url === p.url); return b ? `<button type="button" class="btn" data-bd-goto="${b.id}">看拆解卡</button>` : `<button type="button" class="btn" data-bd-again="${esc(p.url)}">拆解爆款</button>`; })()}</div>
         ${s?.drive_path ? `<div class="bm-meta">云盘：${esc(s.drive_path)}</div>` : ''}
         ${s?.transcript ? `<details class="bm-tx"><summary>看文字稿</summary><pre>${esc(s.transcript)}</pre></details>` : ''}
       </div></div>`;
@@ -154,12 +188,18 @@ function vBench() {
     <div class="fine">抖音、小红书看别人主页要在 z家 的专用浏览器里登录网页版；没登录时账号行会提示，点「去登录」在那台电脑上扫码。下载存到云盘「素材库/仓库/对标参考」。</div>
   </form>
   <div class="panel bm-accs">${accs}</div>
+  ${sec('爆款拆解', '粘任意一条视频链接（抖音 / B站 / YouTube…），Muse 看关键帧写拆解卡；拆好后选题材点「复刻」出我们的剧本+分镜草稿')}
+  <form class="panel bm-add" id="bench-bd-form">
+    <label class="lab" for="bench-bd-url">贴一条爆款视频链接（App 里「分享」复制的整段也行）</label>
+    <div class="bm-addrow"><input class="inp" id="bench-bd-url" placeholder="https://v.douyin.com/… 或 B站、YouTube 视频链接" value="${esc(bdDraft)}" autocomplete="off"><button type="submit" class="btn pri">拆解</button></div>
+  </form>
+  ${(BM.breakdowns || []).map(bdCard).join('')}
   ${posts.length ? sec('最近作品', '点封面看原作品') + `<div class="bm-grid">${posts.map(card).join('')}</div>` : ''}`;
 }
 async function loadBench() {
   BM = await api('/api/benchmark').catch(e => ({ accounts: [], posts: [], platforms: {}, error: e.message }));
   clearTimeout(benchTimer);
-  if ((location.hash || '').startsWith('#/bench') && (BM.running || BM.accounts.some(a => !a.ok_at && !a.error) || BM.posts.some(p => p.save?.state === 'running'))) benchTimer = setTimeout(async () => { await loadBench(); render(); }, 4000);
+  if ((location.hash || '').startsWith('#/bench') && (BM.running || BM.accounts.some(a => !a.ok_at && !a.error) || BM.posts.some(p => p.save?.state === 'running') || (BM.breakdowns || []).some(b => b.state === 'running' || b.remake_state === 'running'))) benchTimer = setTimeout(async () => { await loadBench(); render(); }, 4000);
 }
 function vTraffic() {
   const hasAccounts = accountTraffic?.statuses?.length;
@@ -1229,3 +1269,21 @@ document.addEventListener('click', async (e) => {
 </script>
 </body>
 </html>
+// 爆款拆解：粘链接拆、重新拆、复刻
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'bench-bd-form') return;
+  e.preventDefault();
+  const btn = e.target.querySelector('[type="submit"]'); btn.disabled = true;
+  try { await postJson('/api/benchmark', { action: 'breakdown', url: $('#bench-bd-url').value }); bdDraft = ''; toast('开始拆解：下视频、抽帧，再交 Muse 看，一两分钟'); await loadBench(); render(); }
+  catch (err) { toast(err.message); btn.disabled = false; }
+});
+document.addEventListener('click', async (e) => {
+  const g = e.target.closest?.('[data-bd-goto]'); if (g) { document.getElementById('bd-' + g.dataset.bdGoto)?.scrollIntoView({ behavior: 'smooth' }); return; }
+  const b = e.target.closest?.('[data-bd-again],[data-bd-remake]'); if (!b) return;
+  b.disabled = true;
+  try {
+    if (b.dataset.bdAgain) { await postJson('/api/benchmark', { action: 'breakdown', url: b.dataset.bdAgain }); toast('开始拆解，一两分钟'); }
+    if (b.dataset.bdRemake) { await postJson('/api/benchmark', { action: 'remake', id: Number(b.dataset.bdRemake), topic: $('#bd-topic-' + b.dataset.bdRemake).value }); toast('Muse 在写复刻剧本和分镜，一两分钟'); }
+    await loadBench(); render();
+  } catch (err) { toast(err.message); b.disabled = false; }
+});

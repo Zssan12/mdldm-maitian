@@ -576,7 +576,8 @@ async function handle(req, res) {
   }
   if (u.pathname === '/api/benchmark') {   // 对标账号盯梢：列表、加号、删号、立即检查、下载进云盘、打开登录页
     const B = await import('./benchmark.mjs');
-    if (req.method === 'GET') return send(res, 200, B.benchmarkView());
+    const K = await import('./breakdown.mjs');   // 对标爆款拆解 + 复刻
+    if (req.method === 'GET') return send(res, 200, { ...B.benchmarkView(), breakdowns: K.breakdownView(), remakeTopics: K.REMAKE_TOPICS });
     if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
@@ -586,6 +587,8 @@ async function handle(req, res) {
       if (a.action === 'check') { B.checkSoon(null).catch(() => {}); return send(res, 200, { ok: true }); }
       if (a.action === 'save') { B.startSave(String(a.platform), String(a.postId)); return send(res, 200, { ok: true }); }
       if (a.action === 'login' && B.LOGIN_URLS[a.platform]) { await B.openLogin(a.platform); return send(res, 200, { ok: true }); }
+      if (a.action === 'breakdown') { const r = K.startBreakdown(String(a.url || '')); return send(res, 200, { ok: true, id: r.id }); }
+      if (a.action === 'remake') { K.startRemake(Number(a.id), String(a.topic || '')); return send(res, 200, { ok: true }); }
     } catch (e) { return send(res, 400, { error: e.message }); }
     return send(res, 400, { error: '不支持的操作' });
   }
