@@ -19,6 +19,18 @@ STATUSES = ('pending', 'running', 'awaiting_human', 'completed', 'failed', 'stop
 # 环顺序：0 选源、1 拆解、2 规划、3 生产、4 质检、5 剪辑、6 发布、7 回流（design.md 七个环节）
 STAGES = ('source', 'breakdown', 'plan', 'produce', 'qa', 'edit', 'publish', 'feedback')
 
+# 各环节实际执行者与工具/模型（来源：pipeline/autoremake 各环节真实调用链）
+STAGE_ACTORS: dict[str, dict[str, str]] = {
+    'source': {'actor': 'z家 / watchvid', 'model': '自动抓取'},
+    'breakdown': {'actor': 'Muse 拆解', 'model': 'muse-chat + MediaPipe'},
+    'plan': {'actor': '规划引擎', 'model': '动作表 + 规则'},
+    'produce': {'actor': 'Muse 生产', 'model': 'muse-image + muse-video'},
+    'qa': {'actor': '自动质检', 'model': 'SFace + MediaPipe + rea-video'},
+    'edit': {'actor': 'FFmpeg 剪辑', 'model': 'compile_timeline'},
+    'publish': {'actor': 'Muse 文案 + z家', 'model': 'muse-chat + FFmpeg'},
+    'feedback': {'actor': 'z家 回流', 'model': 'syncFeedback'},
+}
+
 VENV_PY = '/Users/xinyangzhai/agents-demo/notes/remake-oss-research-1129/.venv/bin/python'
 REA = '/Users/xinyangzhai/agents-demo/notes/remake-oss-research-1129/.venv/bin/rea-video'
 MUSE_DIR = '/Users/xinyangzhai/Applications/BothouseMedia/video-skills/muse'
@@ -109,6 +121,11 @@ class Project:
         with _lock:
             st = self.state()
             cur = st['stages'].setdefault(stage, {})
+            default_actor = STAGE_ACTORS.get(stage) or {}
+            if 'actor' not in extra and not cur.get('actor') and default_actor.get('actor'):
+                extra['actor'] = default_actor['actor']
+            if 'model' not in extra and not cur.get('model') and default_actor.get('model'):
+                extra['model'] = default_actor['model']
             cur.update(extra)
             cur['status'] = status
             cur['updated'] = now()

@@ -640,8 +640,30 @@ async function handle(req, res) {
     }
     return send(res, 200, { ok: true, ...view() });
   }
-  if (u.pathname === '/api/autoremake/file') {   // 复刻任务的质检表、原片对成片、成片、封面
-    const f = (await import('./autoremake.mjs')).taskFile(u.searchParams.get('id'), u.searchParams.get('f') || '');
+  if (u.pathname === '/api/autoremake/ref') {   // 复刻修改意见参考图上传（PNG/JPEG/WebP 原始二进制）
+    if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'POST' });
+    const R = await import('./autoremake.mjs');
+    const id = Number(u.searchParams.get('id'));
+    const name = u.searchParams.get('name') || '';
+    const chunks = [];
+    let total = 0, tooBig = false;
+    await new Promise((ok, bad) => {
+      req.on('data', (d) => {
+        total += d.length;
+        if (total > R.MAX_REF_BYTES) { tooBig = true; req.resume(); return; }
+        chunks.push(d);
+      });
+      req.on('end', ok);
+      req.on('error', bad);
+    });
+    if (tooBig) return send(res, 413, { error: '单张参考图不能超过 10 MB' });
+    try {
+      const ref = R.saveFeedbackRef(id, Buffer.concat(chunks), name);
+      return send(res, 200, { ok: true, ref: { id: ref.id, name: ref.name, mime: ref.mime, size: ref.size, url: ref.url } });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (u.pathname === '/api/autoremake/file') {   // 复刻任务的质检表、原片对成片、成片、封面、修改参考图
+    const f = (await import('./autoremake.mjs')).taskFile(u.searchParams.get('id'), u.searchParams.get('f') || '', u.searchParams.get('ref') || '');
     if (!f) return send(res, 404, '');
     const size = fs.statSync(f.file).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
     // 页面地址带 v=文件修改时间：同一版本浏览器缓存一天（沿用主屏图标的 max-age=86400），重开、拖进度不再走公网重下；不带 v 的照旧不缓存
@@ -654,16 +676,37 @@ async function handle(req, res) {
     res.writeHead(200, { 'content-type': f.type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': cache });
     return fs.createReadStream(f.file).pipe(res);
   }
-  if (u.pathname === '/api/autoremake') {   // 自动复刻流水线：任务列表、一键建任务、继续跑、从某环重做、确认发布
+  if (u.pathname === '/api/autoremake') {   // 自动复刻流水线：任务列表、一键建任务、继续跑、从某环重做、提意见转交负责 bot、确认发布
     const R = await import('./autoremake.mjs');
-    if (req.method === 'GET') return send(res, 200, R.tasksView());   // 只读；回流由 hub.mjs 每 30 分钟的 syncFeedback 写
+    if (req.method === 'GET') return send(res, 200, await R.tasksViewAsync());   // 只读；回流由 hub.mjs 每 30 分钟的 syncFeedback 写
     if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
     try {
-      if (a.action === 'create') { const t = R.createTask({ url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why }); return send(res, 200, { ok: true, id: t.id, existed: !!t.existed }); }
-      if (a.action === 'run') { R.start(Number(a.id)); return send(res, 200, { ok: true }); }
-      if (a.action === 'redo' && R.STAGES.some(([k]) => k === a.stage)) { R.start(Number(a.id), ['--redo', a.stage]); return send(res, 200, { ok: true }); }
+      if (a.action === 'create') { const t = R.createTask({ url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead }); return send(res, 200, { ok: true, id: t.id, existed: !!t.existed }); }
+      if (a.action === 'feedback') {
+        const rev = await R.submitFeedback({ id: Number(a.id), stage: a.stage, shots: a.shots, comment: a.comment, refs: a.refs, assignee: a.assignee, by: a.by || '用户' });
+        return send(res, 200, { ok: true, revision: rev });
+      }
+      if (a.action === 'revision_done') {
+        const rev = R.updateRevisionResult({ id: Number(a.id), revId: a.revId, status: a.status, version: a.version, summary: a.summary, actor: a.actor, model: a.model });
+        return send(res, 200, { ok: true, revision: rev });
+      }
+      const hasFeedback = !!String(a.comment || '').trim() || (Array.isArray(a.refs) && a.refs.length > 0);
+      if (a.action === 'run') {
+        if (hasFeedback) {
+          const rev = await R.submitFeedback({ id: Number(a.id), stage: a.stage, shots: a.shots, comment: a.comment, refs: a.refs, assignee: a.assignee, by: a.by || '用户' });
+          return send(res, 200, { ok: true, revision: rev });
+        }
+        R.start(Number(a.id)); return send(res, 200, { ok: true });
+      }
+      if (a.action === 'redo' && R.STAGES.some(([k]) => k === a.stage)) {
+        if (hasFeedback) {
+          const rev = await R.submitFeedback({ id: Number(a.id), stage: a.stage, shots: a.shots, comment: a.comment, refs: a.refs, assignee: a.assignee, by: a.by || '用户' });
+          return send(res, 200, { ok: true, revision: rev });
+        }
+        R.start(Number(a.id), ['--redo', a.stage]); return send(res, 200, { ok: true });
+      }
       if (a.action === 'confirm') { R.confirmPublish(Number(a.id)); return send(res, 200, { ok: true }); }
       if (a.action === 'group') { R.setGroup(Number(a.id), a.group); return send(res, 200, { ok: true }); }
     } catch (e) { return send(res, 400, { error: e.message }); }

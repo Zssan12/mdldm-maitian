@@ -3,8 +3,10 @@
 // 用户 11-29「我最终的核心目标是做成一个自动拆解自动复刻自动优化自动剪辑自动发布的全流程」；设计 agents-demo/notes/auto-remake-pipeline-1129/design.md v2。
 // 每条任务就是一个 pipeline 项目目录：project.json + artifacts/（各环产物）+ assets/，状态以 artifacts/state.json 为准，这里只记任务和进程。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { db, getEpisode } from './db.mjs';
 import { config } from './feishu.mjs';
@@ -15,6 +17,7 @@ import { getTargets } from './targets.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 来源：流水线的环顺序和名字，同 pipeline/autoremake/core.py STAGES
 export const STAGES = [['source', '选源'], ['breakdown', '拆解'], ['plan', '规划'], ['produce', '生产'], ['qa', '质检'], ['edit', '剪辑'], ['publish', '发布'], ['feedback', '回流']];
+const STAGE_NAME = Object.fromEntries(STAGES);
 // 来源：流水线 CLI 退出码（pipeline/README.md）：0 跑完、1 某环失败、2 预检 blocked、3 某环等人
 const EXIT = { 0: ['done', '跑完了'], 1: ['failed', '有一环失败了'], 2: ['failed', '开跑前预检没过'] };
 // 来源：复盘看第 1/3/7 天（review.mjs due）
@@ -23,6 +26,152 @@ const FEEDBACK_DAYS = [1, 3, 7];
 const DAY_MS = 864e5;
 // 来源：流水线发布这一环只出这两家的文案（pipeline/autoremake/publish.py SECTION）
 const PUB_PLATFORMS = ['douyin', 'xhs'];
+// 来源：单张参考图上传上限 10 MiB（低于 Discord 与 MuseBridge 24 MiB 总上限，足够高清截图）
+export const MAX_REF_BYTES = 10 * 1024 * 1024;
+// 来源：单次意见最多附 9 张参考图，兼顾多图对比与频道附件发送体验
+export const MAX_REFS_PER_FEEDBACK = 9;
+// 来源：沿用 gateway.mjs 角色查询缓存，每 30 秒刷新一次 bothouse 角色与模型状态
+const ROLES_CACHE_TTL_MS = 30 * 1000;
+// 来源：沿用 discord.mjs 发送超时 30 秒
+const DISPATCH_TIMEOUT_MS = 30 * 1000;
+
+// 来源：本机 bothouse 已注册角色清单（/api/v1/roles 实测）；配色遵照用户 11-29 21:17 偏好（暖橙/钴蓝/青绿，不用紫色）
+export const BOT_PROFILES = {
+  cjiang: { project: 'cjiang', display: 'C酱', short: 'C', color: '#f97316', color2: '#f43f5e', defaultModel: 'claude-opus-5-5' },
+  gjiang: { project: 'gjiang', display: '大豆包', short: '豆', color: '#2563eb', color2: '#0ea5e9', defaultModel: 'gemini-4-neon-high' },
+  gge: { project: 'gge', display: 'G哥', short: 'G', color: '#059669', color2: '#14b8a6', defaultModel: 'xiao/gpt-6.1-sol' },
+  deep: { project: 'deep', display: '肥鱼', short: '鱼', color: '#d97706', color2: '#ea580c', defaultModel: 'deepseek-v4.1-flash' },
+  devin: { project: 'devin', display: 'devin', short: 'D', color: '#0284c7', color2: '#0369a1', defaultModel: 'swe-2-1-medium' },
+  cursor: { project: 'cursor', display: 'Cursor', short: 'Cu', color: '#475569', color2: '#334155', defaultModel: 'grok-4.7' },
+};
+const BOT_ORDER = ['cjiang', 'gjiang', 'gge', 'deep', 'devin', 'cursor'];
+// 来源：本机 Discord 频道 ID 友好名（config.json discord.session 与日常协作频道）
+const CHANNEL_LABELS = {
+  'discord:1571341010225729617': '#宣传',
+  'discord:1575406014088347759': '#擦边',
+  'discord:1571417792706777109': '#日常',
+};
+const SAFE_REF_ID = /^[a-zA-Z0-9._-]+$/;
+
+let rolesCache = { at: 0, map: {} };
+function bridgeManagementInfo(cfg = config) {
+  const g = cfg.gateway || {};
+  const bridgeHome = g.bridgeHome || path.join(os.homedir(), '.cc-connect-maomao');
+  const bridgeConfig = g.bridgeConfig || path.join(bridgeHome, 'config.toml');
+  try {
+    const t = fs.readFileSync(bridgeConfig, 'utf8');
+    const sec = t.split(/^\[management\]\s*$/m)[1] || '';
+    const block = sec.split(/^\[/m)[0] || '';
+    const tok = (block.match(/^\s*token\s*=\s*"([^"]*)"/m) || [])[1] || '';
+    const port = (block.match(/^\s*port\s*=\s*(\d+)/m) || [])[1] || '9820';
+    return { url: (g.management || `http://127.0.0.1:${port}`).replace(/\/+$/, ''), token: tok };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchBridgeRoles(cfg = config) {
+  if (Date.now() - rolesCache.at < ROLES_CACHE_TTL_MS && Object.keys(rolesCache.map).length) return rolesCache.map;
+  // 隔离单测里通常不配 gateway 且不想等真实管理端口：没配置文件时直接返回空
+  const info = bridgeManagementInfo(cfg);
+  if (!info || process.env.MAITIAN_SKIP_BRIDGE_ROLES === '1') return rolesCache.map;
+  try {
+    // 来源：沿用 gateway.mjs 本机回环接口短超时（这里缩到 1500ms 避免拖慢复刻页）
+    const r = await fetch(info.url + '/api/v1/roles', {
+      headers: info.token ? { authorization: 'Bearer ' + info.token } : {},
+      signal: AbortSignal.timeout(1500),
+    });
+    const j = await r.json();
+    const list = j?.data?.roles;
+    if (Array.isArray(list)) {
+      const m = {};
+      for (const x of list) {
+        if (!x?.name) continue;
+        m[x.name] = {
+          project: x.name,
+          display: x.display_name || BOT_PROFILES[x.name]?.display || x.name,
+          model: x.conversation_model || x.model || BOT_PROFILES[x.name]?.defaultModel || '',
+          online: !!x.online,
+          busy: !!x.busy,
+        };
+      }
+      rolesCache = { at: Date.now(), map: m };
+    }
+  } catch {}
+  return rolesCache.map;
+}
+
+function botProfile(project, liveRoles = {}, extra = {}) {
+  const key = String(project || '').trim();
+  const base = BOT_PROFILES[key] || {
+    project: key || 'bot',
+    display: extra.display || key || 'AI',
+    short: (extra.display || key || 'AI').slice(0, 1).toUpperCase(),
+    color: '#2563eb',
+    color2: '#0ea5e9',
+    defaultModel: '',
+  };
+  const live = liveRoles[key] || {};
+  return {
+    project: base.project,
+    display: extra.display || live.display || base.display,
+    short: base.short,
+    color: base.color,
+    color2: base.color2,
+    model: extra.model || live.model || base.defaultModel || '',
+    online: live.online ?? null,
+    busy: live.busy ?? false,
+  };
+}
+
+function botList(liveRoles = {}, cfg = config) {
+  const keys = [...new Set([...BOT_ORDER, ...Object.keys(liveRoles), cfg.discord?.project].filter(Boolean))];
+  return keys.map(k => botProfile(k, liveRoles));
+}
+
+function resolveOwner(row, proj, liveRoles = {}, cfg = config) {
+  const raw = proj?.owner && typeof proj.owner === 'object' ? proj.owner : {};
+  const d = cfg.discord || {};
+  const project = raw.project || cfg.autoremake?.owner?.project || d.project || 'cjiang';
+  const session = raw.session || cfg.autoremake?.owner?.session || d.session || '';
+  const channel = raw.channel || cfg.autoremake?.owner?.channel || CHANNEL_LABELS[session] || (session ? session.replace(/^discord:/, '#') : '');
+  const prof = botProfile(project, liveRoles, { display: raw.display, model: raw.model });
+  return {
+    ...prof,
+    session,
+    channel,
+    note: raw.note || '',
+  };
+}
+
+function resolveStageActor(key, stEntry, proj, owner) {
+  if (stEntry?.actor) return { actor: stEntry.actor, model: stEntry.model || '' };
+  const lead = owner?.display || 'AI';
+  switch (key) {
+    case 'source':
+      return proj?.source?.picked_by === 'zjia'
+        ? { actor: 'z家 / watchvid', model: '自动抓取' }
+        : { actor: `${lead} · 选源`, model: '人工指定原片' };
+    case 'breakdown':
+      return proj?.breakdown?.rea_review_answers
+        ? { actor: `${lead} + Muse`, model: `${owner?.model || 'AI'} / muse-chat` }
+        : { actor: 'Muse 拆解', model: 'muse-chat + MediaPipe' };
+    case 'plan':
+      return { actor: `${lead} · 规划`, model: '动作表 + 规则' };
+    case 'produce':
+      return { actor: 'Muse 生产', model: 'muse-image + muse-video' };
+    case 'qa':
+      return { actor: '自动质检', model: 'SFace + MediaPipe' };
+    case 'edit':
+      return { actor: 'FFmpeg 剪辑', model: 'compile_timeline' };
+    case 'publish':
+      return { actor: 'Muse 文案 + z家', model: 'muse-chat + FFmpeg' };
+    case 'feedback':
+      return { actor: 'z家 回流', model: 'syncFeedback' };
+    default:
+      return { actor: lead, model: owner?.model || '' };
+  }
+}
 
 const opt = () => config.autoremake || {};
 // 来源：流水线依赖 mediapipe/opencv/rea-video 的虚拟环境，同 pipeline/autoremake/core.py VENV_PY
@@ -53,7 +202,7 @@ export function stopAll(signal = 'SIGTERM') { for (const c of children.values())
 process.on('exit', () => stopAll());   // hub.mjs 的 shutdown 最后走 process.exit
 
 // 建任务：写一份 project.json（原片换成这条作品，其余照模板），马上开跑
-export function createTask({ url, title = '', platform = null, postId = null, why = '', stats = null, owner = '' }, deps = {}) {
+export function createTask({ url, title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null }, deps = {}) {
   url = String(url || '').trim();
   if (!/^https?:\/\//.test(url)) throw new Error('要一条作品链接');
   const old = db.prepare('SELECT * FROM autoremake_tasks WHERE url=?').get(url);
@@ -63,8 +212,10 @@ export function createTask({ url, title = '', platform = null, postId = null, wh
   const r = db.prepare('INSERT INTO autoremake_tasks (url, title, platform, post_id, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
     .run(url, title, platform, postId, 'running', '建好了，准备下原片', nowIso(), nowIso());
   const id = Number(r.lastInsertRowid), name = `remake-${id}`, dir = path.join(tasksDir(), name);
-  const keep = Object.fromEntries(Object.entries(tpl).filter(([k]) => !['name', 'workdir', 'source', 'breakdown', 'tone_override', '_tone_source'].includes(k)));
+  const keep = Object.fromEntries(Object.entries(tpl).filter(([k]) => !['name', 'workdir', 'source', 'breakdown', 'tone_override', '_tone_source', 'owner'].includes(k)));
+  const ownerCfg = lead && typeof lead === 'object' ? lead : resolveOwner(null, {}, rolesCache.map, config);
   const project = { ...keep, name, workdir: dir,
+    owner: { project: ownerCfg.project, display: ownerCfg.display, model: ownerCfg.model, session: ownerCfg.session, channel: ownerCfg.channel },
     source: { url, title, platform, post_id: postId, owner, stats, picked_by: 'zjia', why: why || 'z家 对标页点了「自动复刻」' },
     breakdown: {}, publish: tpl.publish || {}, _template: template() };
   writeJ(path.join(dir, 'project.json'), project);
@@ -174,38 +325,335 @@ export function syncFeedback({ now = Date.now() } = {}, deps = {}) {
   return n;
 }
 
+// ---------- 参考图上传、修改记录与转交负责 bot ----------
+const refsDirOf = (row) => path.join(projOf(row).workdir || path.dirname(row.project || ''), 'assets', 'feedback_refs');
+const revisionsPathOf = (row) => path.join(artOf(row), 'revisions.json');
+const readRevisions = (row) => {
+  const d = readJ(revisionsPathOf(row), null);
+  return d && Array.isArray(d.entries) ? d : { schema: 'autoremake.revisions.v1', entries: [] };
+};
+
+export function detectImageType(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) {
+    return { ext: 'png', mime: 'image/png' };
+  }
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { ext: 'jpg', mime: 'image/jpeg' };
+  }
+  if (buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return { ext: 'webp', mime: 'image/webp' };
+  }
+  return null;
+}
+
+const MIME_BY_EXT = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp' };
+
+export function saveFeedbackRef(id, buf, originalName = '') {
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  if (!Buffer.isBuffer(buf) || !buf.length) throw new Error('参考图内容为空');
+  if (buf.length > MAX_REF_BYTES) throw new Error('单张参考图不能超过 10 MB');
+  const kind = detectImageType(buf);
+  if (!kind) throw new Error('参考图只支持 PNG、JPEG 或 WebP 格式');
+  const dir = refsDirOf(row);
+  fs.mkdirSync(dir, { recursive: true });
+  const refId = `ref_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.${kind.ext}`;
+  const filePath = path.join(dir, refId);
+  fs.writeFileSync(filePath, buf);
+  const cleanName = path.basename(String(originalName || '').trim() || refId).slice(0, 120);
+  return {
+    id: refId,
+    name: cleanName,
+    mime: kind.mime,
+    size: buf.length,
+    path: filePath,
+    url: `/api/autoremake/file?id=${row.id}&f=ref&ref=${encodeURIComponent(refId)}&v=${Date.now()}`,
+  };
+}
+
+function runCli(execFileFn, cli, args, timeout = DISPATCH_TIMEOUT_MS) {
+  // 去掉父进程的 CC_* 环境变量，避免消息/定时被绑回父工作区（沿用 discord.mjs）
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('CC_')));
+  return new Promise((resolve) => {
+    execFileFn(cli, args, { env, timeout }, (err, stdout, stderr) => {
+      if (err) resolve({ ok: false, out: String(stdout || '').trim(), error: String(stderr || err.message || err).trim().slice(0, 400) });
+      else resolve({ ok: true, out: String(stdout || '').trim(), error: '' });
+    });
+  });
+}
+
+function buildBotFeedbackPrompt({ row, proj, rev, stageName, refs, revisionsFile }) {
+  const hasComment = !!rev.comment;
+  const hasRefs = refs.length > 0;
+  const kindLabel = hasComment && hasRefs ? '文字建议 + 参考图' : hasRefs ? '仅参考图' : '仅文字建议';
+  const lines = [
+    `【z家复刻修改意见 · 任务 #${row.id} / ${rev.id}】`,
+    '用户在 z家 复刻页提交了一条修改意见，转交给你（负责的 AI）自主决定怎么改——不要机械硬拼进 Muse，请结合项目现场自己判断要改拆解、改规划提示词、换工具/模型、只重做指定镜头、重剪还是改文案。',
+    '',
+    `- 任务：#${row.id} ${row.title || row.url}`,
+    `- 原片链接：${row.url}`,
+    `- 项目配置：${row.project}`,
+    `- 工作目录：${proj.workdir || path.dirname(row.project || '')}`,
+    `- 修订单号：${rev.id}（${kindLabel}）`,
+    `- 目标环节：${stageName}（${rev.stage}）`,
+    `- 涉及镜头：${rev.shots.length ? rev.shots.join('、') : '未指定，由你判断'}`,
+    `- 提出人：${rev.by}`,
+    `- 用户建议：${hasComment ? rev.comment : '（用户未写文字，仅附了参考图，请结合参考图与该环节现状判断调整方向）'}`,
+  ];
+  if (hasRefs) {
+    lines.push(`- 参考图（共 ${refs.length} 张，本机完整路径可直接查看）：`);
+    refs.forEach((r, idx) => lines.push(`  ${idx + 1}. ${r.name || r.id} -> ${r.path}`));
+  }
+  lines.push(`- 修改记录文件：${revisionsFile}`);
+  lines.push('');
+  lines.push(`处理完后请回写结果到 ${revisionsFile} 中 ${rev.id} 的 status/result（或向 z家 POST /api/autoremake 发送 { "action": "revision_done", "id": ${row.id}, "revId": "${rev.id}", "status": "done", "version": "新版说明", "summary": "改了什么" }）。`);
+  return lines.join('\n');
+}
+
+export async function dispatchFeedbackToBot({ row, proj, rev, stageName, refs, revisionsFile }, { cfg = config, execFileFn = execFile } = {}) {
+  const d = cfg.discord || {};
+  const targetProject = rev.assignee?.project || d.project || '';
+  const targetSession = rev.assignee?.session || d.session || '';
+  if (!d.cli || !targetProject || !targetSession) {
+    return {
+      status: 'failed',
+      method: 'bothouse-timer',
+      targetProject,
+      targetSession,
+      timerId: '',
+      imagesSent: false,
+      at: nowIso(),
+      error: '还没配置 bothouse 桥转交目标（config.discord.cli / project / session）',
+    };
+  }
+  const baseFlag = d.dataDir ? ['--data-dir', d.dataDir] : [];
+  let imagesSent = false;
+  let imageError = '';
+  if (refs.length) {
+    const caption = `📎 z家复刻任务 #${row.id}（${row.title || '未命名'}）收到新参考图（${rev.id} · ${stageName}${rev.shots.length ? ' · ' + rev.shots.join('/') : ''}）→ 转交 ${rev.assignee.display}${rev.comment ? `\n建议：${rev.comment}` : ''}`;
+    const imgArgs = ['send', '-p', targetProject, '-s', targetSession, ...baseFlag, ...refs.flatMap(r => ['--image', r.path]), '-m', caption];
+    const rImg = await runCli(execFileFn, d.cli, imgArgs);
+    imagesSent = rImg.ok;
+    if (!rImg.ok) imageError = rImg.error;
+  }
+  const prompt = buildBotFeedbackPrompt({ row, proj, rev, stageName, refs, revisionsFile });
+  const timerArgs = [
+    'timer', 'add',
+    '-p', targetProject,
+    '-s', targetSession,
+    ...baseFlag,
+    '--delay', '2s',
+    '--silent',
+    '--inject-if-busy',
+    '--desc', `z家复刻意见 #${row.id} ${rev.id}（${stageName}）`,
+    '--prompt', prompt,
+  ];
+  const rTimer = await runCli(execFileFn, d.cli, timerArgs);
+  const timerId = (rTimer.out.match(/\b([a-z0-9_-]{6,})\b/i) || [])[1] || rTimer.out.slice(0, 48);
+  return {
+    status: rTimer.ok ? 'dispatched' : 'failed',
+    method: 'bothouse-timer',
+    targetProject,
+    targetSession,
+    timerId: rTimer.ok ? timerId : '',
+    imagesSent,
+    imageError,
+    at: nowIso(),
+    error: rTimer.ok ? '' : (rTimer.error || '转交负责 bot 失败'),
+  };
+}
+
+// 提交修改意见和/或参考图：支持只发文字建议、只发参考图、或图文一起发；落盘并写入时间线，再转交给负责 bot 自行决定怎么改
+export async function submitFeedback({ id, stage = '', shots = [], comment = '', refs = [], assignee = '', by = '用户' }, deps = {}) {
+  const cfg = deps.cfg || config;
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  const cleanComment = String(comment || '').trim();
+  const rawRefs = Array.isArray(refs) ? refs : [];
+  if (rawRefs.length > MAX_REFS_PER_FEEDBACK) throw new Error(`一次最多附 ${MAX_REFS_PER_FEEDBACK} 张参考图`);
+  const baseDir = path.resolve(refsDirOf(row));
+  const validRefs = [];
+  for (const item of rawRefs) {
+    const rid = String(typeof item === 'string' ? item : item?.id || '').trim();
+    if (!rid || !SAFE_REF_ID.test(rid)) throw new Error('参考图编号无效：' + rid);
+    const full = path.resolve(baseDir, rid);
+    if (!full.startsWith(baseDir + path.sep) || !fs.existsSync(full)) throw new Error('找不到已上传的参考图：' + rid);
+    const name = String((typeof item === 'object' && item?.name) || rid).trim().slice(0, 120);
+    const st = fs.statSync(full);
+    validRefs.push({ id: rid, name, path: full, size: st.size });
+  }
+  if (!cleanComment && !validRefs.length) {
+    throw new Error('请至少写一条建议或附一张参考图');
+  }
+  const proj = projOf(row);
+  const stMap = readJ(path.join(artOf(row), 'state.json'), {}).stages || {};
+  let targetStage = String(stage || '').trim();
+  if (!targetStage) {
+    const active = STAGES.find(([k]) => ['running', 'awaiting_human', 'failed'].includes(stMap[k]?.status));
+    targetStage = active ? active[0] : 'publish';
+  }
+  if (!STAGE_NAME[targetStage]) throw new Error('无效的环节：' + targetStage);
+  const cleanShots = [...new Set((Array.isArray(shots) ? shots : []).map(x => String(x || '').trim()).filter(Boolean))];
+  const liveRoles = deps.liveRoles || rolesCache.map;
+  const taskOwner = resolveOwner(row, proj, liveRoles, cfg);
+  const targetProject = String(assignee || '').trim() || taskOwner.project;
+  const targetProfile = botProfile(targetProject, liveRoles, targetProject === taskOwner.project ? { display: taskOwner.display, model: taskOwner.model } : {});
+  const assigneeInfo = {
+    project: targetProfile.project,
+    display: targetProfile.display,
+    short: targetProfile.short,
+    color: targetProfile.color,
+    color2: targetProfile.color2,
+    model: targetProfile.model,
+    session: taskOwner.session || cfg.discord?.session || '',
+    channel: taskOwner.channel || CHANNEL_LABELS[cfg.discord?.session || ''] || '',
+  };
+
+  const doc = readRevisions(row);
+  const seq = doc.entries.length + 1;
+  const revId = `rev-${String(seq).padStart(3, '0')}`;
+  const entry = {
+    id: revId,
+    at: nowIso(),
+    by: String(by || '用户').trim() || '用户',
+    mode: 'bot_feedback',
+    stage: targetStage,
+    stageName: STAGE_NAME[targetStage],
+    shots: cleanShots,
+    comment: cleanComment,
+    refs: validRefs,
+    assignee: assigneeInfo,
+    status: 'dispatching',
+    dispatch: null,
+    result: null,
+  };
+  doc.entries.push(entry);
+  const revFile = revisionsPathOf(row);
+  writeJ(revFile, doc);
+
+  try {
+    const decLine = JSON.stringify({
+      time: entry.at,
+      stage: entry.stage,
+      decision: 'feedback_to_bot',
+      why: entry.comment || `用户附了 ${validRefs.length} 张参考图，转交 ${assigneeInfo.display} 处理`,
+      rev_id: revId,
+      shots: cleanShots,
+      assignee: assigneeInfo.project,
+      refs: validRefs.map(r => r.path),
+    });
+    fs.mkdirSync(artOf(row), { recursive: true });
+    fs.appendFileSync(path.join(artOf(row), 'decision_log.jsonl'), decLine + '\n');
+  } catch {}
+
+  const dispatchFn = deps.dispatchFn || dispatchFeedbackToBot;
+  const dispatch = await dispatchFn({
+    row,
+    proj,
+    rev: entry,
+    stageName: entry.stageName,
+    refs: validRefs,
+    revisionsFile: revFile,
+  }, { cfg, execFileFn: deps.execFileFn || execFile });
+
+  const latest = readRevisions(row);
+  const found = latest.entries.find(e => e.id === revId);
+  if (found) {
+    found.dispatch = dispatch;
+    found.status = dispatch.status === 'dispatched' ? 'dispatched' : 'dispatch_failed';
+    writeJ(revFile, latest);
+  }
+  return found || { ...entry, dispatch, status: dispatch.status === 'dispatched' ? 'dispatched' : 'dispatch_failed' };
+}
+
+export function updateRevisionResult({ id, revId, status = 'done', version = '', summary = '', actor = '', model = '' }) {
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  const doc = readRevisions(row);
+  const item = doc.entries.find(e => e.id === String(revId || '').trim());
+  if (!item) throw new Error('找不到这条修改记录：' + revId);
+  if (['dispatched', 'in_progress', 'done', 'failed'].includes(status)) item.status = status;
+  item.result = {
+    version: String(version || '').trim(),
+    summary: String(summary || '').trim(),
+    actor: String(actor || item.assignee?.display || '').trim(),
+    model: String(model || item.assignee?.model || '').trim(),
+    updatedAt: nowIso(),
+  };
+  writeJ(revisionsPathOf(row), doc);
+  return item;
+}
+
 // ---------- 页面 ----------
 const FILES = { qa_sheet: ['artifacts/qa_sheet.jpg', 'image/jpeg'], compare: ['artifacts/compare_sheet.jpg', 'image/jpeg'],
   final: ['assets/render/final.mp4', 'video/mp4'], hq: ['assets/render/final_1080.mp4', 'video/mp4'], cover: [null, 'image/png'] };   // hq 同 pipeline/autoremake/hq.py HQ_WIDTH   // 封面在发布工程目录里，路径照 publish_plan.cover
-export function taskFile(id, f) {
-  const row = getRow(id), spec = FILES[f];
-  if (!row || !spec) return null;
+export function taskFile(id, f, refId = '') {
+  const row = getRow(id);
+  if (!row) return null;
+  if (f === 'ref') {
+    const rid = String(refId || '').trim();
+    if (!rid || !SAFE_REF_ID.test(rid)) return null;
+    const baseDir = path.resolve(refsDirOf(row));
+    const full = path.resolve(baseDir, rid);
+    if (!full.startsWith(baseDir + path.sep) || !fs.existsSync(full)) return null;
+    const mime = MIME_BY_EXT[path.extname(full).toLowerCase()] || 'application/octet-stream';
+    return { file: full, type: mime };
+  }
+  const spec = FILES[f];
+  if (!spec) return null;
   const file = fileOf(row, f);
   return file && fs.existsSync(file) ? { file, type: spec[1] } : null;
 }
 const fileOf = (row, f) => f === 'cover' ? readJ(path.join(artOf(row), 'publish_plan.json'))?.cover : path.join(projOf(row).workdir || '', FILES[f][0]);
-function view(row) {
-  const art = artOf(row), st = readJ(path.join(art, 'state.json'), {}).stages || {};
+function view(row, liveRoles = rolesCache.map) {
+  const proj = projOf(row), art = artOf(row), st = readJ(path.join(art, 'state.json'), {}).stages || {};
   const qa = readJ(path.join(art, 'qa_report.json')), plan = readJ(path.join(art, 'production_plan.json'));
   const pub = readJ(path.join(art, 'publish_plan.json')), log = readJ(path.join(art, 'publish_log.json')), fb = readJ(path.join(art, 'feedback_report.json'));
   const confirm = readJ(path.join(art, 'publish_confirm.json')), hq = readJ(path.join(art, 'hq_report.json'));
+  const owner = resolveOwner(row, proj, liveRoles, config);
+  const stages = STAGES.map(([k, name]) => {
+    const entry = st[k] || {};
+    const who = resolveStageActor(k, entry, proj, owner);
+    return { key: k, name, status: entry.status || 'pending', note: entry.note || '', updated: entry.updated || null, actor: who.actor, model: who.model };
+  });
+  const currentStage = stages.find(s => ['running', 'awaiting_human', 'failed'].includes(s.status))
+    || [...stages].reverse().find(s => s.status === 'completed')
+    || stages[0];
   const shots = qa ? Object.entries(qa.shots).map(([sid, r]) => {
     const s = r.scores?.[r.adopted] || {}, sh = plan?.shots?.[sid] || {};
     return { id: sid, start: sh.start, end: sh.end, route: sh.route, verdict: r.verdict, adopted: r.adopted, rerolls: (r.rerolls || []).length,
       face: s.face_cos, comp: s.composition, expr: s.expr_diff ? Math.max(...Object.values(s.expr_diff)) : null, reasons: s.reasons || [] };
   }) : [];
+  const revisions = readRevisions(row).entries.map(e => ({
+    ...e,
+    stageName: e.stageName || STAGE_NAME[e.stage] || e.stage,
+    refs: (e.refs || []).map(r => ({
+      id: r.id,
+      name: r.name || r.id,
+      size: r.size || 0,
+      url: `/api/autoremake/file?id=${row.id}&f=ref&ref=${encodeURIComponent(r.id)}&v=${encodeURIComponent(e.at || '1')}`,
+    })),
+  })).reverse();
   // 有这个文件就给修改时间当版本号：页面地址带上它，文件没变浏览器就用缓存，变了换地址重取
   const has = (f) => { const x = fileOf(row, f); return !!x && fs.existsSync(x) && Math.floor(fs.statSync(x).mtimeMs); };
   return { ...row, running: jobs.has(row.id),
-    stages: STAGES.map(([k, name]) => ({ key: k, name, status: st[k]?.status || 'pending', note: st[k]?.note || '', updated: st[k]?.updated || null })),
+    owner,
+    currentStage: currentStage ? { key: currentStage.key, name: currentStage.name, status: currentStage.status } : null,
+    stages,
+    revisions,
     shots, qaSummary: qa?.summary || null, tone: plan?.tone || null,
     publish: pub?.final_sha ? { copy: pub.copy, platforms: pub.platforms, group: pub.group || null, status: pub.status, episode: log?.episode_id || null,
-      confirmed: confirm?.final_sha === pub.final_sha && confirm?.group && confirm.group === projOf(row).publish?.group ? confirm : null } : null,
-    group: projOf(row).publish?.group || null,
+      confirmed: confirm?.final_sha === pub.final_sha && confirm?.group && confirm.group === proj.publish?.group ? confirm : null } : null,
+    group: proj.publish?.group || null,
     hq: hq?.final_sha && pub?.final_sha === hq.final_sha ? { size: hq.size, cloud: hq.cloud ? hq.cloud[hq.hq] : null } : null,
     feedback: fb?.days && Object.keys(fb.days).length ? { days: fb.days, lessons: fb.lessons || [] } : null,
     files: Object.fromEntries(Object.keys(FILES).map(f => [f, has(f)])) };
 }
-export function tasksView() {
-  return { tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(view), stages: STAGES, groups: groupTargets() };
+export function tasksView(liveRoles = rolesCache.map) {
+  return { tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(r => view(r, liveRoles)), stages: STAGES, groups: groupTargets(), bots: botList(liveRoles, config) };
+}
+export async function tasksViewAsync() {
+  const liveRoles = await fetchBridgeRoles(config);
+  return tasksView(liveRoles);
 }

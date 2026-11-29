@@ -1440,30 +1440,137 @@ load(); setInterval(() => { if (!timer && !document.hidden && !document.querySel
 // ---------- 自动复刻流水线 ----------
 const RM_ST = { pending: ['未开始', ''], running: ['在跑', 'run'], awaiting_human: ['等你', 'wait'], completed: ['完成', 'ok'], failed: ['失败', 'bad'], stopped: ['停了', ''] };
 const RM_TASK = { running: ['在跑', 'run'], waiting: ['等你', 'wait'], done: ['跑完了', 'ok'], failed: ['失败', 'bad'] };
+const RM_REV_ST = { dispatching: ['转交中', 'run'], dispatched: ['已转交', 'run'], in_progress: ['处理中', 'run'], done: ['已完成', 'ok'], dispatch_failed: ['转交失败', 'bad'], failed: ['失败', 'bad'] };
+const rmDrafts = {};
+function rmDraftOf(t) {
+  let d = rmDrafts[t.id];
+  if (!d) {
+    d = rmDrafts[t.id] = { open: false, mode: 'continue', stage: t.currentStage?.key || 'produce', shots: [], comment: '', refs: [], assignee: t.owner?.project || 'cjiang', uploading: 0, sending: false };
+  }
+  return d;
+}
 async function loadRemake() {
   RM = await api('/api/autoremake').catch(e => ({ error: e.message, tasks: [] }));
   clearTimeout(rmTimer);
-  if ((location.hash || '').startsWith('#/remake') && RM.tasks.some(t => t.running)) rmTimer = setTimeout(async () => { await loadRemake(); render(); }, 5000);
+  if ((location.hash || '').startsWith('#/remake') && RM.tasks.some(t => t.running)) rmTimer = setTimeout(async () => {
+    await loadRemake();
+    if (!document.activeElement?.closest?.('.rm-composer')) render();
+  }, 5000);
 }
 function rmButton(x) {
   const t = (RM?.tasks || []).find(k => k.url === x.url);
   return t ? `<a class="btn" href="/p#/remake" data-rm-goto="${t.id}">看复刻任务</a>` : `<button type="button" class="btn pri" data-rm-create='${esc(JSON.stringify(x))}'>自动复刻</button>`;
 }
 const rmNum = (v, d = 3) => v == null ? '–' : (+v).toFixed(d).replace(/\.?0+$/, '');
-const RM_REASON = { face_missing: '没检到脸', face_low: '脸不像', expr: '表情不对', comp_rect: '有方块边', comp_frag: '有碎块', comp_jump: '人物忽大忽小', comp_sticker: '猫图层对不上', not_generated: '没出成' };
+const RM_REASON = { face_missing: '没检到脸', face_low: '脸不像', expr: '表情不对', comp_rect: '有方块边', comp_frag: '有碎块', comp_jump: '人物忽大忽小', comp_sticker: '猫图层对不上', not_generated: '没出成', pose_hands: '手部动作没对上' };
 const PLAT_NAME = { douyin: '抖音', xhs: '小红书', bilibili: 'B站', channels: '视频号' };
 // 文件地址带版本（修改时间）：同一版本浏览器缓存着，重画页面也不重下
 const rmFile = (t, f) => `/api/autoremake/file?id=${t.id}&f=${f}&v=${t.files[f]}`;
+function rmAvatar(bot, small = false) {
+  const b = bot || { display: 'AI', short: 'A', color: '#f97316', color2: '#f43f5e' };
+  const dot = !small && b.online !== null && b.online !== undefined
+    ? `<i class="rm-avatar-dot ${!b.online ? 'off' : b.busy ? 'busy' : ''}" title="${!b.online ? '离线' : b.busy ? '正在忙' : '在线空闲'}"></i>` : '';
+  return `<span class="rm-avatar ${small ? 'sm' : ''}" style="--av1:${esc(b.color || '#f97316')};--av2:${esc(b.color2 || '#f43f5e')}" aria-hidden="true">${esc(b.short || (b.display || 'A').slice(0, 1))}${dot}</span>`;
+}
+function rmComposerHtml(t, d) {
+  if (!d.open) return '';
+  const bots = RM?.bots || (t.owner ? [t.owner] : []);
+  const bot = bots.find(b => b.project === d.assignee) || t.owner || { project: 'cjiang', display: 'C酱', model: '' };
+  const stageObj = t.stages.find(s => s.key === d.stage) || t.stages[0];
+  const hasComment = !!d.comment.trim(), hasRefs = d.refs.length > 0;
+  const canSend = (hasComment || hasRefs) && !d.uploading && !d.sending;
+  const modeHint = d.uploading ? `正在上传 ${d.uploading} 张参考图…`
+    : hasComment && hasRefs ? `将把 <b>文字建议 + ${d.refs.length} 张参考图</b> 转交 <b>${esc(bot.display)}</b> 决定怎么改`
+    : hasRefs ? `将把 <b>${d.refs.length} 张参考图</b> 转交 <b>${esc(bot.display)}</b> 看图决定怎么改`
+    : hasComment ? `将把 <b>文字建议</b> 转交 <b>${esc(bot.display)}</b> 决定怎么改`
+    : `可只写建议、只传参考图、或图文一起发给 ${esc(bot.display)} 决定怎么改`;
+  const showShots = t.shots.length && ['plan', 'produce', 'qa', 'edit'].includes(d.stage);
+  const directLabel = d.mode === 'redo' ? `无意见，直接从「${esc(stageObj?.name || '')}」重跑` : '无意见，直接继续跑';
+  return `<div class="rm-composer" data-rm-composer="${t.id}">
+    <div class="rm-comp-head">
+      <div class="rm-comp-to">${rmAvatar(bot, true)}<span>发给 <b>${esc(bot.display)}</b> 决定怎么改${bot.model ? ` <span class="rm-pill model">${esc(bot.model)}</span>` : ''}</span></div>
+      <button type="button" class="rm-comp-close" data-rm-close="${t.id}" title="收起意见框" aria-label="收起意见框">×</button>
+    </div>
+    <div class="rm-comp-controls">
+      <label class="rm-comp-field"><span>负责 AI</span><select data-rm-assignee="${t.id}">${bots.map(b => `<option value="${esc(b.project)}" ${b.project === d.assignee ? 'selected' : ''}>${esc(b.display)}${b.model ? ` (${esc(b.model)})` : ''}</option>`).join('')}</select></label>
+      <label class="rm-comp-field"><span>针对环节</span><select data-rm-stage="${t.id}">${t.stages.map(s => `<option value="${esc(s.key)}" ${s.key === d.stage ? 'selected' : ''}>${esc(s.name)}（${esc((RM_ST[s.status] || [s.status])[0])}）</option>`).join('')}</select></label>
+    </div>
+    ${showShots ? `<div class="rm-shot-picks"><span>指定镜头（可选）：</span>${t.shots.map(s => `<button type="button" class="rm-shot-chip ${d.shots.includes(s.id) ? 'on' : ''}" data-rm-shot="${t.id}|${esc(s.id)}">${esc(s.id)}</button>`).join('')}</div>` : ''}
+    <textarea class="rm-textarea" data-rm-comment="${t.id}" placeholder="写下修改建议（比如：动作再放开一点、表情更自然些、换种节奏…）。支持直接 Ctrl/Cmd+V 粘贴参考图；只发图、只写字、或一起发都可以">${esc(d.comment)}</textarea>
+    <div class="rm-dropzone" data-rm-drop="${t.id}">
+      <div class="rm-drop-bar">
+        <label class="rm-file-btn">＋ 添加参考图（可多选）<input type="file" accept="image/png,image/jpeg,image/webp" multiple data-rm-file="${t.id}"></label>
+        <span class="rm-drop-hint">${d.refs.length ? `已附 ${d.refs.length} 张参考图 · 可继续拖入或粘贴` : '支持拖拽多张图片到这里，或在上方直接粘贴截图（PNG/JPG/WebP）'}</span>
+      </div>
+      ${d.refs.length ? `<div class="rm-ref-grid">${d.refs.map((r, i) => `<div class="rm-ref-thumb" title="${esc(r.name)}"><img src="${esc(r.url)}" alt="${esc(r.name)}"><span class="rm-ref-idx">图${i + 1}</span><button type="button" class="rm-ref-del" data-rm-delref="${t.id}|${esc(r.id)}" title="移除这张图" aria-label="移除参考图">×</button></div>`).join('')}</div>` : ''}
+    </div>
+    <div class="rm-comp-foot">
+      <div class="rm-comp-status">${modeHint}</div>
+      <div class="rm-comp-btns">
+        ${t.running ? '' : `<button type="button" class="btn" data-rm-direct="${t.id}" ${d.sending ? 'disabled' : ''}>${directLabel}</button>`}
+        <button type="button" class="btn pri" data-rm-send="${t.id}" ${canSend ? '' : 'disabled'}>${d.sending ? '正在转交…' : `发给 ${esc(bot.display)} 处理`}</button>
+      </div>
+    </div>
+  </div>`;
+}
+function rmRevisionsHtml(t) {
+  const list = t.revisions || [];
+  if (!list.length) {
+    return `<div class="rm-rev-box"><div class="rm-rev-head"><b>修改记录</b><span class="rm-pill">0 条</span></div><p class="rm-rev-empty">还没有修改记录——点上方「提意见」或任意环节上的 ↻，把建议或参考图转交给 ${esc(t.owner?.display || '负责 AI')} 处理，每次改动都会记在这里。</p></div>`;
+  }
+  const items = list.map(r => {
+    const [sl, sc] = RM_REV_ST[r.status] || [r.status || '已记录', ''];
+    const itemCls = r.status === 'done' ? 'done' : (r.status === 'dispatch_failed' || r.status === 'failed') ? 'fail' : '';
+    const hasComment = !!r.comment, hasRefs = (r.refs || []).length > 0;
+    const to = r.assignee || t.owner || { display: 'AI', short: 'A' };
+    const shotsTag = (r.shots || []).length ? ` · ${r.shots.join('、')}` : '';
+    const resLine = r.result?.summary || r.result?.version
+      ? `<div class="rm-tl-result"><b>产出 ${esc(r.result.version || '已更新')}</b><span>${esc(r.result.summary || '')}</span>${r.result.updatedAt ? `<span class="fine">· ${when(r.result.updatedAt)}</span>` : ''}</div>`
+      : r.dispatch?.status === 'failed'
+        ? `<div class="rm-tl-result bad">转交失败：${esc(r.dispatch.error || '请检查 bothouse 桥配置')}</div>`
+        : r.dispatch?.status === 'dispatched'
+          ? `<div class="rm-tl-result">已通过 bothouse 唤醒 <b>${esc(to.display)}</b>${to.channel ? `（${esc(to.channel)}）` : ''}${r.dispatch.imagesSent ? ' · 原图已发频道' : ''}，等待对方评估修改</div>`
+          : '';
+    return `<li class="rm-tl-item ${itemCls}">
+      <div class="rm-tl-top">
+        <div class="rm-tl-meta">
+          <span class="rm-tl-id">#${esc(r.id)}</span>
+          <span>${when(r.at)}</span>
+          <span>${esc(r.by || '用户')}</span>
+          <span class="rm-pill stage">${esc(r.stageName || r.stage)}${esc(shotsTag)}</span>
+          <span class="rm-tl-to">${rmAvatar(to, true)}<span>转交 ${esc(to.display)}</span></span>
+        </div>
+        <span class="rm-chip ${sc}">${esc(sl)}</span>
+      </div>
+      ${hasComment ? `<p class="rm-tl-comment">${esc(r.comment)}</p>` : ''}
+      ${!hasComment && hasRefs ? `<span class="rm-tl-onlyref">仅附参考图 · 共 ${r.refs.length} 张</span>` : ''}
+      ${hasRefs ? `<div class="rm-tl-refs">${r.refs.map((img, i) => `<a href="${esc(img.url)}" target="_blank" rel="noopener" title="${esc(img.name)}（点击看原图）"><img src="${esc(img.url)}" alt="参考图 ${i + 1}" loading="lazy"></a>`).join('')}</div>` : ''}
+      ${resLine}
+    </li>`;
+  }).join('');
+  return `<div class="rm-rev-box"><div class="rm-rev-head"><b>修改记录</b><span class="rm-pill">${list.length} 条</span></div><ol class="rm-timeline">${items}</ol></div>`;
+}
 function rmCard(t) {
   const [tl, tc] = RM_TASK[t.state] || [t.state, ''];
-  const stepper = `<ol class="rm-steps">${t.stages.map((s, i) => { const [l, c] = RM_ST[s.status] || [s.status, '']; return `<li class="rm-step ${c}" title="${esc(s.note || l)}">
+  const owner = t.owner || { display: 'AI', short: 'A', model: '', channel: '' };
+  const cur = t.currentStage;
+  const curSt = cur ? (RM_ST[cur.status] || [cur.status])[0] : '';
+  const d = rmDraftOf(t);
+  const stepper = `<ol class="rm-steps">${t.stages.map((s, i) => {
+    const [l, c] = RM_ST[s.status] || [s.status, ''];
+    const targetCls = d.open && d.stage === s.key ? ' is-target' : '';
+    const tip = `${s.name}：${l}${s.actor ? ` · ${s.actor}` : ''}${s.model ? ` (${s.model})` : ''}${s.note ? `\n${s.note}` : ''}`;
+    return `<li class="rm-step ${c}${targetCls}" title="${esc(tip)}">
       <span class="rm-dot">${s.status === 'completed' ? '✓' : i}</span><b>${esc(s.name)}</b><small>${esc(l)}</small>
-      ${t.running ? '' : `<button type="button" class="rm-redo" data-rm-redo="${t.id}|${s.key}" title="从「${esc(s.name)}」重做">↻</button>`}</li>`; }).join('')}</ol>`;
+      <span class="rm-step-actor" title="${esc((s.actor || '') + (s.model ? ' · ' + s.model : ''))}">${esc(s.actor || owner.display)}</span>
+      <button type="button" class="rm-redo" data-rm-redo="${t.id}|${s.key}" title="就「${esc(s.name)}」提意见或重做">↻</button></li>`;
+  }).join('')}</ol>`;
   const sum = t.qaSummary, pass = sum ? sum.pass.length : 0, total = t.shots.length;
   const qa = total ? `<div class="rm-qa"><div class="rm-qa-head"><b>质检表</b><span class="rm-bar"><i style="width:${(pass / total * 100).toFixed(1)}%"></i></span><span>${pass}/${total} 镜自动通过 · 重抽 ${sum.rerolls_total} 次${sum.needs_human.length ? ` · <em class="bad">${sum.needs_human.length} 镜待你看</em>` : ''}</span></div>
-    <div class="tw"><table class="rm-table"><thead><tr><th>镜</th><th>时间</th><th>结论</th><th>人脸</th><th>表情差</th><th>构图</th><th>重抽</th><th>不过原因</th></tr></thead><tbody>
+    <div class="tw"><table class="rm-table"><thead><tr><th>镜</th><th>时间</th><th>结论</th><th>人脸</th><th>表情差</th><th>构图</th><th>重抽</th><th>不过原因</th><th>操作</th></tr></thead><tbody>
     ${t.shots.map(s => `<tr class="${s.verdict === 'pass' ? '' : 'bad'}"><td><b>${esc(s.id)}</b></td><td class="mono">${rmNum(s.start, 2)}–${rmNum(s.end, 2)}s</td><td><span class="rm-chip ${s.verdict === 'pass' ? 'ok' : 'wait'}">${s.verdict === 'pass' ? '通过' : '待你看'}</span></td>
-      <td class="mono">${rmNum(s.face)}</td><td class="mono">${rmNum(s.expr, 2)}</td><td class="mono">${rmNum(s.comp, 2)}</td><td class="mono">${s.rerolls}</td><td>${s.reasons.map(r => esc(RM_REASON[r] || r)).join('、') || '—'}</td></tr>`).join('')}</tbody></table></div>
+      <td class="mono">${rmNum(s.face)}</td><td class="mono">${rmNum(s.expr, 2)}</td><td class="mono">${rmNum(s.comp, 2)}</td><td class="mono">${s.rerolls}</td><td>${s.reasons.map(r => esc(RM_REASON[r] || r)).join('、') || '—'}</td>
+      <td><button type="button" class="rm-shot-edit" data-rm-editshot="${t.id}|${esc(s.id)}">提意见</button></td></tr>`).join('')}</tbody></table></div>
     <div class="rm-sheets">${t.files.compare ? `<a href="${rmFile(t, 'compare')}" target="_blank" rel="noopener"><img src="${rmFile(t, 'compare')}" alt="原片对成片逐镜对照" loading="lazy"><span>原片对成片 · 逐镜</span></a>` : ''}
       ${t.files.qa_sheet ? `<a href="${rmFile(t, 'qa_sheet')}" target="_blank" rel="noopener"><img src="${rmFile(t, 'qa_sheet')}" alt="质检表图" loading="lazy"><span>质检表图 · 每镜分数</span></a>` : ''}</div></div>` : '';
   const pub = t.publish;
@@ -1482,11 +1589,29 @@ function rmCard(t) {
       <div class="rm-plats">${Object.entries(x.platforms).map(([p, m]) => `<span>${esc(PLAT_NAME[p] || p)} ${bmNum(m.views)}</span>`).join('')}</div>` : '<span>还没到</span>'}</div>`; }).join('')}</div>
       ${t.feedback.lessons.length ? `<ul class="rm-lessons">${t.feedback.lessons.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>` : '';
   return `<div class="panel rm-card" id="rm-${t.id}">
-    <div class="rm-head"><div><a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>
-      <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''} · 发到 ${(RM.groups || []).find(g => g.id === t.group)?.name ? `「${esc((RM.groups || []).find(g => g.id === t.group).name)}」` : '<em class="bad">还没选分组</em>'}</div></div>
-      <div class="rm-state"><span class="rm-chip ${tc}">${t.running ? '⏳ ' : ''}${esc(tl)}</span>${t.running ? '' : `<button type="button" class="btn" data-rm-run="${t.id}">继续跑</button>`}</div></div>
+    <div class="rm-head">
+      <div class="rm-head-main">
+        <a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>
+        <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''} · 发到 ${grp?.name ? `「${esc(grp.name)}」` : '<em class="bad">还没选分组</em>'}</div>
+        <div class="rm-owner-bar">
+          ${rmAvatar(owner)}
+          <div class="rm-owner-info">
+            <span class="rm-owner-name">${esc(owner.display)}<span class="rm-owner-role">主导 AI</span></span>
+            ${owner.model ? `<span class="rm-pill model">${esc(owner.model)}</span>` : ''}
+            ${owner.channel ? `<span class="rm-pill">${esc(owner.channel)}</span>` : ''}
+            ${cur ? `<span class="rm-pill stage">当前环节：${esc(cur.name)} · ${esc(curSt)}</span>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="rm-state">
+        <span class="rm-chip ${tc}">${t.running ? '⏳ ' : ''}${esc(tl)}</span>
+        <button type="button" class="btn pri" data-rm-open="${t.id}">💬 提意见 / 让 ${esc(owner.display)} 改</button>
+      </div>
+    </div>
     <div class="rm-detail">${esc(t.running && t.stages.find(s => s.status === 'running')?.note ? `流水线在跑：${t.stages.find(s => s.status === 'running').note}` : t.detail || '')}</div>
     ${stepper}
+    ${rmComposerHtml(t, d)}
+    ${rmRevisionsHtml(t)}
     ${t.files.final || pub ? `<div class="rm-pub">${t.files.final ? `<video class="rm-video" src="${rmFile(t, 'final')}" controls playsinline preload="metadata" ${t.files.cover ? `poster="${rmFile(t, 'cover')}"` : ''}></video>` : ''}
       <div class="rm-pubside">${target}<b>发布素材</b>${pub ? copy : '<div class="fine">剪辑完成后自动写标题、正文、话题，截封面</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size)}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">看高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ' · 还没上云'}</div>` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
     ${qa}${fb}</div>`;
@@ -1494,22 +1619,191 @@ function rmCard(t) {
 function vRemake() {
   if (!RM) return '<div class="empty" style="height:40vh">加载中…</div>';
   const list = RM.tasks.map(rmCard).join('') || '<div class="empty" style="height:120px">还没有复刻任务：到「对标」页，在一条作品或拆解卡上点「自动复刻」</div>';
-  return `<div class="h1">复刻</div><p class="lead">从对标的爆款一键建复刻任务：自动拆解、规划、Muse 出镜头、质检重抽、剪辑、写发布素材，停在「确认发布」等你点；发出去后第 1/3/7 天的数据回到这里。</p>
-    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${sec('复刻任务', '每条任务八个环节：点环节上的 ↻ 从那一环重做')}${list}`;
+  return `<div class="h1">复刻</div><p class="lead">每条复刻任务都有负责的主导 AI：点「提意见」或任意环节上的 ↻，可以写建议、贴多张参考图（只发图、只写字、或一起发都行），直接转交给负责的 AI 决定怎么改。</p>
+    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${sec('复刻任务', '每环小字标出谁做的 · 点 ↻ 或「提意见」把建议和参考图转交给负责 AI')}${list}`;
+}
+async function rmUploadFiles(taskId, fileList) {
+  const t = (RM?.tasks || []).find(x => x.id === taskId);
+  if (!t) return;
+  const d = rmDraftOf(t);
+  const files = [...fileList].filter(f => f && /^image\/(png|jpeg|webp)$/i.test(f.type || ''));
+  if (!files.length) { toast('请选择 PNG、JPEG 或 WebP 格式的图片'); return; }
+  d.uploading += files.length;
+  render();
+  for (const file of files) {
+    try {
+      const r = await fetch(`/api/autoremake/ref?id=${taskId}&name=${encodeURIComponent(file.name || 'ref.png')}`, {
+        method: 'POST',
+        headers: { 'content-type': file.type || 'application/octet-stream' },
+        body: file,
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) throw new Error(j.error || `上传失败 (${r.status})`);
+      d.refs.push(j.ref);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      d.uploading = Math.max(0, d.uploading - 1);
+      render();
+    }
+  }
+}
+function rmOpenComposer(taskId, opts = {}) {
+  const t = (RM?.tasks || []).find(x => x.id === taskId);
+  if (!t) return;
+  const d = rmDraftOf(t);
+  d.open = true;
+  if (opts.mode) d.mode = opts.mode;
+  if (opts.stage) d.stage = opts.stage;
+  if (opts.shot) {
+    if (!d.shots.includes(opts.shot)) d.shots.push(opts.shot);
+  }
+  render();
+  setTimeout(() => {
+    const el = document.querySelector(`[data-rm-composer="${taskId}"]`);
+    el?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    el?.querySelector('textarea')?.focus();
+  }, 40);
+}
+async function rmSubmitFeedback(taskId) {
+  const t = (RM?.tasks || []).find(x => x.id === taskId);
+  if (!t) return;
+  const d = rmDraftOf(t);
+  if (d.sending || d.uploading) return;
+  if (!d.comment.trim() && !d.refs.length) { toast('请至少写一条建议或附一张参考图'); return; }
+  d.sending = true;
+  render();
+  try {
+    const r = await postJson('/api/autoremake', {
+      action: 'feedback',
+      id: taskId,
+      stage: d.stage,
+      shots: d.shots,
+      comment: d.comment,
+      refs: d.refs.map(x => ({ id: x.id, name: x.name })),
+      assignee: d.assignee,
+    });
+    const toName = r.revision?.assignee?.display || t.owner?.display || '负责 AI';
+    const ok = r.revision?.dispatch?.status === 'dispatched';
+    toast(ok ? `已记录并转交给 ${toName} 处理（#${r.revision.id}）` : `已落盘记录，但转交 ${toName} 失败：${r.revision?.dispatch?.error || '请查看时间线'}`);
+    d.comment = ''; d.refs = []; d.shots = []; d.open = false;
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    d.sending = false;
+    await loadRemake(); render();
+  }
 }
 document.addEventListener('click', async (e) => {
-  const b = e.target.closest?.('[data-rm-create],[data-rm-run],[data-rm-redo],[data-rm-confirm],[data-rm-goto]'); if (!b) return;
+  const b = e.target.closest?.('[data-rm-create],[data-rm-open],[data-rm-close],[data-rm-redo],[data-rm-editshot],[data-rm-shot],[data-rm-delref],[data-rm-send],[data-rm-direct],[data-rm-confirm],[data-rm-goto]');
+  if (!b) return;
   if (b.dataset.rmGoto) { e.preventDefault(); location.hash = '#/remake'; setTimeout(() => document.getElementById('rm-' + b.dataset.rmGoto)?.scrollIntoView({ behavior: 'smooth' }), 300); return; }
+  if (b.dataset.rmOpen) {
+    const id = +b.dataset.rmOpen, t = (RM?.tasks || []).find(x => x.id === id);
+    if (!t) return;
+    const d = rmDraftOf(t);
+    if (d.open) { d.open = false; render(); return; }
+    rmOpenComposer(id, { mode: 'continue', stage: t.currentStage?.key || 'produce' });
+    return;
+  }
+  if (b.dataset.rmClose) { const id = +b.dataset.rmClose; if (rmDrafts[id]) { rmDrafts[id].open = false; render(); } return; }
+  if (b.dataset.rmRedo) { const [id, stage] = b.dataset.rmRedo.split('|'); rmOpenComposer(+id, { mode: 'redo', stage }); return; }
+  if (b.dataset.rmEditshot) { const [id, shot] = b.dataset.rmEditshot.split('|'); rmOpenComposer(+id, { mode: 'redo', stage: 'produce', shot }); return; }
+  if (b.dataset.rmShot) {
+    const [id, shot] = b.dataset.rmShot.split('|'), t = (RM?.tasks || []).find(x => x.id === +id);
+    if (!t) return;
+    const d = rmDraftOf(t), idx = d.shots.indexOf(shot);
+    if (idx >= 0) d.shots.splice(idx, 1); else d.shots.push(shot);
+    render(); return;
+  }
+  if (b.dataset.rmDelref) {
+    const [id, rid] = b.dataset.rmDelref.split('|'), t = (RM?.tasks || []).find(x => x.id === +id);
+    if (!t) return;
+    const d = rmDraftOf(t); d.refs = d.refs.filter(x => x.id !== rid); render(); return;
+  }
+  if (b.dataset.rmSend) { await rmSubmitFeedback(+b.dataset.rmSend); return; }
   b.disabled = true;
   try {
     if (b.dataset.rmCreate) { const x = JSON.parse(b.dataset.rmCreate); const r = await postJson('/api/autoremake', { action: 'create', ...x }); toast(r.existed ? '这条已经有复刻任务了' : '复刻任务建好了，流水线开跑（下原片、拆解、Muse 出镜头，要几十分钟）'); await loadRemake(); location.hash = '#/remake'; return; }
-    if (b.dataset.rmRun) { await postJson('/api/autoremake', { action: 'run', id: +b.dataset.rmRun }); toast('接着跑'); }
-    if (b.dataset.rmRedo) { const [id, stage] = b.dataset.rmRedo.split('|'); if (!confirm('从这一环重做？这一环和后面几环都会重跑')) { b.disabled = false; return; } await postJson('/api/autoremake', { action: 'redo', id: +id, stage }); toast('开始重做'); }
+    if (b.dataset.rmDirect) {
+      const id = +b.dataset.rmDirect, t = (RM?.tasks || []).find(x => x.id === id), d = t && rmDraftOf(t);
+      if (d?.mode === 'redo') {
+        if (!confirm(`不附意见，直接从「${t.stages.find(s => s.key === d.stage)?.name || d.stage}」重跑？`)) { b.disabled = false; return; }
+        await postJson('/api/autoremake', { action: 'redo', id, stage: d.stage });
+        toast('已按原设定从该环重跑');
+      } else {
+        await postJson('/api/autoremake', { action: 'run', id });
+        toast('接着跑流水线');
+      }
+      if (d) d.open = false;
+    }
     if (b.dataset.rmConfirm) { if (!confirm('确认发布这条？会登记进 z家 发布队列')) { b.disabled = false; return; } await postJson('/api/autoremake', { action: 'confirm', id: +b.dataset.rmConfirm }); toast('已确认，正在登记进发布队列'); }
     await loadRemake(); render();
   } catch (err) { toast(err.message); b.disabled = false; }
 });
+document.addEventListener('input', (e) => {
+  const ta = e.target.closest?.('[data-rm-comment]');
+  if (!ta) return;
+  const id = +ta.dataset.rmComment, t = (RM?.tasks || []).find(x => x.id === id);
+  if (!t) return;
+  const d = rmDraftOf(t);
+  d.comment = ta.value;
+  // 只轻量同步提交按钮与模式提示，避免打字时重画整个页面丢光标
+  const box = ta.closest('.rm-composer');
+  const btn = box?.querySelector('[data-rm-send]');
+  const status = box?.querySelector('.rm-comp-status');
+  const bot = (RM?.bots || []).find(x => x.project === d.assignee) || t.owner || { display: 'AI' };
+  const hasComment = !!d.comment.trim(), hasRefs = d.refs.length > 0;
+  if (btn) btn.disabled = !(hasComment || hasRefs) || d.uploading > 0 || d.sending;
+  if (status && !d.uploading) {
+    status.innerHTML = hasComment && hasRefs ? `将把 <b>文字建议 + ${d.refs.length} 张参考图</b> 转交 <b>${esc(bot.display)}</b> 决定怎么改`
+      : hasRefs ? `将把 <b>${d.refs.length} 张参考图</b> 转交 <b>${esc(bot.display)}</b> 看图决定怎么改`
+      : hasComment ? `将把 <b>文字建议</b> 转交 <b>${esc(bot.display)}</b> 决定怎么改`
+      : `可只写建议、只传参考图、或图文一起发给 ${esc(bot.display)} 决定怎么改`;
+  }
+});
+document.addEventListener('keydown', (e) => {
+  const ta = e.target.closest?.('[data-rm-comment]');
+  if (ta && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    rmSubmitFeedback(+ta.dataset.rmComment);
+  }
+});
+document.addEventListener('paste', (e) => {
+  const comp = e.target.closest?.('[data-rm-composer]');
+  if (!comp) return;
+  const items = [...(e.clipboardData?.items || [])].filter(it => it.kind === 'file' && it.type.startsWith('image/'));
+  if (!items.length) return;
+  e.preventDefault();
+  const files = items.map(it => it.getAsFile()).filter(Boolean);
+  if (files.length) rmUploadFiles(+comp.dataset.rmComposer, files);
+});
+document.addEventListener('dragover', (e) => {
+  const dz = e.target.closest?.('[data-rm-drop]');
+  if (!dz) return;
+  e.preventDefault();
+  dz.classList.add('over');
+});
+document.addEventListener('dragleave', (e) => {
+  const dz = e.target.closest?.('[data-rm-drop]');
+  if (!dz || dz.contains(e.relatedTarget)) return;
+  dz.classList.remove('over');
+});
+document.addEventListener('drop', (e) => {
+  const dz = e.target.closest?.('[data-rm-drop]');
+  if (!dz) return;
+  e.preventDefault();
+  dz.classList.remove('over');
+  const files = e.dataTransfer?.files;
+  if (files?.length) rmUploadFiles(+dz.dataset.rmDrop, files);
+});
 document.addEventListener('change', async (e) => {
+  const f = e.target.closest?.('[data-rm-file]');
+  if (f && f.files?.length) { const id = +f.dataset.rmFile, list = [...f.files]; f.value = ''; await rmUploadFiles(id, list); return; }
+  const as = e.target.closest?.('[data-rm-assignee]');
+  if (as) { const id = +as.dataset.rmAssignee, t = (RM?.tasks || []).find(x => x.id === id); if (t) { rmDraftOf(t).assignee = as.value; render(); } return; }
+  const st = e.target.closest?.('[data-rm-stage]');
+  if (st) { const id = +st.dataset.rmStage, t = (RM?.tasks || []).find(x => x.id === id); if (t) { rmDraftOf(t).stage = st.value; render(); } return; }
   const s = e.target.closest?.('[data-rm-group]'); if (!s || !s.value) return;
   s.disabled = true;
   try { await postJson('/api/autoremake', { action: 'group', id: +s.dataset.rmGroup, group: s.value }); toast(`改成发到「${s.selectedOptions[0].textContent}」`); }
