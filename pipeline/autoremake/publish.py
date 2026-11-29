@@ -35,6 +35,20 @@ def hub_db() -> Path:
     return Path(os.environ.get('MAITIAN_DB') or HUB / 'data' / 'hub.db')
 
 
+def group_platforms(group: str | None) -> list[str]:
+    """矩阵分组只开了部分平台时，只发这个分组开着的平台（用户 11-29 21:20「有的账号可能不准备走多平台 我要能选择开启一些平台」）。
+    分组开关的字段由 z家 改版 #1510 定，这里先认 platforms / enabledPlatforms 两种写法。"""
+    if not group:
+        return []
+    cfgp = Path(os.environ.get('MAITIAN_CONFIG') or HUB / 'config.json')
+    groups = (read_json(cfgp, {}) or {}).get('groups') or []
+    g = next((x for x in groups if isinstance(x, dict) and x.get('id') == group), None)
+    if not g:
+        raise RuntimeError(f'z家 里没有矩阵分组 {group}')
+    on = g.get('platforms') or g.get('enabledPlatforms')
+    return [k for k in (on or []) if k in SECTION] if on is not None else []
+
+
 def node(*args: str) -> str:
     return run(['node', *args], cwd=HUB).stdout
 
@@ -100,7 +114,8 @@ def run_stage(p: Project) -> str:
     rr = read_json(p.a('render_report.json'))
     final = Path(rr['final'])
     cfg = p.cfg.get('publish') or {}
-    platforms = list(cfg.get('platforms') or DEFAULT_PLATFORMS)
+    group = cfg.get('group')
+    platforms = list(cfg.get('platforms') or group_platforms(group) or DEFAULT_PLATFORMS)
     # 工程目录名就是 z家 里这一期的 id（make-publish.mjs id: basename(dir)），按项目名取，各任务不撞
     d = p.root / f"publish-{p.cfg['name']}"
     plan = read_json(p.a('publish_plan.json'), {}) or {}
@@ -113,7 +128,7 @@ def run_stage(p: Project) -> str:
         copy = write_copy(p, platforms)
         name = copy[platforms[0]]['title'] or p.cfg.get('name')
         (d / '发布素材.md').write_text(material_md(name, copy), encoding='utf-8')
-        node('src/make-publish.mjs', str(d / '发布素材.md'), str(d))
+        node('src/make-publish.mjs', str(d / '发布素材.md'), str(d), *(['--group', group] if group else []))
         pj = read_json(d / 'publish.json')
         plan = {'schema': 'autoremake.publish_plan.v1', 'final': str(final), 'final_sha': fsha, 'dir': str(d),
                 'platforms': platforms, 'copy': copy, 'cover': str(cv), 'episode_id': pj.get('id'),
