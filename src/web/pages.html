@@ -716,8 +716,33 @@ const siteFields = () => { captureSiteDraft(); const s = itg().site, v = siteVal
 async function postJson(url, fields) {
   const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(fields) });
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new Error(result?.error || '操作失败');
+  if (!response.ok || !result) {
+    const err = new Error(result?.error || '操作失败');
+    err.status = response.status;
+    err.data = result;
+    throw err;
+  }
   return result;
+}
+function confirmForceSwitchDialog(info, onConfirm) {
+  const d = document.createElement('dialog');
+  d.className = 'gdlg';
+  const list = (info?.jobs || []).map(j => `<li>${esc(j.label || j)}</li>`).join('') || `<li>${esc(info?.error || '专用浏览器正在运行任务')}</li>`;
+  d.innerHTML = `<form method="dialog"><h3>专用浏览器正在干活，确定切号吗？</h3>
+    <div class="fine" style="margin:4px 0 8px">当前账号「${esc(info?.currentAccount || '')}」正被以下任务占用：</div>
+    <ul style="margin:0 0 10px 18px;padding:0;line-height:1.6">${list}</ul>
+    <div class="fine" style="margin-bottom:10px">切到「${esc(info?.targetAccount || '')}」会重启专用浏览器，上面正在跑的任务会被中断。</div>
+    <div class="btns"><button type="button" class="btn" data-x>先不切</button><button type="button" class="btn pri" data-force-switch>仍然切号（会中断它）</button></div></form>`;
+  document.body.append(d);
+  d.showModal();
+  d.addEventListener('close', () => d.remove());
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('[data-force-switch]').onclick = async () => {
+    const fb = d.querySelector('[data-force-switch]');
+    fb.disabled = true;
+    try { await onConfirm(); d.close(); }
+    catch (err) { toast(err.message, 6000); fb.disabled = false; }
+  };
 }
 function feishuFields() {
   const webhook = $('#fs-webhook').value.trim();
@@ -1263,13 +1288,23 @@ document.addEventListener('click', async (e) => {
   const ab = e.target.closest('[data-account-action]');
   if (ab) {
     ab.disabled = true;
-    try {
-      const r = await fetch('/api/account-traffic', { method:'POST', headers:{'content-type':'application/json'}, body:ab.dataset.accountAction });
+    const runAccountAct = async (payload) => {
+      const r = await fetch('/api/account-traffic', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(payload) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { toast(j.error || '没成功'); return; }
-      toast('已开始，跑完会自动刷新');
+      if (!r.ok) {
+        if (payload.type === 'metricsLogin' && j.code === 'CCBAG_BUSY') {
+          confirmForceSwitchDialog(j, () => runAccountAct({ ...payload, force: true }));
+          return;
+        }
+        if (payload.force) throw new Error(j.error || '没成功');
+        toast(j.error || '没成功');
+        return;
+      }
+      toast(payload.type === 'metricsLogin' ? `正在${payload.force ? '切号并' : ''}打开账号登录页…` : '已开始，跑完会自动刷新');
       await load(); poll();
-    } catch (err) { toast(err.message || '没成功'); }
+    };
+    try { await runAccountAct(JSON.parse(ab.dataset.accountAction)); }
+    catch (err) { toast(err.message || '没成功'); }
     finally { ab.disabled = false; }
     return;
   }
@@ -1353,11 +1388,22 @@ document.addEventListener('click', async (e) => {
       toast(r.ok ? `复盘已发到 Discord${r.learned ? '，已记进经验清单' : ''}` : `复盘出好了，但没发出去：${r.error}`, 4000);
       return;
     }
-    await postJson('/api/action', a);
-    toast(a.type === 'doctor' ? (a.platform ? `开始检查${PN[a.platform] || a.platform}…` : '开始全部检查…')
-      : a.type === 'login' ? `正在打开${a.platform ? (PN[a.platform] || a.platform) : ''}登录页…`
-      : '已开始，跑完会自动刷新');
-    await load(); poll();
+    const runAction = async (payload) => {
+      await postJson('/api/action', payload);
+      toast(payload.type === 'doctor' ? (payload.platform ? `开始检查${PN[payload.platform] || payload.platform}…` : '开始全部检查…')
+        : payload.type === 'login' ? `正在${payload.force ? '切号并' : ''}打开${payload.platform ? (PN[payload.platform] || payload.platform) : ''}登录页…`
+        : '已开始，跑完会自动刷新');
+      await load(); poll();
+    };
+    try {
+      await runAction(a);
+    } catch (err) {
+      if (a.type === 'login' && err.data?.code === 'CCBAG_BUSY') {
+        confirmForceSwitchDialog(err.data, () => runAction({ ...a, force: true }));
+        return;
+      }
+      throw err;
+    }
   } catch (err) { toast(err.message); }
   finally { b.disabled = false; }
 });
@@ -1488,7 +1534,21 @@ document.addEventListener('click', async (e) => {
     if (b.dataset.benchSave) { const [platform, postId] = b.dataset.benchSave.split('|'); await postJson('/api/benchmark', { action: 'save', platform, postId }); toast('开始下载，传完云盘、转好文字稿会在这里显示'); }
     if (b.dataset.benchRemove) { if (!confirm(`不再盯「${b.dataset.benchName}」？`)) { b.disabled = false; return; } await postJson('/api/benchmark', { action: 'remove', id: Number(b.dataset.benchRemove) }); }
     if (b.dataset.benchCheck) { await postJson('/api/benchmark', { action: 'check' }); toast('开始检查'); }
-    if (b.dataset.benchLogin) { await postJson('/api/benchmark', { action: 'login', platform: b.dataset.benchLogin }); toast('已在 z家 专用浏览器里打开登录页，到那台电脑上扫码'); }
+    if (b.dataset.benchLogin) {
+      const runBenchLogin = async (force = false) => {
+        await postJson('/api/benchmark', { action: 'login', platform: b.dataset.benchLogin, ...(force ? { force: true } : {}) });
+        toast('已在 z家 专用浏览器里打开登录页，到那台电脑上扫码');
+      };
+      try { await runBenchLogin(false); }
+      catch (err) {
+        if (err.data?.code === 'CCBAG_BUSY') {
+          confirmForceSwitchDialog(err.data, () => runBenchLogin(true));
+          b.disabled = false;
+          return;
+        }
+        throw err;
+      }
+    }
     await loadBench(); render();
   } catch (err) { toast(err.message); b.disabled = false; }
 });

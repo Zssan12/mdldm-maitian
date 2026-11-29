@@ -130,15 +130,15 @@ export async function withTrafficBrowser(target, fn) {
   return shim.withBrowser(target, async () => { await shim.launchChrome(); return fn(); });
 }
 
-export async function openTargetLogin(target, urls) {
+export async function openTargetLogin(target, urls, { force = false } = {}) {
   if (mode === 'plugin') throw new Error('多账号隔离登录请使用 direct 模式');
   const shim = await import('./chrome-shim.mjs');
-  return shim.withBrowser(target, () => openForLogin(urls), { stay: true });
+  return shim.withBrowser(target, () => openForLogin(urls), { stay: true, force });
 }
 
-export async function openTrafficLogin(target) {
+export async function openTrafficLogin(target, { force = false } = {}) {
   if (mode === 'plugin') throw new Error('账号流量登录请使用 direct 模式（CCBagB）');
   const shim = await import('./chrome-shim.mjs');
   const url = { douyin: 'https://creator.douyin.com/creator-micro/content/upload', xhs: 'https://creator.xiaohongshu.com/' }[target.platform] || 'https://member.bilibili.com/';
-  return shim.withBrowser(target, () => openForLogin([url]), { stay: true });
+  return shim.withBrowser(target, () => openForLogin([url]), { stay: true, force });
 }

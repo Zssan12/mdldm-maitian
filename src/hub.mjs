@@ -760,7 +760,7 @@ async function douyinCli() {
   }
   if (sub === 'login') {
     const target = resolveDouyinTarget(config, args[2]);
-    await drv.openTargetLogin(target, [LOGIN_PAGES.douyin]);
+    await drv.openTargetLogin(target, [LOGIN_PAGES.douyin], { force: args.includes('--force') });
     console.log(`已在 CCBagB「${shimAccount(target)}」号里为 ${target.name} 打开登录页，请扫码登录后运行：node src/hub.mjs douyin doctor ${target.accountId}`);
     return;
   }
@@ -825,13 +825,14 @@ async function groupCli() {
     return;
   }
   if (sub === 'login') {
+    const force = args.includes('--force');
     const tids = groupTargetIds(config, args[2]);
     const std = tids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id));
     const iso = tids.filter(id => isDouyinTarget(id) || isIsolatedTarget(id) || hasCcbagAccount(id));
     if (std.length) await drv.openForLogin(std.map(i => LOGIN_PAGES[baseOf(i)]));
     for (const id of iso) {
       const target = isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id);
-      await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]]);
+      await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]], { force });
       console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页`);
     }
     return;
@@ -1094,7 +1095,8 @@ try {
     if (!v.ok) code = 1;
   }
   else if (cmd === 'login') {
-    // --only bilibili,channels,douyin@jieguang,xhs@hao2 或 --group hao2：按平台/账号/分组打开登录页
+    // --only bilibili,channels,douyin@jieguang,xhs@hao2 或 --group hao2 [--force]：按平台/账号/分组打开登录页
+    const force = args.includes('--force');
     const groupOpt = opt('--group');
     const only = opt('--only') ? opt('--only').split(',') : (groupOpt ? groupTargetIds(config, groupOpt) : null);
     const loginIds = SITE?.salesOnly && !DISABLED.has('zsz') ? [...ALL(), 'zsz'] : ALL();
@@ -1112,12 +1114,12 @@ try {
     }
     const dyToOpen = only ? douyinOnly.map(id => resolveDouyinTarget(config, id)) : (config.douyinAccounts?.length ? douyinTargets(config) : []);
     for (const target of dyToOpen) {
-      await drv.openTargetLogin(target, [LOGIN_PAGES.douyin]);
+      await drv.openTargetLogin(target, [LOGIN_PAGES.douyin], { force });
       console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，扫码登录后运行 hub douyin doctor ${target.accountId}`);
     }
     for (const id of allIsoOther) {
       const target = getTarget(config, id);
-      await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]]);
+      await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]], { force });
       console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，扫码登录后运行 hub doctor --only ${target.id}`);
     }
   }
@@ -1126,7 +1128,7 @@ try {
     const { currentAccountTargets } = await import('./account-collect.mjs');
     const target = currentAccountTargets().find(t => t.id === args[1] && ['bilibili', 'douyin', 'xhs'].includes(t.platform));
     if (!target) throw Object.assign(new Error('请选择已启用的 B站、抖音或小红书账号'), { quiet: true });
-    try { await drv.openTrafficLogin(target); }
+    try { await drv.openTrafficLogin(target, { force: args.includes('--force') }); }
     catch (e) { throw Object.assign(e, { quiet: true }); }
     console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，请在 CCBagB 登录，随后运行 hub metrics-accounts`);
   }

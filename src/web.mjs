@@ -10,6 +10,7 @@ import { review, reviewAndLearn, ageNow } from './review.mjs';
 import { notifyDiscord } from './discord.mjs';
 import { accessEmail } from './access.mjs';
 import { ROOT as CCBAG_ROOT } from './ccbag.mjs';
+import { ccbagAccountOf, checkCcbagSwitchConflict } from './chrome-shim.mjs';
 import { initLogin, sessionOk, handleLogin } from './login.mjs';
 import { douyinTargets, targetDisplayName, isDouyinTarget, getDouyinIdentity } from './douyin-accounts.mjs';
 import { xhsTargets } from './xhs-accounts.mjs';
@@ -41,6 +42,17 @@ const PLATFORMS = ['bilibili', 'douyin', 'xhs', 'channels', 'youtube', 'x', 'ins
 const CFG = process.env.MAITIAN_CONFIG || path.join(ROOT, 'config.json');
 const nameOf = (id) => targetDisplayName(id, config) || NAMES[id] || id;
 const validActionTarget = (id) => PLATFORMS.includes(id) || (isDouyinTarget(id) && douyinTargets(config).some(t => t.id === id)) || getTargets(config).some(t => t.id === id);
+function loginSwitchConflict(targetsOrIds) {
+  const allTargets = getTargets(config);
+  for (const item of targetsOrIds) {
+    const t = typeof item === 'string' ? allTargets.find(x => x.id === item) : item;
+    const acc = t ? ccbagAccountOf(t, config) : null;
+    if (!acc) continue;
+    const conflict = checkCcbagSwitchConflict(acc, { db, actions });
+    if (conflict) return conflict;
+  }
+  return null;
+}
 const platformList = () => {
   const baseRows = PLATFORMS.filter(id => id !== 'zsz' || !SITE?.salesOnly).flatMap(id => {
     const disabled = (config.disabled || []).includes(id);
@@ -574,11 +586,15 @@ async function handle(req, res) {
     const login = a.type === 'metricsLogin';
     const target = login && targets.find(t => (t.platform === 'bilibili' || t.platform === 'douyin' || t.platform === 'xhs') && t.id === a.id);
     if (login && (!direct || !target)) return send(res, 400, { error: '请在 direct 模式选择已启用的 B站、抖音或小红书账号' });
+    if (login && !a.force) {
+      const conflict = loginSwitchConflict([target]);
+      if (conflict) return send(res, 409, conflict);
+    }
     if (!login && actions.some(x => !x.done && x.type !== 'mark')) return send(res, 409, { error: '上一个操作还在跑，等它结束' });
     const rec = { type: a.type, label: login ? `打开账号登录页 · ${target.name}` : '采集账号作品', startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
     actions.push(rec);
     while (actions.length > 32 && actions[0].done) actions.shift();
-    const args = login ? ['metrics-login', target.id] : ['metrics-accounts'];
+    const args = login ? ['metrics-login', target.id, ...(a.force ? ['--force'] : [])] : ['metrics-accounts'];
     const child = spawn(process.execPath, [path.join(DIR, 'hub.mjs'), ...args], { cwd: ROOT, env: { ...process.env, HUB_NO_WEB: '1' } });
     const output = data => { rec.tail = (rec.tail + data).slice(-600); };
     child.stdout.on('data', output);
@@ -669,10 +685,20 @@ async function handle(req, res) {
       if (a.action === 'remove') return send(res, 200, { ok: B.removeAccount(Number(a.id)) });
       if (a.action === 'check') { B.checkSoon(null).catch(() => {}); return send(res, 200, { ok: true }); }
       if (a.action === 'save') { B.startSave(String(a.platform), String(a.postId)); return send(res, 200, { ok: true }); }
-      if (a.action === 'login' && B.LOGIN_URLS[a.platform]) { await B.openLogin(a.platform); return send(res, 200, { ok: true }); }
+      if (a.action === 'login' && B.LOGIN_URLS[a.platform]) {
+        if (!a.force) {
+          const conflict = loginSwitchConflict([a.platform]);
+          if (conflict) return send(res, 409, conflict);
+        }
+        await B.openLogin(a.platform, { force: !!a.force });
+        return send(res, 200, { ok: true });
+      }
       if (a.action === 'breakdown') { const r = K.startBreakdown(String(a.url || '')); return send(res, 200, { ok: true, id: r.id }); }
       if (a.action === 'remake') { K.startRemake(Number(a.id), String(a.topic || '')); return send(res, 200, { ok: true }); }
-    } catch (e) { return send(res, 400, { error: e.message }); }
+    } catch (e) {
+      if (e?.code === 'CCBAG_BUSY') return send(res, 409, { code: e.code, currentAccount: e.currentAccount, targetAccount: e.targetAccount, jobs: e.jobs, error: e.message });
+      return send(res, 400, { error: e.message });
+    }
     return send(res, 400, { error: '不支持的操作' });
   }
   if (u.pathname === '/api/integrations' && req.method === 'GET') return send(res, 200, integrations());
@@ -734,14 +760,19 @@ async function handle(req, res) {
       const map = { sync: ['sync', a.id], metrics: a.id ? ['metrics', a.id] : ['metrics'],
         doctor: ['doctor', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform, '--quiet'] : validGroup ? ['--group', validGroup, '--quiet'] : ['--notify'])],
         board: ['board'], followers: ['followers'],
-        login: ['login', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform] : validGroup ? ['--group', validGroup] : [])],
+        login: ['login', ...(a.platform && validActionTarget(a.platform) ? ['--only', a.platform] : validGroup ? ['--group', validGroup] : []), ...(a.force ? ['--force'] : [])],
         mark: ['mark', a.id, a.platform, a.state, a.note || '在z家里标记', ...(a.url ? ['--url', a.url] : [])],
         'preflight-fix': ['preflight', a.id, '--fix'] };
       const argv = map[a.type];
       if (!argv || argv.some(x => x === undefined || x === null || x === '')) return send(res, 400, { error: '不支持的操作' });
       if (a.type === 'preflight-fix' && !getEpisode(a.id)) return send(res, 404, { error: '没有这一期' });
       if (a.type === 'mark' && (a.state !== 'published' || !getEpisode(a.id) || (!NAMES[a.platform] && !validActionTarget(a.platform)))) return send(res, 400, { error: '状态不对' });
-      // 登录不受「同一时间只跑一个」限制：掉线时正体检着也要能马上打开登录页
+      if (a.type === 'login' && !a.force) {
+        const targetIds = a.platform && validActionTarget(a.platform) ? [a.platform] : validGroup ? groupTargetIds(config, validGroup) : getTargets(config).map(t => t.id);
+        const conflict = loginSwitchConflict(targetIds);
+        if (conflict) return send(res, 409, conflict);
+      }
+      // 登录不受「同一时间只跑一个」限制：掉线时正体检着也要能马上打开登录页（有切号冲突时已由上面拦截并等用户二次确认）
       if (actions.some(x => !x.done && x.type !== 'mark') && !['mark', 'login'].includes(a.type)) return send(res, 409, { error: '上一个操作还在跑，等它结束' });
       const labelSuffix = a.platform ? ` · ${nameOf(a.platform)}` : validGroup ? ` · 分组 ${validGroup}` : '';
       const rec = { type: a.type, platform: a.platform && validActionTarget(a.platform) ? a.platform : '', group: validGroup || '', label: { sync: '取链接', metrics: '采流量', doctor: '体检', board: `同步${SITE ? SITE.name : '知识站'}数据`, followers: '采粉丝', mark: '标记状态', login: '打开登录页', retry: '重跑平台', 'preflight-fix': '转合规版' }[a.type] + labelSuffix, startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };

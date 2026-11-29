@@ -3,8 +3,83 @@
 // z家 自己的采集代码不用改。各平台、各号的登录状态都存在 CCBagB 里：一个 CCBagB 号（一个资料夹）
 // 装着这一组的抖音、B站、小红书登录，操作哪个号就先把 CCBagB 切到它（src/ccbag.mjs）。
 import { AsyncLocalStorage } from 'node:async_hooks';
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
 import { config } from './feishu.mjs';
 import { CCBagClient, PROFILE as CCBAG_PROFILE, accountsTable, activeAccount, switchAccount, bringCcbagWindowToFront } from './ccbag.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MS_PER_MIN = 60000;          // 来源：1 分钟 = 60000 毫秒
+const UNIX_SEC_LIMIT = 1e12;       // 来源：Unix 秒时间戳在 10 位量级，毫秒在 13 位量级
+const NON_BROWSER_ACTIONS = new Set(['mark', 'login', 'metricsLogin', 'preflight-fix']);
+
+// 只读现有数据（MuseBridge tasks.json、z家 hub.db 进行中发布任务、z家内存动作）判断 CCBagB 是否真在干活，不新造心跳
+export function findActiveCcbagJobs({ tasksPath, dbPath, db, actions, now = Date.now() } = {}) {
+  const jobs = [];
+  const musePath = tasksPath ?? process.env.MAITIAN_MUSE_TASKS ?? config.muse?.bridgeTasksPath ?? path.join(os.homedir(), 'Applications', 'MuseBridge', 'tasks.json');
+  if (musePath && fs.existsSync(musePath)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(musePath, 'utf8'));
+      const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? Object.values(raw) : []);
+      for (const t of list) {
+        if (!t || typeof t !== 'object') continue;
+        if (t.status !== 'running' && t.status !== 'in_progress' && t.status !== 'queued') continue;
+        // 只有 1 号槽位（slot=1 或未指定槽位）共用 CCBagB，2–5 号在独立 AliasMode 浏览器里
+        if (t.slot != null && Number(t.slot) !== 1) continue;
+        const kind = (t.object === 'video' || t.model === 'muse-video') ? '视频' : '图片';
+        const rawTs = Number(t.created_at);
+        const createdMs = Number.isFinite(rawTs) && rawTs > 0 ? (rawTs < UNIX_SEC_LIMIT ? rawTs * 1000 : rawTs) : 0;
+        const mins = createdMs ? Math.max(1, Math.round((now - createdMs) / MS_PER_MIN)) : 0;
+        const prog = Number.isFinite(t.progress) && t.progress > 0 && t.progress < 100 ? `进度 ${Math.round(t.progress)}%` : '';
+        const detail = [mins ? `已跑 ${mins} 分钟` : '', prog].filter(Boolean).join('，');
+        const label = t.status === 'queued'
+          ? `Muse 正在排队生成${kind}${detail ? `（${detail}）` : ''}`
+          : `Muse 正在生成${kind}${detail ? `（${detail}）` : ''}`;
+        jobs.push({ source: 'muse', id: t.id || '', label });
+      }
+    } catch {}
+  }
+
+  let openedDb = null;
+  try {
+    let conn = db;
+    if (!conn) {
+      const p = dbPath ?? process.env.MAITIAN_DB ?? path.join(REPO_ROOT, 'data', 'hub.db');
+      if (p && fs.existsSync(p)) conn = openedDb = new DatabaseSync(p, { readOnly: true });
+    }
+    if (conn) {
+      const rows = conn.prepare("SELECT t.platform, e.name FROM tasks t LEFT JOIN episodes e ON e.id = t.episode_id WHERE t.state = 'running'").all();
+      for (const r of rows) {
+        jobs.push({ source: 'publish', label: `z家 正在发布（${r.name || r.platform} · ${r.platform}）` });
+      }
+    }
+  } catch {} finally {
+    try { openedDb?.close(); } catch {}
+  }
+
+  if (Array.isArray(actions)) {
+    for (const a of actions) {
+      if (!a || a.done || NON_BROWSER_ACTIONS.has(a.type)) continue;
+      jobs.push({ source: 'action', label: `z家 正在执行「${a.label || a.type}」` });
+    }
+  }
+  return jobs;
+}
+
+export function checkCcbagSwitchConflict(targetAccount, opts = {}) {
+  const current = activeAccount();
+  if (!targetAccount || current === targetAccount) return null;
+  const jobs = findActiveCcbagJobs(opts);
+  if (!jobs.length) return null;
+  return {
+    code: 'CCBAG_BUSY',
+    currentAccount: current,
+    targetAccount,
+    jobs,
+    error: `CCBagB 正在被占用（${jobs.map(j => j.label).join('；')}），切到「${targetAccount}」会重启浏览器并中断它`,
+  };
+}
 
 export const PROFILE = CCBAG_PROFILE;
 const context = new AsyncLocalStorage();
@@ -31,7 +106,7 @@ export function ccbagAccountOf(target, cfg = config) {
 // CCBagB 同一时间只开一个号：不同号的操作排队，同一个号的可以并行。
 // 为了别的号的活切走了，做完切回原来的号（CCBagB 平时的号还给 AI 和别的工具用）。
 let lease = { account: null, count: 0, home: null }, waiters = [], restoring = null;
-async function acquire(account, stay = false) {
+async function acquire(account, { stay = false, force = false } = {}) {
   for (;;) {
     if (restoring) { await restoring; continue; }
     if (lease.count > 0 && account && lease.account && lease.account !== account) { await new Promise(r => waiters.push(r)); continue; }
@@ -39,7 +114,7 @@ async function acquire(account, stay = false) {
   }
   lease.count++;
   if (account) lease.account = account;
-  try { const prev = await ensureAccount(account, { force: stay }); if (prev && !lease.home && !stay) lease.home = prev; }
+  try { const prev = await ensureAccount(account, { stay, force }); if (prev && !lease.home && !stay) lease.home = prev; }
   catch (e) { await release(); throw e; }
 }
 async function release() {
@@ -53,25 +128,30 @@ async function release() {
   const w = waiters; waiters = []; w.forEach(r => r());
 }
 // 返回切换前的号；没切换返回 null
-async function ensureAccount(account, { force = false } = {}) {
+async function ensureAccount(account, { stay = false, force = false } = {}) {
   const current = activeAccount();
   if (!account || current === account) return null;
   if (!accountsTable().accounts?.[account]) throw new Error(`CCBagB 里没有「${account}」这个号`);
-  // 后台自动任务切号会重启 CCBagB 浏览器：还有别的活开着页面就不切，免得打断别人；
-  // 人主动点「去登录」（force=true）时允许直接切到目标号，不被旧窗口里的空闲标签挡住
   if (!force) {
-    const busy = (await client.pages()).filter(p => !/^(about:blank|chrome:\/\/newtab\/?)$/.test(p.url));
-    if (busy.length) throw new Error(`CCBagB 现在是「${current}」，还开着 ${busy.length} 个页面（${busy.map(p => p.url.slice(0, 60)).join('、')}），没切到「${account}」，等它们关了再试`);
+    if (stay) {
+      // 人主动点「去登录」时，按现有数据核实有没有真在干活（Muse 1 号任务 / z家发布），空闲标签直接放行，有真活则拦截并说明是谁在用
+      const conflict = checkCcbagSwitchConflict(account);
+      if (conflict) throw Object.assign(new Error(conflict.error), conflict);
+    } else {
+      // 后台自动任务切号会重启 CCBagB 浏览器：还有别的活开着页面就不切，免得打断别人
+      const busy = (await client.pages()).filter(p => !/^(about:blank|chrome:\/\/newtab\/?)$/.test(p.url));
+      if (busy.length) throw new Error(`CCBagB 现在是「${current}」，还开着 ${busy.length} 个页面（${busy.map(p => p.url.slice(0, 60)).join('、')}），没切到「${account}」，等它们关了再试`);
+    }
   }
   client.close();
   await switchAccount(account);
   return current;
 }
 
-// stay=true：做完留在这个号（打开登录页给人扫码时用，不切回）
-export const withBrowser = async (options, fn, { stay = false } = {}) => {
+// stay=true：做完留在这个号（打开登录页给人扫码时用，不切回）；force=true：用户二次确认后强制切号
+export const withBrowser = async (options, fn, { stay = false, force = false } = {}) => {
   const account = ccbagAccountOf(options);
-  await acquire(account, stay);
+  await acquire(account, { stay, force });
   try { return await context.run({ account }, fn); } finally { await release(); }
 };
 // 连上 CCBagB（没在跑会自动起）。foreground 参数保留兼容：CCBagB 一律不抢前台
