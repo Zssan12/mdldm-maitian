@@ -134,7 +134,9 @@ def pick_window(raw: Path, shot: dict) -> float:
             if best is None or v < best:
                 best, best_i = v, i
         return round(best_i / A.SAMPLE_FPS, 3)
-    if shot.get('has_person'):
+    # 只有该有正脸的镜才跳到第一次出脸处；没正脸的镜（鞋底、背影、俯拍头顶）从头取——首帧就是照原片起始姿态生成的，
+    # 往后跳到出脸处反而取到收尾动作（第一期 s08 鞋底镜取到了弯腰露脸那段）
+    if shot.get('need_face'):
         first = next((i for i, x in enumerate(ser) if x), 0)
         return round(min(first, max(starts)) / A.SAMPLE_FPS, 3)
     return 0.0
@@ -180,7 +182,7 @@ def _paste(canvas: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
 
 
 SEG_SIZE = 256  # 来源：selfie_multiclass_256x256 模型输入边长
-COMPOSITE_VER = 7  # v7 只有小块才算暗角（大脸特写人物占住画面角）、抠出人物过小判失败；v6 v6 抠像认大片白底（Muse 鱼眼暗角把白底和画面边隔开）、画面角的暗角块不算碎块； v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
+COMPOSITE_VER = 8  # v8 没正脸的镜取窗从头取，合成升级时按新规则重挑窗口；v7 只有小块才算暗角（大脸特写人物占住画面角）、抠出人物过小判失败；v6 v6 抠像认大片白底（Muse 鱼眼暗角把白底和画面边隔开）、画面角的暗角块不算碎块； v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
 
 
 def person_track(raw: Path, offset: float, dur: float, fps: float) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -326,6 +328,8 @@ def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         if shot['route'] == 'muse_cutout_composite':
+            if (cand.get('composite_ver') or 0) < 8:
+                cand['window'] = pick_window(Path(cand['raw']), shot)
             composite(plan, shot, Path(cand['raw']), cand['window'], out)
         elif shot['route'] == 'graphics':
             composite(plan, shot, None, 0.0, out)
