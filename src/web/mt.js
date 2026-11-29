@@ -1,6 +1,8 @@
 // z家下钻页的公共部分：格式化、Logo、顶栏、提示、图表
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// 圆环：p 是 0–100 画多长，tone 定颜色（空=绿、u=主色、mid=橙、low=红、off=灰、dash=虚线圈），mid 是环中间的字
+const ring = (p, { tone = '', mid = '', size = '' } = {}) => { const v = Math.max(0, Math.min(100, Number(p) || 0)); return `<span class="ring ${size} ${tone}"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="rt" cx="18" cy="18" r="15"/>${v > 0 ? `<circle class="rf" cx="18" cy="18" r="15" pathLength="100" stroke-dasharray="${v.toFixed(1)} 100"/>` : ''}</svg>${mid === '' ? '' : `<b>${mid}</b>`}</span>`; };
 const fmt = (n) => n == null ? '–' : Math.round(n).toLocaleString('en-US');
 const sgn = (n) => (n > 0 ? '+' : '') + fmt(n);
 const pad = (n) => String(n).padStart(2, '0');

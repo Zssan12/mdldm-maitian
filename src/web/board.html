@@ -551,7 +551,7 @@ function render() {
   const card = (p) => {
     const tot = latest(p), a = gainN(p, 1), b = gainN(p, 7), tc = task(cur, p), mc = M(cur, p), mr = M(prev || ref, p), on = tc && tc.state === 'published';
     const sp = sparkLine(p);
-    return `<div class="panel pc" style="--c:${pColor(p)}"><div class="nm">${logo(p)}${esc(PN[p] || p)}<small>${FAN_WORD[String(p).split('@')[0]] || '粉丝'}</small></div>
+    return `<div class="panel pc" style="--c:${pColor(p)}"><div class="nm">${logo(p)}<span class="pn" title="${esc(PN[p] || p)}">${esc(PN[p] || p)}</span><small>${FAN_WORD[String(p).split('@')[0]] || '粉丝'}</small></div>
       <div class="val">${kfmt(tot)}</div><div class="gl">${gp('今日', a)}${gp('7 天', b)}${a == null && b == null ? '<span class="gpill">今天开始记录</span>' : ''}</div>
       <div class="sp">${sp}</div>
       <div class="ft"><div><span title="${cur ? esc(cur.name) : ''}">${cur ? esc(cur.nick) : '本期'}</span><b>${on && mc ? fmt(mc.views) : tc ? esc(tc.stateCn) : '–'}</b></div><div>${prev || ref ? `<span title="${esc((prev || ref).name)}">${esc((prev || ref).nick)}</span>` : '上期'}<b>${mr ? fmt(mr.views) : '–'}${mr && mr.views >= 50 ? `<span style="display:block;font-weight:400;font-size:11.5px;color:var(--t3)">互动率 ${pct(inter(mr), mr.views, 1)}</span>` : ''}</b></div></div></div>`;

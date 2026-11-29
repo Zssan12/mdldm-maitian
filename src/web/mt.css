@@ -503,3 +503,15 @@ input,select,textarea{color-scheme:inherit}
   #muse-accounts td{padding:3px 0;border:0;white-space:normal;min-width:0!important;overflow-wrap:anywhere}
   #muse-accounts .tw{margin:0;overflow:visible}
 }
+/* 圆环（额度、占用）：SVG 画，从 12 点顺时针 */
+.ring{--s:54px;position:relative;display:inline-grid;place-items:center;width:var(--s);height:var(--s);flex:none;color:var(--ok)}
+.ring svg{grid-area:1/1;width:100%;height:100%;transform:rotate(-90deg)}.ring circle{fill:none;stroke-width:3.4}
+.ring .rt{stroke:var(--fill2)}.ring .rf{stroke:currentColor;stroke-linecap:round;transition:stroke-dasharray .6s ease}
+.ring>b{grid-area:1/1;font-size:13.5px;font-weight:700;letter-spacing:-.03em;color:var(--t1);line-height:1}.ring>b i{font-style:normal;font-size:.68em;font-weight:500;color:var(--t3);margin-left:1px;letter-spacing:0}
+.ring.u{color:var(--accent)}.ring.mid{color:var(--busy)}.ring.low{color:var(--bad)}.ring.low>b{color:var(--crit)}.ring.off{color:var(--idle)}.ring.off>b{color:var(--t3);font-weight:500}
+.ring.dash .rt{stroke:var(--line2);stroke-dasharray:2.2 3.2;stroke-linecap:round}.ring.sm{--s:44px}.ring.sm>b{font-size:12px}
+/* 对齐（用户 11-29「方块之类的记得对齐」）：系统页平台行的状态和按钮各占固定宽度，没有「停用」的行留一个空位；选题行的来源和题材标签等宽；大屏平台小卡名字不换行 */
+.pl-row .st-chip{flex:0 0 78px;box-sizing:border-box}.pl-row .pl-fix{flex:0 0 58px;width:58px;padding-left:0;padding-right:0;text-align:center;box-sizing:border-box}
+@media(max-width:640px){.pl-gap{display:none}}
+.trend-row>.plat-tag{flex:0 0 70px;box-sizing:border-box;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trend-row>.topic-tag{flex-basis:80px}
+.pc .nm .pn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -16,10 +16,9 @@
 .gw-head{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:0 2px 16px}.gw-head .h1{margin:0}.gw-head time{font-size:12px;color:var(--t3)}
 .gw-head .btns{margin-left:auto}
 .gw-sec{display:flex;align-items:baseline;gap:10px;margin:26px 2px 10px;scroll-margin-top:70px}.gw-sec h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.01em}.gw-sec span{font-size:12px;color:var(--t3)}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:var(--gap);margin-bottom:var(--gap)}
 .kpi{position:relative;display:flex;flex-direction:column;gap:2px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;min-width:0;transition:box-shadow .2s,transform .2s}
 .kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
-.kpi>span{font-size:12.5px;color:var(--t2);font-weight:500}
+.kpi>span:first-child{font-size:12.5px;color:var(--t2);font-weight:500}
 .kpi>b{font:700 30px/1.15 -apple-system,"SF Pro Display","PingFang SC",sans-serif;letter-spacing:-.03em;white-space:nowrap}.kpi>b u{text-decoration:none;color:var(--t3);font-weight:500;font-size:20px;letter-spacing:0}.kpi>b i{font-style:normal;font-size:12.5px;font-weight:500;color:var(--t2);margin-left:6px;letter-spacing:0}
 .kpi>small{font-size:12px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kpi em{font-style:normal;color:var(--crit);font-weight:600}
 .kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--idle)}
@@ -27,13 +26,10 @@
 .kpi.warn{background:linear-gradient(180deg,var(--warn-bg),var(--card) 85%)}.kpi.warn::before{background:var(--busy)}.kpi.warn>b{color:var(--warn)}
 .kpi.bad::before{background:var(--bad)}
 .kpi.live::before{background:var(--accent)}.kpi.live>b{color:var(--accent)}
-.gw-cols{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:var(--gap);align-items:start}.gw-col{display:flex;flex-direction:column;gap:var(--gap);min-width:0}
-.gw-col>.panel,.gw-sec{scroll-margin-top:70px}.gw-col .mc{gap:0}.gw-col .mc>.nm{padding-bottom:8px}.gw-col .mc>.nm b{font-size:15px;font-weight:650}.gw-col .mc>.nm small,.gw-col .mc>.nm small a{font-size:12px;color:var(--t3)}
-.gw-col .mj-nums{padding:4px 0 12px}.gw-col .mj-recent .mj-row:first-of-type{border-top:0}
+.g6>.panel,.gw-sec{scroll-margin-top:70px}.g6 .mc{gap:0}.g6 .mc>.nm{padding-bottom:8px}.g6 .mc>.nm b{font-size:15px;font-weight:650}.g6 .mc>.nm small,.g6 .mc>.nm small a{font-size:12px;color:var(--t3)}
+.g6 .mj-nums{padding:4px 0 12px}.g6 .mj-recent .mj-row:first-of-type{border-top:0}
 .cnt{flex:none;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--busy);color:#fff;font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
-.gw-grid.role-grid{grid-template-columns:repeat(auto-fill,minmax(178px,1fr))}.rc .qrow{grid-template-columns:auto minmax(0,1fr);gap:3px 8px}.rc .qrow .bar{grid-column:1/-1;grid-row:2;height:5px}.rc .qrow b{min-width:0}
-@media(max-width:900px){.gw-cols{grid-template-columns:minmax(0,1fr)}.gw-head .btns{margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}.gw-head .btns::-webkit-scrollbar{display:none}.gw-head .btns .btn{flex:none}}
-@media(max-width:600px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.kpi{padding:11px 13px 10px}.kpi>b{font-size:25px}.kpi:first-child{grid-column:1/-1}.svc-grid,.gw-grid.role-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px}.role-grid .panel{padding:12px 13px}.rc .task{min-height:0}.rc .ft span:first-child{display:none}.rc .nm b{font-size:15px}.svc-grid .panel{padding:12px 13px}}
+@media(max-width:900px){.gw-head .btns{margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-right:-14px;padding-right:14px}.gw-head .btns::-webkit-scrollbar{display:none}.gw-head .btns .btn{flex:none}}
 .gw-grid{display:grid;gap:var(--gap,14px);grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 .rc{gap:10px}.rc.red{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--crit-line)}
 .rc .nm{display:flex;align-items:center;gap:8px;min-width:0}.rc .nm b{font-size:16px}.rc .nm small{color:var(--t3);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
@@ -89,6 +85,37 @@
 .cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:stretch}.cards2 .mc{gap:0}.cards2 .mc .nm{padding-bottom:6px}.cards2 .mc .nm b{font-size:15px;font-weight:600}.cards2 .mc .nm small,.cards2 .mc .nm small a{font-size:12px;color:var(--t3);text-decoration:none}
 @media(max-width:480px){.kv2{grid-template-columns:1fr;gap:4px}.kv2>span{font-size:12px;color:var(--t3)}}
 .gw-err{color:var(--crit);font-size:13px;padding:14px 18px}
+/* 一张 6 列网格管住整页：大数和角色占 1 列、机器和额度占 2 列、主卡占 3 列，上下每条缝都落在同一组竖线上（用户 11-29「方块之类的记得对齐」） */
+.g6{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--gap);align-items:stretch}
+.g6>*{grid-column:span 2;min-width:0}.g6>.s1{grid-column:span 1}.g6>.s3{grid-column:span 3}.g6>.s6{grid-column:1/-1}
+.g6+.g6{margin-top:var(--gap)}
+@media(max-width:1360px){.g6>.s1{grid-column:span 2}}
+@media(max-width:900px){.g6>*{grid-column:span 3}.g6>.s1,.g6>.q{grid-column:span 2}.g6>.s3{grid-column:1/-1}}
+@media(max-width:700px){.g6>.q{grid-column:1/-1}}
+@media(max-width:600px){.g6{gap:10px}.g6>*{grid-column:1/-1}.g6>.s1{grid-column:span 3}.kpi{padding:11px 13px 10px}.kpi>b{font-size:25px}.role-grid .panel{padding:12px 13px}.rc .ft span:first-child{display:none}.rc .nm b{font-size:15px}}
+.kpi.hasr{padding-right:66px}.kpi>.ring{position:absolute;right:14px;top:50%;margin-top:-22px}
+@media(max-width:600px){.kpi.hasr{padding-right:56px}.kpi>.ring{right:10px;--s:38px;margin-top:-19px}}
+/* 圆环格：环在上、名字和一行小字在下，格子等宽所以横竖都齐（用户 11-29「一些额度啥的可以做成圆环」） */
+.rgs{display:grid;grid-template-columns:repeat(var(--n,4),minmax(0,1fr));gap:12px 6px;padding:6px 0 2px}
+.rg{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;text-align:center}
+.rg>.ring{margin-bottom:3px}.rg>b{font-size:12px;font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rg>small{font-size:11px;color:var(--t3);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rg>.btn{margin-top:2px}
+.rg.dim>b{color:var(--t3);font-weight:500}
+.q .qft,.mq .qft{margin-top:auto;padding-top:10px;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.qft a{color:var(--accent)}
+.q .rgs{padding-bottom:6px}.rc .rgs{padding:0}
+/* Muse：一整条，左边数字和每个号的环，右边在生成的和刚做完的，中线对着上面两张卡的缝 */
+.mu-g{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 calc(var(--gap) + 36px)}
+.mu-l,.mu-r{display:flex;flex-direction:column;min-width:0;position:relative}
+.mu-r::before{content:"";position:absolute;left:calc(-18px - var(--gap) / 2);top:0;bottom:0;width:1px;background:var(--line)}
+.mu .mj-nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:2px 0 14px}
+.mu .mq{gap:4px}.mu .mj-live{border-top:0}.mu .mcs{margin-top:12px}
+.mu-h{display:flex;align-items:baseline;gap:8px;margin-bottom:4px;font-size:12.5px;font-weight:600}.mu-h small{margin-left:auto;font-size:11px;font-weight:400;color:var(--t3)}
+.mu-r .mu-h~.mu-h{margin-top:10px;padding-top:12px;border-top:1px solid var(--line)}
+@media(max-width:900px){.mu-g{grid-template-columns:minmax(0,1fr)}.mu-r::before{display:none}.mu-r{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}}
+/* z家服务：一整条状态栏，格子之间只留细线 */
+.svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));padding:0;overflow:hidden}
+.sv{display:flex;flex-direction:column;gap:6px;padding:14px 16px 12px;min-width:0;box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)}
+.sv.red{background:var(--crit-bg);box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)}.sv .nm b{font-size:14px;font-weight:650}.sv .sub{margin-top:0}.sv .ft{margin-top:auto;font-size:12px}
 </style>
 </head>
 <body>
@@ -99,6 +126,18 @@
 const GB = (n) => n == null ? '–' : n >= 1e12 ? (n / 1e12).toFixed(1) + ' TB' : (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
 const dur = (s) => s == null ? '' : s >= 86400 ? Math.floor(s / 86400) + ' 天' : s >= 3600 ? Math.floor(s / 3600) + ' 小时' : Math.max(1, Math.round(s / 60)) + ' 分钟';
 const tone = (left) => left <= 10 ? 'low' : left <= 30 ? 'mid' : '';   // 剩一成内标红、三成内标橙（看图用，不影响逻辑）
+// 圆环格：r 是 ring() 画好的环，name/sub 由调用方先转义
+const rg = (r, name, sub = '', title = '', cls = '') => `<div class="rg ${cls}"${title ? ` title="${esc(title)}"` : ''}>${r}<b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+const rgOff = (name, sub, title = '') => rg(ring(0, { tone: 'off', mid: '–' }), esc(name), esc(sub), title, 'dim');
+const pair = (used, total) => { const [a, ua] = GB(used).split(' '), b = GB(total); return (ua === b.split(' ')[1] ? a : a + ' ' + ua) + '/' + b; };
+// 占用环（机器卡用）：环画已用，阈值沿用原来横条的 75% 橙、90% 红
+const useRing = (lab, used, total, what = '') => {
+  if (used == null || !total) return rgOff(lab, '没拿到');
+  const p = Math.min(100, Math.round(used / total * 100));
+  return rg(ring(p, { tone: p >= 90 ? 'low' : p >= 75 ? 'mid' : 'u', mid: `${p}<i>%</i>` }), lab, what || pair(used, total), `${lab} ${GB(used)} / ${GB(total)}`);
+};
+// 剩余环（额度用）：环画剩下的，颜色沿用 tone()
+const leftRing = (left, name, sub, title = '', size = '') => { const l = Math.max(0, Math.min(100, Math.round(left))); return rg(ring(l, { tone: tone(l), mid: `${l}<i>%</i>`, size }), name, sub, title); };
 const usage = (lab, used, total, extra = '') => {
   if (used == null || !total) return `<div class="qrow"><span>${lab}</span><span class="qnote">没拿到</span><span></span></div>`;
   const p = Math.round(used / total * 100);
@@ -113,53 +152,57 @@ function roleCard(r) {
   const st = !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
   let q = '';
   if (r.cooling) q = `<div class="qnote red">额度用完，冷却到 ${esc(when(r.cooling))}</div>`;
-  if (r.windows.length) q += r.windows.map(w => `<div class="qrow"><span>${esc(w.label)}</span><div class="bar"><i class="${tone(w.left)}" style="width:${Math.max(0, Math.min(100, w.left))}%"></i></div><b class="${w.left <= 10 ? 'low' : ''}">剩 ${w.left}%${w.resetIn ? ` · ${dur(w.resetIn)}后满` : ''}</b></div>`).join('');
+  if (r.windows.length) q += `<div class="rgs" style="--n:2">${r.windows.map(w => leftRing(w.left, esc(w.label), w.resetIn ? `${dur(w.resetIn)}后满` : '', `${w.label} 剩 ${w.left}%`, 'sm')).join('')}</div>`;
   else if (!r.cooling) q = '<div class="qnote">这个角色的接口不报剩余额度</div>';
   const task = r.busy ? r.task : (r.task && r.task !== '空闲' ? r.task : '');
-  return `<div class="panel rc${r.exhausted ? ' red' : ''}">
+  return `<div class="panel rc s1${r.exhausted ? ' red' : ''}">
     <div class="nm"><i class="dot ${st[0]}"></i><b>${esc(r.display)}</b><small title="${esc(r.model)}">${esc(r.model)}</small>${st[0] === 'ok' ? '' : `<span class="chip ${st[0]}">${st[1]}</span>`}</div>
     <div class="task" title="${esc(task)}">${task ? esc(task) : '<span style="color:var(--t3)">没在做事</span>'}</div>
     ${q}
-    <div class="ft"><span>上次活动</span><span>${r.lastAt ? `${ago(r.lastAt)} · ${when(r.lastAt)}` : '近期没有记录'}</span></div></div>`;
+    <div class="ft"><span>上次活动</span><span${r.lastAt ? ` title="${esc(when(r.lastAt))}"` : ''}>${r.lastAt ? ago(r.lastAt) : '近期没有记录'}</span></div></div>`;
 }
 function machineCard(m) {
   const sub = m.kind === 'mac' ? '本机' : m.kind === 'win' ? 'Tailscale' : m.kind === 'server' ? (m.country ? m.country.toUpperCase() + ' · 服务器' : '服务器') : '';
   if (!m.online) return `<div class="panel mc"><div class="nm"><i class="dot bad"></i><b>${esc(m.name)}</b><small>${sub}</small></div><div class="off">离线${m.note ? '：' + esc(m.note) : ''}</div></div>`;
+  // 四格固定：CPU、内存、硬盘、流量；本机没有 CPU 百分比，用负载 ÷ 核数画
+  const cpu = m.cpu != null ? rg(ring(Math.min(100, m.cpu), { tone: m.cpu >= 90 ? 'low' : m.cpu >= 75 ? 'mid' : 'u', mid: `${m.cpu.toFixed(0)}<i>%</i>` }), 'CPU', '')
+    : m.load != null && m.cpus ? useRing('负载', m.load, m.cpus, `${m.load.toFixed(1)} / ${m.cpus} 核`).replace(/title="[^"]*"/, `title="负载 ${m.load.toFixed(1)}，${m.cpus} 核"`)
+    : rgOff('CPU', '不上报');
+  const t = m.traffic;
+  const traf = t && t.total ? useRing('流量', t.used, t.total, `用 ${GB(t.used)}`).replace(/title="[^"]*"/, `title="本月流量 · 套餐 ${GB(t.total)}，用 ${GB(t.used)}，剩 ${GB(Math.max(0, t.total - t.used))}，${esc(when(t.resetAt))} 重置"`) : '';
   return `<div class="panel mc"><div class="nm"><i class="dot ok"></i><b>${esc(m.name)}</b><small>${sub}${m.uptime ? ' · 开机 ' + dur(m.uptime) : ''}</small></div>
-    ${m.cpu != null ? `<div class="qrow"><span>CPU</span><div class="bar u"><i style="width:${Math.min(100, m.cpu).toFixed(0)}%"></i></div><b>${m.cpu.toFixed(0)}%</b></div>` : ''}
-    ${usage('内存', m.memUsed, m.memTotal)}${usage('硬盘', m.diskUsed, m.diskTotal)}${m.traffic ? traffic(m.traffic) : ''}</div>`;
+    <div class="rgs">${cpu}${useRing('内存', m.memUsed, m.memTotal)}${useRing('硬盘', m.diskUsed, m.diskTotal)}${traf}</div></div>`;
 }
 function colabCard(c) {
-  return `<div class="panel mc"><div class="nm"><i class="dot ${c.util > 0 ? 'busy' : 'ok'}"></i><b>Colab ${esc(c.gpu || '卡')}</b><small>${esc(c.account)}${c.hours != null ? ' · 开了 ' + c.hours + ' 小时' : ''}</small></div>
-    <div class="qrow"><span>显卡</span><div class="bar u"><i style="width:${Math.round((c.util || 0) * 100)}%"></i></div><b>${c.util != null ? Math.round(c.util * 100) + '%' : '–'}</b></div>
-    <div class="qrow"><span>硬盘</span><span class="qnote">已用 ${GB(c.diskUsed)}</span><span></span></div>
-    <div class="qnote" title="${esc(c.name)}">看门狗 ${esc(c.seenAt)} 报 · 内存不上报</div></div>`;
+  const u = c.util != null ? Math.round(c.util * 100) : null;
+  return `<div class="panel mc"><div class="nm"><i class="dot ${c.util > 0 ? 'busy' : 'ok'}"></i><b>Colab ${esc(c.gpu || '卡')}</b><small title="${esc(c.name)}">${esc(c.account)}${c.hours != null ? ' · 开了 ' + c.hours + ' 小时' : ''} · 看门狗 ${esc(c.seenAt)} 报</small></div>
+    <div class="rgs">${u == null ? rgOff('显卡', '没拿到') : rg(ring(u, { tone: 'u', mid: `${u}<i>%</i>` }), '显卡', '')}${rgOff('内存', '不上报')}${rgOff('硬盘', '已用 ' + GB(c.diskUsed))}</div></div>`;
 }
 function serviceCard(s) {
   const tone = s.state === 'bad' ? 'bad' : s.state === 'warn' ? 'busy' : 'ok';
   const label = s.state === 'bad' ? '出错' : s.state === 'warn' ? '注意' : '正常';
   const last = s.lastSuccessAt ? ago(s.lastSuccessAt) : '还没有记录';
-  return `<div class="panel mc svc${s.state === 'bad' ? ' red' : ''}">
+  return `<div class="sv mc svc${s.state === 'bad' ? ' red' : ''}">
     <div class="nm"><i class="dot ${tone}"></i><b>${esc(s.name)}</b>${tone === 'ok' ? '' : `<span class="chip ${tone}">${label}</span>`}</div>
     ${s.detail ? `<div class="sub" title="${esc(s.detail)}">${esc(s.detail)}</div>` : ''}
     <div class="qrow"><span>上次成功</span><span class="qnote"${s.lastSuccessAt ? ` title="${esc(when(s.lastSuccessAt))}"` : ''}>${esc(last)}</span><span></span></div>
     ${s.error ? `<div class="qnote red" title="${esc(s.error)}">${esc(s.error)}</div>` : ''}
-    ${s.href ? `<div class="ft"><span></span><a href="${esc(s.href)}">打开 ›</a></div>` : ''}</div>`;
+    ${s.href ? `<div class="ft"><a href="${esc(s.href)}">打开 ›</a></div>` : ''}</div>`;
 }
 // Muse 掉登录的号直接给「重新登录」（用户 11-29「现在z家这个大网关没有能重新登录的选项」）：存了密码就自动登，没存就在 Mac mini 上打开登录窗口
 const MUSE_OUT = new Set(['not_logged_in', 'pending_login']);   // 沿用 gateway-cards.mjs todoData 判 Muse 待登录的两种状态
 const reloginBtn = (slot) => `<button type="button" class="btn sm" data-muse-relogin="${esc(slot)}">重新登录</button>`;
 function museQuotaHTML(list) {
-  if (!list) return '<div class="mq"><div class="mq-h"><b>每个号额度</b></div><div class="qnote">读不到账号池额度</div></div>';
-  const rows = list.map(a => {
-    if (MUSE_OUT.has(a.loginState)) return `<div class="mq-row"><span>${esc(a.label)}</span><span class="mq-out">${esc(a.loginLabel || '掉登录')}</span>${reloginBtn(a.slot)}</div>`;
-    if (!a.bonusLeft) return `<div class="mq-row"><span>${esc(a.label)}</span><i class="mq-bar"></i><b class="mq-none">还没读到</b></div>`;
+  if (!list) return '<div class="mq"><div class="mq-h"><b>每个号赠送额度</b></div><div class="qnote">读不到账号池额度</div></div>';
+  const cells = list.map(a => {
+    if (MUSE_OUT.has(a.loginState)) return `<div class="rg">${ring(0, { tone: 'low', mid: '!' })}<b>${esc(a.label)}</b><small class="mq-out">${esc(a.loginLabel || '掉登录')}</small>${reloginBtn(a.slot)}</div>`;
+    if (!a.bonusLeft) return rgOff(a.label, '还没读到');
     const left = a.bonusUsedPct == null ? 100 : Math.max(0, 100 - a.bonusUsedPct);
-    return `<div class="mq-row" title="${esc(a.label)} 赠送剩 ${esc(a.bonusLeft)}${a.bonusUsedPct != null ? '，用了 ' + a.bonusUsedPct + '%' : ''}"><span>${esc(a.label)}</span><i class="mq-bar"><i class="${tone(left)}" style="width:${left}%"></i></i><b class="${left <= 10 ? 'low' : ''}">${esc(a.bonusLeft)}${a.bonusUsedPct != null ? `<small>${a.bonusUsedPct}%</small>` : ''}</b></div>`;
+    return leftRing(left, esc(a.label), `剩 ${esc(a.bonusLeft)}`, `${a.label} 赠送剩 ${a.bonusLeft}${a.bonusUsedPct != null ? '，用了 ' + a.bonusUsedPct + '%' : ''}`);
   }).join('');
   const full = list.filter(a => a.bonusUsedPct != null && a.bonusUsedPct >= 100).length;
   const at = Math.max(0, ...list.map(a => a.fetchedAt || 0));
-  return `<div class="mq"><div class="mq-h"><b>每个号赠送额度</b>${full ? `<span class="chip bad">${full} 个号用完</span>` : ''}<small>剩余 · 已用${at ? ` · ${ago(at)}读的` : ''}</small></div>${rows}<div id="mcs-host"></div></div>`;
+  return `<div class="mq"><div class="mq-h"><b>每个号赠送额度</b>${full ? `<span class="chip bad">${full} 个号用完</span>` : ''}<small>环是剩余${at ? ` · ${ago(at)}读的` : ''}</small></div><div class="rgs" style="--n:${list.length || 1}">${cells}</div></div>`;
 }
 // Muse 账号密码暂存（用户 11-29「做个账号密码暂存吧，现在登录的账号也能暂存…每个账号自己粘贴 也可以全粘贴自动分，我也能手动修改」「大框平时就收起来就行」）
 // 字段照用户 11-29 给的格式：邮箱 / 密码 / 2FA密钥 / 2FA取码网址（「整条：」是标签行，不存）。密码和密钥只进本机 MuseBridge 的 0600 文件，页面只拿邮箱和「存没存」
@@ -267,21 +310,23 @@ csBox.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message, 5000); b.disabled = false; }
 });
 function museCards(m, quota) {
-  if (!m) return ['', ''];
-  if (!m.ok) return [`<div class="panel gw-err" id="sec-muse">${esc(m.error || '读不到 Muse 任务记录')}</div>`, ''];
+  if (!m) return '';
+  if (!m.ok) return `<div class="panel gw-err s6" id="sec-muse">${esc(m.error || '读不到 Muse 任务记录')}</div>`;
   const ST = { running: ['busy', '生成中'], queued: ['', '排队'], completed: ['ok', '完成'], failed: ['bad', '失败'] };
   const row = (t, right) => `<div class="mj-row"><span class="chip ${(ST[t.status] || [''])[0]}">${(ST[t.status] || ['', t.status])[1]}</span><span>${esc(t.account || (t.status === 'queued' ? '待分配' : '–'))}</span>
     <span class="p" title="${esc(t.project)}">${esc(t.kind)} · ${esc(t.project || '–')}${t.error ? `<span class="e" title="${esc(t.error)}">${esc(t.error)}</span>` : ''}</span><time>${right}</time></div>`;
   const live = [...m.running, ...m.queued];
   const liveRows = live.length ? live.slice(0, 4).map(t => row(t, t.status === 'running' ? `已跑 ${dur(Math.max(60, (Date.now() - t.createdAt) / 1000))}` : `等了 ${dur(Math.max(60, (Date.now() - t.createdAt) / 1000))}`)).join('') + (live.length > 4 ? `<div class="mj-more">还有 ${live.length - 4} 条在生成或排队</div>` : '') : '<div class="gw-empty" style="padding:6px 0">现在没有在生成的</div>';
   const recentRows = m.recent.slice(0, 4)   /* 来源：用户 11-29「最近完成和失败占的地方太大了」，5→4 条 */.map(t => row(t, `${ago(t.createdAt)}${t.seconds ? ' · ' + Math.round(t.seconds) + ' 秒' : ''}`)).join('') || '<div class="gw-empty" style="padding:6px 0">还没有记录</div>';
-  return [`<div class="panel mc" id="sec-muse"><div class="nm"><b>Muse 出视频</b><small>${m.running.length + m.queued.length ? `${m.running.length} 条在生成 · ${m.queued.length} 条排队` : '空闲'}</small></div>
-      <div class="mj-nums"><div><b>${m.running.length}</b><span>生成中</span></div><div><b>${m.queued.length}</b><span>排队</span></div><div><b>${m.today.videos}</b><span>今天出片${m.today.capped ? '（≥）' : ''}</span></div><div><b style="${m.today.failed ? 'color:var(--crit)' : ''}">${m.today.failed}</b><span>今天失败</span></div></div>${museQuotaHTML(quota)}<div class="mj-live">${liveRows}</div></div>`,
-    `<div class="panel mc mj-recent"><div class="nm"><b>最近完成和失败</b><small><a href="/p#/system#muse-accounts">账号池详情 ›</a></small></div>${recentRows}</div>`];
+  return `<div class="panel mc mu s6" id="sec-muse"><div class="nm"><b>Muse 出视频</b><small>${m.running.length + m.queued.length ? `${m.running.length} 条在生成 · ${m.queued.length} 条排队` : '空闲'} · <a href="/p#/system#muse-accounts">账号池详情 ›</a></small></div>
+    <div class="mu-g"><div class="mu-l">
+      <div class="mj-nums"><div><b>${m.running.length}</b><span>生成中</span></div><div><b>${m.queued.length}</b><span>排队</span></div><div><b>${m.today.videos}</b><span>今天出片${m.today.capped ? '（≥）' : ''}</span></div><div><b style="${m.today.failed ? 'color:var(--crit)' : ''}">${m.today.failed}</b><span>今天失败</span></div></div>${museQuotaHTML(quota)}</div>
+    <div class="mu-r"><div class="mu-h">正在生成和排队</div><div class="mj-live">${liveRows}</div><div class="mu-h">最近完成和失败</div><div class="mj-recent">${recentRows}</div></div></div>
+    <div id="mcs-host"></div></div>`;
 }
 // 「要你动手」：等你拍板的活、没登录或快过期的平台号、Muse/Flow 登录
 function todoCard(T) {
-  if (!T || T.error) return `<div class="panel gw-err">要你动手的事读不到：${esc(T?.error || '没有数据')}</div>`;
+  if (!T || T.error) return `<div class="panel gw-err s3" id="sec-todo">要你动手的事读不到：${esc(T?.error || '没有数据')}</div>`;
   const row = (chip, tone, name, sub, href, act = '去处理') => `<a class="td-row" href="${esc(href || '#')}"${/^https?:/.test(href || '') ? ' target="_blank" rel="noopener"' : ''}><span class="chip ${tone}">${chip}</span><span class="p"><b>${esc(name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</span><em>${act} ›</em></a>`;
   const groups = [];
   if (T.waiting?.length) groups.push(['等你拍板', T.waiting.map(w => row('等你', 'busy', `#${w.id} ${w.name}`, `${w.question || ''}${w.since ? ` · 等了 ${dur((Date.now() - Date.parse(w.since)) / 1000)}` : ''}`, w.href, '去回复'))]);
@@ -296,24 +341,36 @@ function todoCard(T) {
   if (tools.length) groups.push(['Muse / Flow', tools]);
   const n = groups.reduce((a, g) => a + g[1].length, 0);
   const note = T.waiting == null ? '<div class="qnote">任务板读不到，等你拍板的活没列上</div>' : '';
-  return `<div class="panel mc td${n ? ' red' : ''}" id="sec-todo"><div class="nm"><b>要你动手</b>${n ? `<span class="cnt">${n}</span>` : ''}<small>${n ? '点一行去处理' : ''}${T.warnDays ? `${n ? ' · ' : ''}登录提前 ${T.warnDays} 天提醒` : ''}</small></div>${n ? groups.map(([h, rows]) => `<div class="td-g">${h}</div>${rows.join('')}`).join('') : '<div class="td-ok">✓ 现在没有要你动手的事</div>'}${note}</div>`;
+  return `<div class="panel mc td s3${n ? ' red' : ''}" id="sec-todo"><div class="nm"><b>要你动手</b>${n ? `<span class="cnt">${n}</span>` : ''}<small>${n ? '点一行去处理' : ''}${T.warnDays ? `${n ? ' · ' : ''}登录提前 ${T.warnDays} 天提醒` : ''}</small></div>${n ? groups.map(([h, rows]) => `<div class="td-g">${h}</div>${rows.join('')}`).join('') : '<div class="td-ok">✓ 现在没有要你动手的事</div>'}${note}</div>`;
 }
-// 「花了多少钱」：Colab 积分、Flow 积分、生图生视频接口、AI 订阅额度、服务器流量
-function spendCard(S, G) {
-  const na = (t, href) => `<div class="na">${esc(t)}${href ? ` · <a href="${esc(href)}" target="_blank" rel="noopener">打开 ↗</a>` : ''}</div>`;
-  const colab = !S || S.error ? na('读不到：' + (S?.error || '')) : S.colab.map(c => c.error ? `<div class="ln na">${esc(c.label)}：${esc(c.error)}</div>`
-    : `<div class="ln" title="本月已用从 ${esc(when(c.since))} 起记">${esc(c.label)} 本月用 <b>${c.used}</b> · 剩 <b>${c.balance}</b> 积分${new Date(c.since).getDate() > 1 ? `<small>从 ${esc(when(c.since).split(' ')[0])} 起记</small>` : ''}</div>`).join('');
-  const api = !S?.api ? na('读不到') : S.api.error ? na(S.api.error) : `<div class="ln">本月用 <b>$${(S.api.usedUsd ?? 0).toFixed(2)}</b> · ${S.api.unlimited ? '令牌不限额' : '有额度上限'}</div>`;
-  const rs = (G.roles || []).filter(r => r.windows.length);
-  const quota = rs.length ? rs.map(r => { const w = [...r.windows].sort((a, b) => a.left - b.left)[0]; return `<div class="ln">${esc(r.display)} ${esc(w.label)}剩 <b class="${w.left <= 10 ? 'low' : ''}" style="${w.left <= 10 ? 'color:var(--crit)' : ''}">${w.left}%</b>${w.resetIn ? `<small>${dur(w.resetIn)}后满</small>` : ''}</div>`; }).join('') : na('各角色的接口都不报剩余额度');
-  const sv = (G.servers || []).filter(m => m.traffic);
-  const traf = sv.length ? '<div class="tf">' + sv.map(m => traffic(m.traffic).replace('<span>流量</span>', `<span title="${esc(m.name)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}</span>`)).join('') + '</div>' : na(G.servers == null ? '服务器监控没连上' : '服务器没配流量周期');
-  return `<div class="panel mc"><div class="nm"><b>花了多少钱</b><small>${S?.at ? `${ago(S.at)}读的 · 一小时一读` : ''}</small></div>
-    <div class="kv2"><span>Colab 积分</span><div>${colab}</div></div>
-    <div class="kv2 dim"><span>Flow 积分</span><div>${S?.flow ? na('未接入：没有程序接口，只在网页里看', S.flow.href) : na('未接入')}</div></div>
-    <div class="kv2"><span>生图生视频</span><div>${api}</div></div>
-    <div class="kv2"><span>AI 订阅额度</span><div>${quota}</div></div>
-    <div class="kv2"><span>服务器流量</span><div>${traf}</div></div></div>`;
+// 「额度」三张卡：云端花费（Colab 积分、生图生视频、Flow）、AI 订阅、服务器流量；环一律画剩余
+function quotaCards(S, G, rs) {
+  const colab = !S || S.error ? [] : S.colab.map(c => {
+    if (c.error) return rgOff(c.label, c.error, c.error);
+    // Colab 积分没有总量，环按「剩余 ÷（剩余 + 本月已用）」画，中间写剩几分
+    const all = c.balance + c.used, left = all ? Math.round(c.balance / all * 100) : 100;
+    return rg(ring(left, { tone: tone(left), mid: Math.round(c.balance) }), 'Colab ' + esc(c.label), `本月用 ${c.used}`, `${c.label} 剩 ${c.balance} 积分，本月已用 ${c.used}（从 ${when(c.since)} 起记）`);
+  });
+  const a = S?.api;
+  const api = !a ? rgOff('生图生视频', '读不到') : a.error ? rgOff('生图生视频', a.error, a.error)
+    : rg(ring(0, { tone: 'dash', mid: a.unlimited ? '∞' : '$' }), '生图生视频', `本月 $${(a.usedUsd ?? 0).toFixed(2)}`, a.unlimited ? '令牌不限额' : '有额度上限');
+  const since = !S || S.error ? '' : (S.colab.find(c => c.since && new Date(c.since).getDate() > 1) || {}).since;
+  const flow = S?.flow ? `Flow 积分未接入：只在网页里看 · <a href="${esc(S.flow.href)}" target="_blank" rel="noopener">打开 ↗</a>` : 'Flow 积分未接入';
+  const cloud = `<div class="panel mc q"><div class="nm"><b>云端花费</b><small>${S?.at ? `${ago(S.at)}读的 · 一小时一读` : ''}</small></div>
+    ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="rgs" style="--n:3">${colab.join('')}${api}</div>
+    <div class="qft">${since ? `Colab 从 ${esc(when(since).split(' ')[0])} 起记 · ` : ''}${flow}</div></div>`;
+  const ai = rs.flatMap(r => r.windows.length ? r.windows.map(w => leftRing(w.left, `${esc(r.display)} ${esc(w.label)}`, w.resetIn ? `${dur(w.resetIn)}后满` : '', `${r.display} ${w.label} 剩 ${w.left}%`))
+    : r.exhausted ? [leftRing(0, esc(r.display), r.cooling ? `${esc(when(r.cooling))} 恢复` : '用完', `${r.display} 额度用完${r.cooling ? '，冷却到 ' + when(r.cooling) : ''}`)] : []);
+  const mute = rs.filter(r => !r.windows.length && !r.exhausted).map(r => r.display);
+  const sub = `<div class="panel mc q"><div class="nm"><b>AI 订阅额度</b><small>各角色</small></div>
+    ${ai.length ? `<div class="rgs" style="--n:3">${ai.join('')}</div>` : '<div class="qnote">各角色的接口都不报剩余额度</div>'}
+    ${ai.length && mute.length ? `<div class="qft" title="${esc(mute.join('、'))} 的接口不报剩余额度">${esc(mute.join('、'))} 的接口不报剩余额度</div>` : ''}</div>`;
+  const sv = (G.servers || []).filter(m => m.traffic && m.traffic.total);
+  const next = sv.map(m => m.traffic.resetAt).filter(Boolean).sort()[0];
+  const traf = `<div class="panel mc q"><div class="nm"><b>服务器流量</b><small>本月</small></div>
+    ${sv.length ? `<div class="rgs" style="--n:3">${sv.map(m => { const t = m.traffic, left = Math.max(0, 100 - t.used / t.total * 100); return leftRing(left, esc(m.name), `剩 ${GB(Math.max(0, t.total - t.used))}`, `${m.name} 套餐 ${GB(t.total)}，用 ${GB(t.used)}，${when(t.resetAt)} 重置`); }).join('')}</div>` : `<div class="qnote">${G.servers == null ? '服务器监控没连上' : '服务器没配流量周期'}</div>`}
+    ${next ? `<div class="qft">最早 ${esc(when(next).split(' ')[0])} 重置</div>` : ''}</div>`;
+  return cloud + sub + traf;
 }
 // 「片子做到哪了」：剧本 → 首帧 → 生视频 → 渲染 → 待发
 function progressCard(P, G) {
@@ -324,7 +381,7 @@ function progressCard(P, G) {
   const render = (rq ? `<div class="ln">本机 ${esc(rq.detail || '')}</div>` : '') + (cq == null ? na('Colab 队列读不到') : `<div class="ln">Colab 队列 <b>${cq.length}</b> 条${(G.colab || []).length ? `<small>开着 ${G.colab.length} 张卡</small>` : ''}</div>` + cq.slice(0, 3).map(t => `<div class="ln" title="${esc(t.title)}"><span class="chip ${t.status === 'running' ? 'busy' : ''}">${t.status === 'running' ? '在跑' : '排队'}</span> ${esc(t.title)}<small>${esc(t.owner)}</small></div>`).join(''));
   const pend = P?.pending || [];
   const wait = pend.length ? `<div class="ln"><b>${pend.length}</b> 期还有平台没发</div>` + pend.slice(0, 3).map(e => `<div class="ln" title="${esc(e.name)}">${esc(e.name)}<small>${e.total ? `${e.left}/${e.total} 个平台没发` : '还没建发布任务'}</small></div>`).join('') : '<div class="ln">没有待发的</div>';
-  return `<div class="panel mc"><div class="nm"><b>片子做到哪了</b><small><a href="/p#/traffic">内容大屏 ›</a></small></div>
+  return `<div class="panel mc s3"><div class="nm"><b>片子做到哪了</b><small><a href="/p#/traffic">内容大屏 ›</a></small></div>
     <div class="kv2 dim"><span>剧本 · 首帧</span><div>${na('未接入：还没有统一的进度记录')}</div></div>
     <div class="kv2"><span>生视频</span><div>${gen}</div></div>
     <div class="kv2"><span>渲染</span><div>${render}</div></div>
@@ -336,26 +393,33 @@ function render() {
   const head = `<div class="gw-head"><div><div class="h1">总览</div><time>更新于 ${when(G.at)}，每 30 秒自动刷新</time></div>
     <div class="btns">${G.bothouseUrl ? '<a class="btn pri" href="/go/bothouse" target="_blank" rel="noopener">打开 bothouse ↗</a>' : ''}${G.inspirationUrl ? `<a class="btn" href="${safeUrl(G.inspirationUrl)}" target="_blank" rel="noopener">灵感收藏箱 ↗</a>` : ''}${G.nezhaUrl ? `<a class="btn" href="${safeUrl(G.nezhaUrl)}" target="_blank" rel="noopener">服务器监控面板 ↗</a>` : ''}<a class="btn" href="/">内容大屏</a><a class="btn" href="/assets">素材库</a></div></div>`;
   const ORDER = ['cjiang', 'gge', 'gjiang', 'deep', 'cursor', 'devin'], rs = [...(G.roles || [])].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));   // 顺序沿用桥 /projects 的登记顺序
-  const roles = G.error ? `<div class="panel gw-err">${esc(G.error)}</div>` : `<div class="gw-grid role-grid">${rs.map(roleCard).join('')}</div>`;
+  const roles = G.error ? `<div class="panel gw-err">${esc(G.error)}</div>` : `<div class="g6 role-grid">${rs.map(roleCard).join('')}</div>`;
   const red = rs.filter(r => r.exhausted).length, busy = rs.filter(r => r.busy).length;
   const machines = [...(G.machines || []), ...(G.servers || [])], online = machines.filter(m => m.online).length, colab = G.colab || [];
   const svcs = G.services || [], svcBad = svcs.filter(x => x.state === 'bad').length;
   const T = G.todo || {}, tn = (T.waiting || []).length + (T.logins || []).filter(p => p.state === 'out').length + ((T.logins || []).some(p => p.state !== 'out') ? 1 : 0) + (T.expiring || []).length + (T.muse || []).length + (T.flow ? 1 : 0);
   const m = G.museJobs, mOk = m && m.ok;
-  // 顶上一排大数：一眼看完现在的情况，点一格跳到下面对应的块
-  const kpi = (href, lab, val, unit, sub, tone = '') => `<a class="kpi ${tone}" href="${href}"><span>${lab}</span><b>${val}<i>${unit}</i></b><small>${sub}</small></a>`;
-  const kpis = `<div class="kpis">
+  // 最紧的一项额度：Muse 各号、各角色订阅、服务器流量里剩得最少的
+  const qs = [...(G.museQuota || []).filter(a => a.bonusUsedPct != null && !MUSE_OUT.has(a.loginState)).map(a => [a.label, Math.max(0, 100 - a.bonusUsedPct)]),
+    ...rs.flatMap(r => r.windows.length ? r.windows.map(w => [`${r.display} ${w.label}`, w.left]) : r.exhausted ? [[r.display, 0]] : []),
+    ...(G.servers || []).filter(s => s.traffic && s.traffic.total).map(s => [`${s.name} 流量`, Math.max(0, Math.round(100 - s.traffic.used / s.traffic.total * 100))])].sort((a, b) => a[1] - b[1]);
+  // 顶上一排大数：一眼看完现在的情况，点一格跳到下面对应的块；能算比例的右边带一个环
+  const kpi = (href, lab, val, unit, sub, tone = '', rp = null, rt = '') => `<a class="kpi s1 ${tone}${rp == null ? '' : ' hasr'}" href="${href}"><span>${lab}</span><b>${val}<i>${unit}</i></b><small>${sub}</small>${rp == null ? '' : ring(rp, { tone: rt, size: 'sm' })}</a>`;
+  const part = (a, b) => b ? a / b * 100 : 0;
+  const kpis = `<div class="g6 kpis">
     ${kpi('#sec-todo', '要你动手', tn, '件', tn ? '点开一行一行处理' : '现在没有', tn ? 'warn' : 'good')}
     ${m ? kpi('#sec-muse', 'Muse 出视频', mOk ? m.running.length : '–', '条在生成', mOk ? `排队 ${m.queued.length} · 今天出片 ${m.today.videos}${m.today.failed ? ` · <em>失败 ${m.today.failed}</em>` : ''}` : '任务记录读不到', mOk && m.running.length ? 'live' : '') : ''}
-    ${kpi('#sec-machines', '机器', `${online}<u>/${machines.length}</u>`, '在线', G.servers == null ? '<em>服务器监控没连上</em>' : colab.length ? `Colab 开着 ${colab.length} 张卡` : 'Colab 没有开着的卡', online < machines.length ? 'bad' : '')}
-    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染', svcBad ? 'bad' : '') : ''}
-    ${kpi('#sec-roles', '角色', `${busy}<u>/${rs.length}</u>`, '在忙', red ? `<em>${red} 个额度用完</em>` : `${rs.length - busy} 个没在做事`, red ? 'bad' : '')}</div>`;
-  const [museMain, museRecent] = museCards(m, G.museQuota);
-  const services = svcs.length ? `<div class="gw-sec" id="sec-services"><h2>z家服务</h2><span>${svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队'}</span></div><div class="gw-grid svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
-  const rolesSec = `<div class="gw-sec" id="sec-roles"><h2>角色</h2><span>${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}</span></div>${roles}`;
+    ${qs.length ? kpi('#sec-quota', '最紧的额度', qs[0][1], '% 剩余', `${esc(qs[0][0])} · 共 ${qs.length} 项`, tone(qs[0][1]) === 'low' ? 'bad' : tone(qs[0][1]) === 'mid' ? 'warn' : '', qs[0][1], tone(qs[0][1])) : ''}
+    ${kpi('#sec-machines', '机器', `${online}<u>/${machines.length}</u>`, '在线', G.servers == null ? '<em>服务器监控没连上</em>' : colab.length ? `Colab 开着 ${colab.length} 张卡` : 'Colab 没有开着的卡', online < machines.length ? 'bad' : '', part(online, machines.length), online < machines.length ? 'mid' : '')}
+    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染', svcBad ? 'bad' : '', part(svcs.length - svcBad, svcs.length), svcBad ? 'mid' : '') : ''}
+    ${kpi('#sec-roles', '角色', `${busy}<u>/${rs.length}</u>`, '在忙', red ? `<em>${red} 个额度用完</em>` : `${rs.length - busy} 个没在做事`, red ? 'bad' : '', part(busy, rs.length), 'u')}</div>`;
+  const sec = (id, title, note) => `<div class="gw-sec" id="${id}"><h2>${title}</h2><span>${note}</span></div>`;
+  const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
+  const rolesSec = sec('sec-roles', '角色', `${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}`) + roles;
   app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
-    `<div class="gw-cols"><div class="gw-col">${todoCard(G.todo)}${museMain}</div><div class="gw-col">${progressCard(G.progress, G)}${museRecent}${spendCard(G.spend, G)}</div></div>` +
-    `<div class="gw-sec" id="sec-machines"><h2>机器</h2><span>${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'}</span></div><div class="gw-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
+    `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +
+    sec('sec-quota', '额度', '环是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
+    sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
 }
 async function load() {
   try {

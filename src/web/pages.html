@@ -190,7 +190,7 @@ function vBench() {
         ${s?.transcript ? `<details class="bm-tx"><summary>看文字稿</summary><pre>${esc(s.transcript)}</pre></details>` : ''}
       </div></div>`;
   };
-  return `${sec('对标账号', `每 ${esc(BM.everyHours)} 小时看一次：发新作品推 Discord，7 天内记涨势，到这个号中位数的暴涨倍数就标「爆了」`)}
+  return `<div class="h1">对标</div><p class="lead">盯住对标账号的新作品和涨势，爆了的可以直接拆解、复刻。</p>${sec('对标账号', `每 ${esc(BM.everyHours)} 小时看一次：发新作品推 Discord，7 天内记涨势，到这个号中位数的暴涨倍数就标「爆了」`)}
   <form class="panel bm-add" id="bench-add-form">
     <label class="lab" for="bench-url">贴对标账号主页链接（B站空间 / 抖音主页 / 小红书主页，App 里「分享主页」复制的整段也行）</label>
     <div class="bm-addrow"><input class="inp" id="bench-url" placeholder="https://space.bilibili.com/… 或 抖音、小红书主页链接" value="${esc(benchDraft)}" autocomplete="off">
@@ -673,8 +673,8 @@ function platformRow(p) {
   const canToggle = !p.id.includes('@');
   return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
     <span class="st-chip ${style}"><i>${icon}</i>${state}</span>
-    ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', '', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
-    ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, '', p.disabled ? '' : `停用${name}？`, toggle + name) : ''}</div>`;
+    ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', 'pl-fix', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
+    ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, 'pl-fix', p.disabled ? '' : `停用${name}？`, toggle + name) : '<i class="pl-fix pl-gap"></i>'}</div>`;
 }
 
 function museSysChip(kind, state, label) {
@@ -851,7 +851,7 @@ function vTopics() {
     <input class="inp pool-note" data-pool-note="${p.id}" value="${esc(p.note || '')}" placeholder="想怎么做（可不填）">
     <button type="button" class="btn" data-pool-act="${p.status === '已做' ? 'todo' : 'done'}" data-id="${p.id}">${p.status === '已做' ? '改回待做' : '标记已做'}</button>
     <button type="button" class="btn" data-pool-act="remove" data-id="${p.id}">移出</button></div>`;
-  return `${sec('选题池', `写剧本时从这里挑 · 待做 ${pool.filter(p => p.status === '待做').length} 条`)}
+  return `<div class="h1">选题</div><p class="lead">热点雷达抓到的题先收进选题池，写剧本时从池里挑。</p>${sec('选题池', `写剧本时从这里挑 · 待做 ${pool.filter(p => p.status === '待做').length} 条`)}
   <div class="panel">${pool.map(prow).join('') || '<div class="empty" style="height:60px">池子还是空的：在下面热点里点「收进选题池」</div>'}</div>
   ${sec('热点雷达', `抖音、B站、微博、知乎热榜，每 ${TR.everyMin} 分钟抓一次 · 上次 ${esc(okAt)} · 每天 ${esc(next)} 推 Discord`)}
   <div class="panel">
