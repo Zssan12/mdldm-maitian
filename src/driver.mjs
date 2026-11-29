@@ -89,7 +89,7 @@ export async function openForLogin(urls) {
   const shim = await shimMod();
   await shim.launchChrome();
   for (let i = 0; i < urls.length; i++) {
-    await shim.chrome.tabs.create({ url: urls[i], active: true, forHuman: i === 0 });
+    await shim.chrome.tabs.create({ url: urls[i], active: true, forHuman: true });
   }
   shim.bringToFront();
   return shim.currentAccount();
