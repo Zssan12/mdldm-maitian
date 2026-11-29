@@ -108,6 +108,9 @@ def _muse_job(p: Project, plan: dict, kind: str, key: str, prompt: str, refs: li
         entry['first_frame'] = str(first_frame)
     order = _order_entry(p, plan, key, entry)
     c = mlc.LocalMuseClient()
+    # MuseBridge 支持 x-muse-slot 指定号位（server.py _parse_slot_param）；2–5 号日本节点 04:58 实测 TLS 全断时项目可临时锁 1 号
+    if p.cfg['muse'].get('slot'):
+        c.session.headers['X-Muse-Slot'] = str(p.cfg['muse']['slot'])
     task_file = out.with_suffix('.task.json')
     try:
         if task_file.is_file():  # 上次交过、没等到结果就断了：接着等同一个任务，不重交
