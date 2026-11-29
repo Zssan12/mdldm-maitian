@@ -426,9 +426,10 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 .pf-kv .btn.pf-mini,.pf-hid .btn.pf-mini{flex:none;height:auto;min-height:0;padding:1px 8px;font-size:12px;border-radius:10px;background:none;color:var(--t3);box-shadow:none;border:1px solid var(--line)}.pf-kv .btn.pf-mini:hover{color:var(--accent)}.pf-hid>span{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
 
 /* 爆款拆解卡 */
-.bd-card{margin-top:12px;display:grid;gap:12px}.bd-head{display:grid;gap:6px}
+.bd-card{margin-top:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}.bd-head{display:grid;gap:6px}
 .bd-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
 .bd-sec{background:var(--line);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.6;min-width:0}.bd-sec>b{display:block;margin-bottom:4px}
 .bd-sec li,.bd-md li{margin-left:1.1em}.bd-sec p,.bd-md p{margin:2px 0}
-.bd-remake{display:grid;gap:8px}.bd-out summary{cursor:pointer;color:var(--accent);font-size:13px}
+.bd-remake{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}.bd-out summary{cursor:pointer;color:var(--accent);font-size:13px}
 .bd-md{font-size:13px;line-height:1.6;overflow-wrap:anywhere}.bd-md h4{margin:12px 0 4px}.bd-md table{font-size:12px}
+.bd-md td{white-space:normal;vertical-align:top;min-width:3em}.bd-md td:nth-child(3){min-width:18em}
