@@ -41,7 +41,7 @@ export const REMAKE_TOPICS = ['照原片复刻', '历史人文', '科普技术',
 
 db.exec(`CREATE TABLE IF NOT EXISTS bench_breakdowns (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT UNIQUE, title TEXT, owner TEXT, stats TEXT, frames INTEGER,
   state TEXT, detail TEXT, card TEXT, remake_topic TEXT, remake_state TEXT, remake_detail TEXT, remake TEXT, created_at TEXT, updated_at TEXT);`);
-if (!db.prepare('PRAGMA table_info(bench_breakdowns)').all().some(c => c.name === 'shots')) db.exec('ALTER TABLE bench_breakdowns ADD COLUMN shots TEXT');
+for (const c of ['shots', 'shots_at']) if (!db.prepare('PRAGMA table_info(bench_breakdowns)').all().some(x => x.name === c)) db.exec(`ALTER TABLE bench_breakdowns ADD COLUMN ${c} TEXT`);
 // 上次服务停掉时还在跑的，标成中断，页面上能重点
 db.prepare(`UPDATE bench_breakdowns SET state='failed', detail='z家 重启打断了，点「重新拆」' WHERE state='running'`).run();
 db.prepare(`UPDATE bench_breakdowns SET remake_state='failed', remake_detail='z家 重启打断了，点「复刻」重来' WHERE remake_state='running'`).run();
@@ -155,7 +155,7 @@ export const stripDir = (id) => path.join(dataDir(), 'strips', String(id));
 // 每镜一条连续帧条（横排）存 strips/<id>/shotN.jpg，页面表格里每行配它；再每 PER_SHEET 条竖拼一张发 Muse
 async function stripsOf(id, video) {
   const shots = await cutsOf(video);
-  const out = stripDir(id); fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
+  const out = stripDir(id); setRow(id, { shots_at: nowIso() }); fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
   for (const [i, x] of shots.entries()) {
     const d = x.end - x.start, k = stripFrames(d), f = path.join(out, `shot${i + 1}.jpg`);
     x.frames = k; x.strip = `shot${i + 1}.jpg`;
@@ -181,7 +181,7 @@ export function startBreakdown(input, deps = {}) {
   db.prepare('INSERT OR IGNORE INTO bench_breakdowns (url, state, created_at, updated_at) VALUES (?,?,?,?)').run(url, 'running', nowIso(), nowIso());
   const row = db.prepare('SELECT * FROM bench_breakdowns WHERE url=?').get(url);
   if (jobs.has('b' + row.id)) return row;
-  setRow(row.id, { state: 'running', detail: '正在下视频、抽关键帧' });
+  setRow(row.id, { state: 'running', detail: '正在下视频', shots: null });
   const job = breakdownOne(row.id, url, deps).catch(e => setRow(row.id, { state: 'failed', detail: e.message })).finally(() => jobs.delete('b' + row.id));
   jobs.set('b' + row.id, job);
   return { ...row, job };

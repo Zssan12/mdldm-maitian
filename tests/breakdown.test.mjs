@@ -29,7 +29,7 @@ test('粘分享整段拆解：按切点分 3 镜、每镜一条帧条，动作�
   assert.ok(b.shots.every(x => K.stripFile(b.id, x.strip)));
   assert.equal(sent.imgs.length, 1); assert.ok(fs.existsSync(sent.imgs[0]));
   assert.match(sent.text, /镜2 0\.6–2\.6s（第 1 张图第 2 行，12 帧）/); assert.match(sent.text, /共 3 行/); assert.match(sent.text, /不要只看单帧/); assert.match(sent.text, /起始姿态 \| 动作过程 \| 结束姿态→下一镜/);
-  assert.equal(b.table.rows.length, 3); assert.equal(b.table.head[0], '镜号/时间');
+  assert.equal(b.table.rows.length, 3); assert.ok(b.shots_at); assert.equal(b.table.head[0], '镜号/时间');
   assert.ok(!b.sections.some(x => x.title.includes('逐镜动作表'))); assert.ok(b.sections.some(x => x.title === '全片节奏'));
   assert.match(b.detail, /3 个镜头逐镜动作表/);
   assert.ok(!fs.existsSync(path.join(dir, 'breakdown', 'watchvid', 'x', 'video.mp4')), '帧条抽完删原视频');

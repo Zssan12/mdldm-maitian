@@ -135,7 +135,8 @@ function bdMd(md) {
 // 逐镜动作表：每行第一格配这一镜的连续帧条（点开看大图）
 function bdShots(b) {
   const strip = (r) => { const m = /(\d+)/.exec(r[0] || ''), x = m && b.shots[+m[1] - 1];
-    return x ? `<a href="/api/benchmark/strip?id=${b.id}&f=${esc(x.strip)}" target="_blank" rel="noopener"><img class="bd-strip" src="/api/benchmark/strip?id=${b.id}&f=${esc(x.strip)}" alt="镜${+m[1]} 帧条" loading="lazy"></a>` : ''; };
+    const src = `/api/benchmark/strip?id=${b.id}&f=${esc(x.strip)}&v=${encodeURIComponent(b.shots_at || '')}`;   // 重新拆后同名帧条换了内容，带版本号免得看到缓存的旧图
+    return x ? `<a href="${src}" target="_blank" rel="noopener"><img class="bd-strip" src="${src}" alt="镜${+m[1]} 帧条" loading="lazy"></a>` : ''; };
   return `<div class="bd-sec bd-shots"><b>逐镜动作表（${b.shots.length} 个镜头，每镜一条连续帧）</b><div class="tw"><table><thead><tr>${b.table.head.map((h, i) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
     <tbody>${b.table.rows.map(r => `<tr>${r.map((c, i) => `<td>${i === 0 ? `<b>${esc(c)}</b>${strip(r)}` : esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
 }
