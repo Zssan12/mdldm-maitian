@@ -57,16 +57,28 @@ def framing(video: Path, shot: dict, W: int, H: int) -> dict:
 BACK_WORDS = ('背对', '背面', '背影', '背向', '转身背')
 
 
-def framing_text(camera: str, pose: str, f: dict) -> str:
-    """景别机位写在提示词最前面：Muse 默认出平视半身，只写「特写·俯拍」它会忽略（第一期 17 镜实测）。"""
-    if any(w in camera for w in ('仰', '低角度')):
+def framing_text(camera: str, pose: str, f: dict, need_face: bool = True) -> str:
+    """景别机位写在提示词最前面：Muse 默认出平视半身，只写「特写·俯拍」它会忽略（第一期 17 镜实测）。
+
+    特写又没有正脸的镜（鞋底怼镜头这类身体局部特写），原片量到的「人物框」其实是那块局部：
+    不能写成「人物占画面…整体在画面内」，Muse 会照字面出一个站着的全身人（第一期 s08 鞋底镜出成全身站姿）。
+    """
+    part = '特写' in camera and not need_face
+    if part:
+        lens = '镜头贴得很近，只拍她身体的这一个局部'
+    elif any(w in camera for w in ('仰', '低角度')):
         lens = '超广角鱼眼镜头贴近地面从脚下往上拍，鞋和腿离镜头近显得很大、头很小，强烈透视变形'
     elif any(w in camera for w in ('俯', '正顶')):
         lens = '超广角鱼眼镜头从头顶正上方贴近往下拍，头离镜头近显得很大、身体往下迅速变细变小，强烈透视变形'
     else:
         lens = '广角镜头'
     t = f'景别和机位（必须照做）：{camera}；{lens}。'
-    if f:
+    if part:
+        t += f"画面主体是这个局部：{pose}"
+        if f:
+            t += f"，占画面高约{int(f['h'] * 100)}%、宽约{int(f['w'] * 100)}%，在画面{f['pos']}部"
+        t += '；她的脸、头和身体其余部分都在画面外，不是全身或半身人像。'
+    elif f:
         t += f"人物占画面高约{int(f['h'] * 100)}%、宽约{int(f['w'] * 100)}%，在画面{f['pos']}部"
         t += f"，{'、'.join(f['cut'])}边被画面裁掉。" if f['cut'] else '，人物整体在画面内、四周留白。'
     # 只认「背对/背面/背影/背向」：单字「背」会误中「手背贴脸」（s12 正脸托腮被写成背对镜头，Muse 出成后脑）
@@ -103,7 +115,7 @@ def build(p: Project) -> dict:
         need_face = (s.get('face_ratio') or 0) >= NEED_FACE
         guard = expr_guard(s.get('expr_peaks')) if need_face else ''
         fr = framing(Path(bd['source']['video']), s, bd['source']['width'], bd['source']['height']) if s.get('has_person') else {}
-        ft = framing_text(t.get('camera', ''), t.get('start_pose', ''), fr)
+        ft = framing_text(t.get('camera', ''), t.get('start_pose', ''), fr, need_face)
         if route == 'muse_cutout_composite':
             bg = '纯白无缝背景（#FFFFFF），没有地面、没有阴影，画面里只有她一个人，没有猫、没有贴纸、没有文字和道具，人物和背景之间边缘清楚'
         else:
