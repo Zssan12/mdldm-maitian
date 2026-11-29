@@ -93,18 +93,24 @@ def _muse_job(p: Project, plan: dict, kind: str, key: str, prompt: str, refs: li
         entry['first_frame'] = str(first_frame)
     order = _order_entry(p, plan, key, entry)
     c = mlc.LocalMuseClient()
+    task_file = out.with_suffix('.task.json')
     try:
-        common = dict(prompt=prompt, references=refs, aspect_ratio=p.cfg['muse']['aspect_ratio'],
-                      session_key=f"autoremake-{p.cfg['name']}-{key}", new_thread=True, order=order, shot=key)
-        if kind == 'image':
-            t = _submit(p, c, key, c.create_image_task, **common)
+        if task_file.is_file():  # 上次交过、没等到结果就断了：接着等同一个任务，不重交
+            t = read_json(task_file)
+            p.event('muse.resume', key=key, media=kind, task=t.get('id'))
         else:
-            t = _submit(p, c, key, c.create_video_task, seconds=p.cfg['muse']['seconds'], **common)
-        p.event('muse.submit', key=key, kind=kind, task=t.get('id'))
+            common = dict(prompt=prompt, references=refs, aspect_ratio=p.cfg['muse']['aspect_ratio'],
+                          session_key=f"autoremake-{p.cfg['name']}-{key}", new_thread=True, order=order, shot=key)
+            if kind == 'image':
+                t = _submit(p, c, key, c.create_image_task, **common)
+            else:
+                t = _submit(p, c, key, c.create_video_task, seconds=p.cfg['muse']['seconds'], **common)
+            write_json(task_file, t)
+            p.event('muse.submit', key=key, media=kind, task=t.get('id'))
         st = c.poll_task(kind, t['id'])
         url = (st.get('result') or {}).get('url') or st.get('url')
         c.download_media(url, out)
-        p.event('muse.done', key=key, kind=kind, file=str(out))
+        p.event('muse.done', key=key, media=kind, file=str(out))
         return out
     finally:
         c.close()
@@ -225,8 +231,10 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
     shot = plan['shots'][sid]
     spec = shot_spec_hash(plan, sid)
     with _mlock:
-        n = len(manifest(p)['shots'].get(sid, {}).get('candidates', [])) + 1
-    cid = f'c{n:02d}'
+        cands = manifest(p)['shots'].get(sid, {}).get('candidates', [])
+    # 上次进程断在半路（status 还是 running）的同规格候选接着做，Muse 任务按 .task.json 续等不重交
+    stale = [c for c in cands if c['status'] == 'running' and c['spec_hash'] == spec and not note and reuse_kf is None]
+    cid = stale[-1]['id'] if stale else f'c{len(cands) + 1:02d}'
     d = p.assets / 'shots' / sid / cid
     d.mkdir(parents=True, exist_ok=True)
     cand = {'id': cid, 'spec_hash': spec, 'status': 'running', 'note': note, 'route': shot['route']}
