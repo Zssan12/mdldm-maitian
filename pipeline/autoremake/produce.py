@@ -180,7 +180,7 @@ def _paste(canvas: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
 
 
 SEG_SIZE = 256  # 来源：selfie_multiclass_256x256 模型输入边长
-COMPOSITE_VER = 6  # v6 抠像认大片白底（Muse 鱼眼暗角把白底和画面边隔开）、画面角的暗角块不算碎块； v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
+COMPOSITE_VER = 7  # v7 只有小块才算暗角（大脸特写人物占住画面角）、抠出人物过小判失败；v6 v6 抠像认大片白底（Muse 鱼眼暗角把白底和画面边隔开）、画面角的暗角块不算碎块； v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
 
 
 def person_track(raw: Path, offset: float, dur: float, fps: float) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -192,8 +192,8 @@ def person_track(raw: Path, offset: float, dur: float, fps: float) -> list[tuple
         area = int(m.sum())
         tot = m.size
         frags = [r for r in rest if r > FRAG_MIN * tot]
-        if area == 0:
-            raise CompositeReject(f'第 {i} 帧抠不到人物')
+        if area < FRAG_MIN * tot:  # 抠出的人物比碎块还小，放大后就是马赛克（r2 s10 实测 18 像素被放大成灰块）
+            raise CompositeReject(f'第 {i} 帧抠不到人物（只有 {area} 像素）')
         if frags:
             raise CompositeReject(f'第 {i} 帧人物掩码有 {len(frags)} 块碎块')
         if prev and abs(area - prev) / prev > MASK_JUMP:

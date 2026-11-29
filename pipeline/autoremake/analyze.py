@@ -205,7 +205,7 @@ BG_MIN_AREA = 0.05
 
 def key_person(rgb: np.ndarray) -> tuple[np.ndarray, list[int]]:
     """Muse 白底人物抠像：浅灰低饱和像素里，和画面四边连通的、或者整片够大的是背景，其余是人物。
-    返回 (最大前景块掩码, 其余前景块面积列表)；含画面角的块是镜头暗角，不算碎块。
+    返回 (最大前景块掩码, 其余前景块面积列表)；含画面角的小块是镜头暗角，不算碎块。
     白领线、白袜这类人物内部的白不和四边连通、面积也小，不会被抠掉。"""
     b = rgb.astype(np.int16)
     mn = b.min(2)
@@ -219,7 +219,9 @@ def key_person(rgb: np.ndarray) -> tuple[np.ndarray, list[int]]:
     if k <= 1:
         return np.zeros(fg.shape, bool), []
     h, w = fg.shape
-    corners = {lab[0, 0], lab[0, w - 1], lab[h - 1, 0], lab[h - 1, w - 1]} - {0}
+    # 暗角：含画面角、又不到 BG_MIN_AREA 的小块（实测四角暗角各 0.3–0.5%）；大脸特写人物本身会占住画面角，不能算暗角
+    corners = {j for j in {lab[0, 0], lab[0, w - 1], lab[h - 1, 0], lab[h - 1, w - 1]} - {0}
+               if st[j][4] < BG_MIN_AREA * fg.size}
     order = sorted(range(1, k), key=lambda j: -st[j][4])
     order = [j for j in order if j not in corners] or order
     return lab == order[0], [int(st[j][4]) for j in order[1:]]
