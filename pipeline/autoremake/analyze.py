@@ -217,6 +217,10 @@ def fg_white(rgb: np.ndarray) -> np.ndarray:
 BG_MIN_AREA = 0.05
 
 
+# 来源：实测 s15 c13 第 24 帧白领线把头和身子隔开 4 像素（1280 高）
+SEAM_PX = 4
+
+
 def key_person(rgb: np.ndarray) -> tuple[np.ndarray, list[int]]:
     """Muse 白底人物抠像：浅灰低饱和像素里，和画面四边连通的、或者整片够大的是背景，其余是人物。
     返回 (最大前景块掩码, 其余前景块面积列表)；含画面角的小块是镜头暗角，不算碎块。
@@ -238,7 +242,13 @@ def key_person(rgb: np.ndarray) -> tuple[np.ndarray, list[int]]:
                if st[j][4] < BG_MIN_AREA * fg.size}
     order = sorted(range(1, k), key=lambda j: -st[j][4])
     order = [j for j in order if j not in corners] or order
-    return lab == order[0], [int(st[j][4]) for j in order[1:]]
+    # 白领线、白袜这类白色衣饰横贯到人物外沿时会和白底连成一片，把人切成几块（s15 c13 头和身子隔着领线 4 像素）：
+    # 离主块不超过 SEAM_PX 的块是同一个人，并进来；离得远的才是碎块
+    main = (lab == order[0]).astype(np.uint8)
+    near = cv2.dilate(main, np.ones((2 * SEAM_PX + 1, 2 * SEAM_PX + 1), np.uint8)).astype(bool)
+    keep = [j for j in order[1:] if (near & (lab == j)).any()]
+    person = np.isin(lab, [order[0], *keep])
+    return person, [int(st[j][4]) for j in order[1:] if j not in keep]
 
 
 # 来源：实测黑猫原片 11 帧（正脸、背影、正顶小人、鞋底各镜）：人物块里亮度 >90 的像素占 0.12–0.44（皮肤、白领线、衣服纹理），
