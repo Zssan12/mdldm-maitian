@@ -242,6 +242,24 @@ export function addDouyinAccount(body) {
   return { account: view.find(a => a.id === id), douyinAccounts: view };
 }
 
+export function backfillDouyinNickname(accountId, nickname) {
+  const cleanId = String(accountId || '').trim(), cleanNick = String(nickname || '').trim();
+  if (!cleanId || !cleanNick) return false;
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const old = disk.douyinAccounts ?? [];
+  if (!Array.isArray(old)) throw new InvalidDouyinAccounts('现有抖音账号设置无效，请检查 config.json');
+  const idx = old.findIndex(a => a && a.id === cleanId && !a.removed);
+  if (idx < 0 || String(old[idx].nickname || '').trim()) return false;
+  const next = old.map((a, i) => (i === idx ? { ...a, nickname: cleanNick } : a));
+  try { douyinAccountsOf({ ...disk, douyinAccounts: next }); }
+  catch (e) { throw new InvalidDouyinAccounts(e.message); }
+  const updated = { ...disk, douyinAccounts: next };
+  writeConfigAtomic(cfgPath, updated);
+  config.douyinAccounts = next;
+  return true;
+}
+
 export function saveDouyinAccounts(body) {
   const cfgPath = fs.realpathSync(CFG);
   const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));

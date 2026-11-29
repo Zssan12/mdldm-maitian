@@ -42,7 +42,7 @@ import {
 import { xhsAccountsOf, xhsTargets, resolveXhsTarget, isXhsTarget } from './xhs-accounts.mjs';
 import { getTarget, getTargets } from './targets.mjs';
 import { groupsOf, activeGroups, resolveGroup, groupTargetIds, applyGroupToPlatforms } from './groups.mjs';
-import { saveDouyinAccounts, syncDouyinFromCcbag, saveGroups, provisionGroupAndSave } from './config-admin.mjs';
+import { saveDouyinAccounts, backfillDouyinNickname, syncDouyinFromCcbag, saveGroups, provisionGroupAndSave } from './config-admin.mjs';
 // 出错时附一次交流群和教程入口；每天最多一次，不刷屏（config.learnLinks = false 关掉）
 function helpTip() {
   if (!learnOn(config)) return '';
@@ -593,6 +593,8 @@ async function metricsReport(list, opts = {}) {
 async function doctorOneDouyin(target) {
   try {
     const idInfo = await drv.withTargetBrowser(target, () => verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv)));
+    // 新号首次扫码时期望昵称留空；第一次读到真实昵称后回填，之后发前照它核对（用户 2026-11-30 要求）。
+    if (!target.nickname && idInfo.nickname && backfillDouyinNickname(target.accountId, idInfo.nickname)) target.nickname = idInfo.nickname;
     return { ok: true, state: 'ok', nickname: idInfo.nickname || '', uid: idInfo.uid || '', reason: '' };
   } catch (e) {
     const notLogin = /未登录|扫码|过期/.test(e.message);

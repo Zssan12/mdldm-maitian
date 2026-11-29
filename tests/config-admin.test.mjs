@@ -49,3 +49,14 @@ test('saveConfig 备份并可回滚', () => {
   assert.ok(fs.existsSync(process.env.MAITIAN_CONFIG + '.bak'));
   assert.notEqual(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8'), before);
 });
+
+test('抖音新号首次读到昵称后只回填一次期望昵称', () => {
+  const rows = [{ id: 'hao4', name: '小商品带货', nickname: '', uid: '', note: '', ccbagAccount: '小商品带货', enabled: true }];
+  config.douyinAccounts = rows;
+  fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ ...config, douyinAccounts: rows }, null, 2));
+  assert.equal(mod.backfillDouyinNickname('hao4', '毛小宅'), true);
+  assert.equal(JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8')).douyinAccounts[0].nickname, '毛小宅');
+  assert.equal(config.douyinAccounts[0].nickname, '毛小宅');
+  assert.equal(mod.backfillDouyinNickname('hao4', '别人'), false);
+  assert.equal(JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8')).douyinAccounts[0].nickname, '毛小宅');
+});
