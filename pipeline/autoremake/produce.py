@@ -181,7 +181,8 @@ def _fit(img: np.ndarray, w: int, h: int) -> np.ndarray:
     return cv2.resize(img, (max(1, int(iw * k)), max(1, int(ih * k))), interpolation=cv2.INTER_AREA)
 
 
-COMPOSITE_VER = 2  # 版本号：v2 人物用二值掩码只留人物块（v1 软 alpha 把白底框一起贴上）
+SEG_SIZE = 256  # 来源：selfie_multiclass_256x256 模型输入边长
+COMPOSITE_VER = 4  # v4 贴边判定留分割放大误差； v3 被裁的边贴住成片边； 版本号：v2 人物用二值掩码只留人物块（v1 软 alpha 把白底框一起贴上）
 
 
 def layout(plan: dict, shot: dict) -> list[dict]:
@@ -225,7 +226,20 @@ def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path
                 px, py, pw, ph = L['person']
                 k = ph / crop.shape[0]
                 crop = cv2.resize(crop, (max(1, int(crop.shape[1] * k)), max(1, int(ph))), interpolation=cv2.INTER_AREA)
-                _paste(canvas, crop, int(px + pw / 2 - crop.shape[1] / 2), int(py))
+                x = int(px + pw / 2 - crop.shape[1] / 2)
+                y = int(py)
+                # Muse 人物被画面边裁到的那一边（近景、特写常见）贴住成片同一边，免得在画面中间露出一条直的断边
+                fh, fw = m.shape
+                tol = fh / SEG_SIZE  # 分割在 256 像素上做再放大，掩码边缘误差最多这么多像素
+                if ys.max() >= fh - 1 - tol:
+                    y = H - crop.shape[0]
+                if ys.min() <= tol:
+                    y = 0
+                if xs.min() <= tol:
+                    x = 0
+                if xs.max() >= fw - 1 - tol:
+                    x = W - crop.shape[1]
+                _paste(canvas, crop, x, y)
         out_frames.append(canvas)
     _encode(out_frames, out, fps)
     return out
