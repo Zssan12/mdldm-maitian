@@ -154,7 +154,7 @@ async function mediaApiUsage(now) {
   } catch (e) { return { error: '接口没连上：' + e.message }; }
 }
 let SPEND = { at: 0, v: null };
-const SPEND_TTL = 10 * 60e3;   // 来源：余额和用量按小时变化，十分钟读一次够用，也不每 30 秒去敲 Google 和中转站（C酱 定）
+const SPEND_TTL = 60 * 60e3;   // 来源：用户 11-29「colab之类的没必要10min一读吧」，改成一小时一读；只在有人打开总览时才读
 export async function spendData(homes, now = Date.now()) {
   if (SPEND.v && now - SPEND.at < SPEND_TTL) return SPEND.v;
   const [colab, api] = await Promise.all([colabBalances(homes, now), mediaApiUsage(now)]);
