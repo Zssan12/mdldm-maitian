@@ -43,6 +43,10 @@ const artOf = (row) => path.join(projOf(row).workdir || path.dirname(row.project
 
 const jobs = new Map();
 export const autoremakeRunning = () => jobs.size > 0;
+const children = new Map();
+// z家 停的时候把在跑的流水线一起停掉：不然重启后任务被标成「打断了」，点「继续跑」会和旧进程同时往 Muse 交镜头、写同一份 state.json
+export function stopAll(signal = 'SIGTERM') { for (const c of children.values()) { try { c.kill(signal); } catch {} } }
+process.on('exit', () => stopAll());   // hub.mjs 的 shutdown 最后走 process.exit
 
 // 建任务：写一份 project.json（原片换成这条作品，其余照模板），马上开跑
 export function createTask({ url, title = '', platform = null, postId = null, why = '', stats = null, owner = '' }, deps = {}) {
@@ -89,6 +93,7 @@ export function start(id, extra = [], { spawnFn = spawn } = {}) {
   setRow(row.id, { state: 'running', detail: '流水线在跑' });
   const child = spawnFn(python(), ['-m', 'autoremake', 'run', row.project, ...extra], { cwd: path.join(ROOT, 'pipeline'), stdio: ['ignore', out, out], env: { ...process.env, PYTHONUNBUFFERED: '1' } });
   fs.closeSync(out);
+  children.set(row.id, child);
   const done = new Promise((ok) => {
     child.on('error', (e) => { setRow(row.id, { state: 'failed', detail: '起不来：' + e.message }); ok(); });
     child.on('exit', (code) => {
@@ -98,7 +103,7 @@ export function start(id, extra = [], { spawnFn = spawn } = {}) {
       setRow(row.id, { state, detail: at ? `${what}：${at[1]}——${st[at[0]].note || st[at[0]].status}` : what });
       ok();
     });
-  }).finally(() => jobs.delete(row.id));
+  }).finally(() => { jobs.delete(row.id); children.delete(row.id); });
   jobs.set(row.id, done);
   return { ...row, job: done };
 }
@@ -109,12 +114,12 @@ export function confirmPublish(id, by = 'z家', deps = {}) {
   if (!row) throw new Error('没有这条复刻任务');
   const plan = readJ(path.join(artOf(row), 'publish_plan.json'));
   if (!plan?.final_sha) throw new Error('发布素材还没备好，等流水线跑到「发布」');
-  writeJ(path.join(artOf(row), 'publish_confirm.json'), { by, at: nowIso(), final_sha: plan.final_sha });
+  writeJ(path.join(artOf(row), 'publish_confirm.json'), { by, at: nowIso(), final_sha: plan.final_sha, made_at: plan.made_at });
   return start(row.id, [], deps);
 }
 
 // 回流：发出去的任务按第 1/3/7 天写数据（库表 + feedback_report.json），复盘经验照常由 review.mjs 写进经验清单
-export function syncFeedback({ now = Date.now() } = {}) {
+export function syncFeedback({ now = Date.now() } = {}, deps = {}) {
   const n = [];
   const put = db.prepare('INSERT OR REPLACE INTO autoremake_feedback VALUES (?,?,?,?,?,?,?,?,?,?)');
   for (const row of db.prepare('SELECT * FROM autoremake_tasks').all()) {
@@ -137,6 +142,8 @@ export function syncFeedback({ now = Date.now() } = {}) {
     const block = (fs.existsSync(LESSONS_PATH) ? fs.readFileSync(LESSONS_PATH, 'utf8') : '').split(/(?=<!-- ep:)/).find(x => x.startsWith(`<!-- ep:${ep.id} -->`));
     rep.lessons = block ? block.split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2)) : [];
     writeJ(path.join(art, 'feedback_report.json'), rep);
+    // 第 7 天数据刚回来：续跑一次让回流这一环收尾，任务不再一直挂「等你」
+    if (n.includes(`${row.id}:7`) && !jobs.has(row.id)) start(row.id, [], deps);
   }
   return n;
 }

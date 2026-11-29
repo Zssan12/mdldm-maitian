@@ -637,7 +637,7 @@ async function handle(req, res) {
   }
   if (u.pathname === '/api/autoremake') {   // 自动复刻流水线：任务列表、一键建任务、继续跑、从某环重做、确认发布
     const R = await import('./autoremake.mjs');
-    if (req.method === 'GET') { R.syncFeedback(); return send(res, 200, R.tasksView()); }
+    if (req.method === 'GET') return send(res, 200, R.tasksView());   // 只读；回流由 hub.mjs 每 30 分钟的 syncFeedback 写
     if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);

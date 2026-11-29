@@ -35,18 +35,22 @@ def hub_db() -> Path:
     return Path(os.environ.get('MAITIAN_DB') or HUB / 'data' / 'hub.db')
 
 
-def group_platforms(group: str | None) -> list[str]:
-    """矩阵分组只开了部分平台时，只发这个分组开着的平台（用户 11-29 21:20「有的账号可能不准备走多平台 我要能选择开启一些平台」）。
-    分组开关的字段由 z家 改版 #1510 定，这里先认 platforms / enabledPlatforms 两种写法。"""
-    if not group:
-        return []
+# 分组开没开某平台由 z家 自己判断（groups.mjs applyGroupToPlatforms：号在账号表里关了就 skip），这里直接调它，不另抄一份规则
+GROUP_JS = """
+import fs from 'node:fs';
+import { applyGroupToPlatforms } from './src/groups.mjs';
+const [cfgPath, group, ...bases] = process.argv.slice(1);
+const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+const out = applyGroupToPlatforms(cfg, Object.fromEntries(bases.map(b => [b, {}])), group);
+console.log(JSON.stringify(Object.entries(out).filter(([, v]) => !v.skip).map(([k]) => k.split('@')[0])));
+"""
+
+
+def group_platforms(group: str) -> list[str]:
+    """矩阵分组只开了部分平台时，只发这个分组开着的平台（用户 11-29 21:20「有的账号可能不准备走多平台 我要能选择开启一些平台」）。"""
     cfgp = Path(os.environ.get('MAITIAN_CONFIG') or HUB / 'config.json')
-    groups = (read_json(cfgp, {}) or {}).get('groups') or []
-    g = next((x for x in groups if isinstance(x, dict) and x.get('id') == group), None)
-    if not g:
-        raise RuntimeError(f'z家 里没有矩阵分组 {group}')
-    on = g.get('platforms') or g.get('enabledPlatforms')
-    return [k for k in (on or []) if k in SECTION] if on is not None else []
+    on = json.loads(node('--input-type=module', '-e', GROUP_JS, str(cfgp), group, *SECTION))
+    return [k for k in SECTION if k in on]
 
 
 def node(*args: str) -> str:
@@ -115,7 +119,9 @@ def run_stage(p: Project) -> str:
     final = Path(rr['final'])
     cfg = p.cfg.get('publish') or {}
     group = cfg.get('group')
-    platforms = list(cfg.get('platforms') or group_platforms(group) or DEFAULT_PLATFORMS)
+    platforms = list(cfg.get('platforms') or (group_platforms(group) if group else DEFAULT_PLATFORMS))
+    if not platforms:
+        raise RuntimeError(f'矩阵分组 {group} 里抖音、小红书都关着，没有能发的平台')
     # 工程目录名就是 z家 里这一期的 id（make-publish.mjs id: basename(dir)），按项目名取，各任务不撞
     d = p.root / f"publish-{p.cfg['name']}"
     plan = read_json(p.a('publish_plan.json'), {}) or {}
@@ -137,7 +143,8 @@ def run_stage(p: Project) -> str:
         p.decide('publish', 'copy', 'Muse 按原片标题、基调和复盘经验写文案', copy=copy)
     log = read_json(p.a('publish_log.json'), {'schema': 'autoremake.publish_log.v1', 'entries': []})
     confirm = read_json(p.a('publish_confirm.json'))
-    if not confirm or confirm.get('final_sha') != fsha:
+    # 确认绑这一版成片和这一版文案：平台变了文案会重写，你没看过的新文案要重新确认
+    if not confirm or confirm.get('final_sha') != fsha or confirm.get('made_at') != plan.get('made_at'):
         return 'awaiting_human:成片、标题、封面都备好了，等你在 z家 点「确认发布」'
     ep = episode_by_dir(d)
     if not ep:
