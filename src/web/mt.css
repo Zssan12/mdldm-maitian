@@ -515,3 +515,6 @@ input,select,textarea{color-scheme:inherit}
 @media(max-width:640px){.pl-gap{display:none}}
 .trend-row>.plat-tag{flex:0 0 70px;box-sizing:border-box;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trend-row>.topic-tag{flex-basis:80px}
 .pc .nm .pn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 手机上大屏的平台小卡：三个一行、收紧，十四张不再拖很长 */
+@media(max-width:600px){.cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.pc{padding:10px 10px 9px}.pc .nm{font-size:11.5px;gap:5px}.pc .nm .lg{--s:20px}.pc .nm small{display:none}.pc .val{font-size:22px;margin-top:6px}.pc .gl{margin-top:3px;gap:4px}.pc .gl .gpill{font-size:10px;padding:1px 6px}.pc .sp{height:20px;min-height:0;margin:5px -2px 4px}.pc .ft{padding-top:6px;font-size:10.5px}.pc .ft b{font-size:12px}}
+
