@@ -1,0 +1,38 @@
+{
+ "name": "blackcat-1129",
+ "workdir": "/Users/xinyangzhai/agents-demo/notes/autopipe-phase1-1129/blackcat",
+ "needs": ["muse"],
+ "source": {
+  "url": "https://v.douyin.com/hWmNIdGxUp8/",
+  "video": "/Users/xinyangzhai/agents-demo/notes/blackcat-remake-1129/ref/ad-douyin_7710673154762411327/video.mp4",
+  "why": "用户 11-29 点名复刻的黑猫拟人片"
+ },
+ "tone_override": "搞怪卖萌",
+ "_tone_source": "用户 11-29 17:1x 原话「人家是搞怪卖萌」",
+ "breakdown": {
+  "rea_review_answers": "/Users/xinyangzhai/agents-demo/notes/remake-oss-research-1129/out/rea_blackcat/review_answers.json",
+  "_source": "#1500 C酱看图复核过的制作方式（12 镜都是真人抠像贴白底加黑猫贴纸）"
+ },
+ "character": {
+  "face_ref": "/Users/xinyangzhai/agents-demo/notes/blackcat-remake-1129/char/人物_暗光白皮豹纹定妆照_定稿.png",
+  "turnaround": "/Users/xinyangzhai/agents-demo/notes/blackcat-remake-1129/char/角色三视图_定稿.jpg",
+  "face_anchor": "精致窄脸小V轮廓、小V尖下巴、小巧挺直的细鼻梁、柔和清纯眼唇淡妆、深棕黑长发、三七分空气刘海",
+  "wardrobe": "黑色水手服上衣配白色领线、黑色百褶短裙、黑色过膝袜、黑色厚底鞋、黑色猫耳发箍、黑色项圈",
+  "_source": "定稿脸和三视图、脸部锚点照黑猫 v8 提交单 order_v8.json；服装照 v6 黑色水手服猫耳（用户「穿一个比较性感的衣服」）"
+ },
+ "stickers": [
+  "/Users/xinyangzhai/agents-demo/notes/blackcat-expression-fix-v5-1129/out/cat1.png",
+  "/Users/xinyangzhai/agents-demo/notes/blackcat-expression-fix-v5-1129/out/cat2.png",
+  "/Users/xinyangzhai/agents-demo/notes/blackcat-expression-fix-v5-1129/out/cat3.png"
+ ],
+ "_stickers_source": "v5 从原片抠下的黑猫贴纸（composite_shot.py 用的同一组）；原片本来就有，不是后加的贴纸",
+ "forbidden_words": ["glare", "frown", "狰狞", "怒视", "咬牙", "饱满苹果肌", "大而圆的"],
+ "_forbidden_source": "黑猫 v8 提交单 order_v8.json 的 forbidden_words",
+ "muse": {"concurrency": 3, "seconds": 10, "aspect_ratio": "9:16",
+  "_source": "seconds/aspect_ratio：muse-video 必须带 --seconds 10 --aspect-ratio（记忆 muse-video-style-findings）；concurrency 3：交接「擦边频道同时在用 Muse，排队别抢」，MuseBridge max_queued=10（/health 实测）留余量"},
+ "qa": {"face_min": 0.363, "expr_diff_max": 0.4, "composition_review": 0.4, "max_rerolls": 2,
+  "_source": "face_min：OpenCV Zoo SFace 官方同一人余弦门槛 0.363；expr_diff_max、composition_review：r3-qa.md §五起点值；max_rerolls：r3 §三「每镜 2–3 次」起步值取下限，无实测数据，待跑片数据修正"},
+ "edit": {},
+ "publish": {},
+ "feedback": {}
+}

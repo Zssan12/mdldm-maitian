@@ -14,3 +14,4 @@ demo/
 src/*.local.mjs
 
 .superpowers/
+pipeline/**/__pycache__/

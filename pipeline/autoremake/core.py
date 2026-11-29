@@ -1,0 +1,157 @@
+"""流水线公共部分：项目目录、产物读写、状态机、事件和决策日志、上游指纹（过期传播）。
+
+设计依据：agents-demo/notes/auto-remake-pipeline-1129/design.md v2；状态和过期传播照 r1-e2e.md §3、§6。
+每环只读上游产物、写自己的产物；某环完成时记下它读过的上游产物指纹，下次跑时指纹变了就是过期（stale），重跑。
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+STATUSES = ('pending', 'running', 'awaiting_human', 'completed', 'failed', 'stopped')
+# 环顺序：0 选源、1 拆解、2 规划、3 生产、4 质检、5 剪辑、6 发布、7 回流（design.md 七个环节）
+STAGES = ('source', 'breakdown', 'plan', 'produce', 'qa', 'edit', 'publish', 'feedback')
+
+VENV_PY = '/Users/xinyangzhai/agents-demo/notes/remake-oss-research-1129/.venv/bin/python'
+REA = '/Users/xinyangzhai/agents-demo/notes/remake-oss-research-1129/.venv/bin/rea-video'
+MUSE_DIR = '/Users/xinyangzhai/Applications/BothouseMedia/video-skills/muse'
+
+_lock = threading.Lock()
+
+
+def now() -> str:
+    return time.strftime('%Y-%m-%dT%H:%M:%S%z')
+
+
+def read_json(p: Path, default: Any = None) -> Any:
+    p = Path(p)
+    if not p.is_file():
+        return default
+    return json.loads(p.read_text(encoding='utf-8'))
+
+
+def write_json(p: Path, data: Any) -> None:
+    p = Path(p)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_suffix(p.suffix + '.tmp')
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding='utf-8')
+    os.replace(tmp, p)
+
+
+def sha(obj: Any) -> str:
+    if isinstance(obj, (bytes, bytearray)):
+        raw = bytes(obj)
+    else:
+        raw = json.dumps(obj, ensure_ascii=False, sort_keys=True).encode()
+    return hashlib.sha256(raw).hexdigest()[:16]
+
+
+def file_sha(p: Path) -> str:
+    p = Path(p)
+    if not p.is_file():
+        return 'missing'
+    h = hashlib.sha256()
+    with p.open('rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
+def run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
+    r = subprocess.run([str(c) for c in cmd], capture_output=True, text=True, **kw)
+    if r.returncode != 0:
+        raise RuntimeError(f'命令失败 {cmd[0]} rc={r.returncode}: {(r.stderr or r.stdout)[-800:]}')
+    return r
+
+
+def ffprobe(video: Path) -> dict:
+    r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+             'stream=width,height,r_frame_rate:format=duration', '-of', 'json', video])
+    d = json.loads(r.stdout)
+    st = d['streams'][0]
+    num, den = st['r_frame_rate'].split('/')
+    return {'width': int(st['width']), 'height': int(st['height']),
+            'fps': round(int(num) / int(den), 3), 'duration': float(d['format']['duration'])}
+
+
+class Project:
+    """一个复刻项目：project.json（人写的输入）+ artifacts/（各环产物）+ assets/（素材和候选）。"""
+
+    def __init__(self, config_path: Path):
+        self.config_path = Path(config_path).resolve()
+        self.cfg = read_json(self.config_path)
+        self.root = Path(self.cfg['workdir']).expanduser().resolve()
+        self.art = self.root / 'artifacts'
+        self.assets = self.root / 'assets'
+        self.art.mkdir(parents=True, exist_ok=True)
+        self.assets.mkdir(parents=True, exist_ok=True)
+
+    # ---- 产物路径（design.md v2 第 1 条）----
+    def a(self, name: str) -> Path:
+        return self.art / name
+
+    @property
+    def state_path(self) -> Path:
+        return self.a('state.json')
+
+    def state(self) -> dict:
+        return read_json(self.state_path, {'project': self.cfg.get('name'), 'stages': {}})
+
+    def set_stage(self, stage: str, status: str, **extra) -> None:
+        assert status in STATUSES, status
+        with _lock:
+            st = self.state()
+            cur = st['stages'].setdefault(stage, {})
+            cur.update(extra)
+            cur['status'] = status
+            cur['updated'] = now()
+            write_json(self.state_path, st)
+        self.event('stage', stage=stage, status=status, **{k: v for k, v in extra.items() if k != 'fingerprint'})
+
+    def event(self, kind: str, **data) -> None:
+        line = json.dumps({'time': now(), 'kind': kind, **data}, ensure_ascii=False)
+        with _lock:
+            with self.a('events.jsonl').open('a', encoding='utf-8') as f:
+                f.write(line + '\n')
+        print(line, flush=True)
+
+    def decide(self, stage: str, what: str, why: str, **data) -> None:
+        """decision_log：自动优化和人工干预的共同记忆（r1 §9）。"""
+        line = json.dumps({'time': now(), 'stage': stage, 'decision': what, 'why': why, **data}, ensure_ascii=False)
+        with _lock:
+            with self.a('decision_log.jsonl').open('a', encoding='utf-8') as f:
+                f.write(line + '\n')
+
+
+# ---- 每环读哪些上游（r1 §6 过期映射）----
+# 源片/选题变 → 全部下游；breakdown 变 → plan 及以下；production_plan 某镜变 → 该镜生产/质检、全片剪辑；
+# qa 采用候选变 → edit；edit 变 → publish。项目配置里各环用到的那一段也算输入。
+UPSTREAM = {
+    'source': (['research_brief.json'], ['source']),
+    'breakdown': (['research_brief.json'], ['source', 'breakdown']),
+    'plan': (['breakdown.json'], ['character', 'plan', 'tone_override']),
+    'produce': (['production_plan.json'], ['muse']),
+    'qa': (['production_plan.json', 'asset_manifest.json'], ['qa']),
+    'edit': (['breakdown.json', 'qa_report.json'], ['edit']),
+    'publish': (['edit_decisions.json', 'render_report.json'], ['publish']),
+    'feedback': (['publish_log.json'], ['feedback']),
+}
+
+
+def fingerprint(p: Project, stage: str) -> str:
+    files, cfg_keys = UPSTREAM[stage]
+    return sha({'files': {f: file_sha(p.a(f)) for f in files},
+                'cfg': {k: p.cfg.get(k) for k in cfg_keys}})
+
+
+def copy(src: Path, dst: Path) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+    return dst

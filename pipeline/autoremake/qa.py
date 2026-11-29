@@ -1,0 +1,196 @@
+"""环 4 质检和优化：每镜三把尺打分，不过的只重抽那一镜，超过上限挂人工；结果写 qa_report.json 和质检表图。
+
+三把尺（design.md v2 第 4 条，门槛起点照 r3-qa.md §五，写在 project.json 的 qa 段，带来源）：
+- 人脸：SFace 余弦（定稿脸 vs 镜内每帧最大脸，取中位数）
+- 表情：笑/嘟嘴/张嘴 三项镜内峰值和原片这镜的差
+- 构图：rea-video compare（原片这镜 vs 成片这镜），低分只转人工复核，不触发重抽（r3 §五）
+重抽分原因走（r3 §三）：脸不像 → 重出首帧；表情不对 → 沿用首帧、把峰值差写进提示词重出视频；没出成 → 重出。
+"""
+from __future__ import annotations
+
+import statistics
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+from . import analyze as A
+from . import produce
+from .core import REA, Project, read_json, sha, write_json
+from .plan import shot_spec_hash
+
+NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
+# 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
+CELL, FONT_SIZE = 180, 15
+
+
+def orig_segment(p: Project, bd: dict, shot: dict) -> Path:
+    out = p.root / 'work' / 'orig_segments' / f"{shot['id']}.mp4"
+    if not out.is_file():
+        out.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f"{shot['start']:.3f}", '-t', f"{shot['dur']:.3f}",
+                        '-i', bd['source']['video'], '-an', '-c:v', 'libx264', '-crf', str(produce.CRF), '-pix_fmt', 'yuv420p',
+                        str(out)], check=True)
+    return out
+
+
+def composition(p: Project, orig: Path, clip: Path, tag: str) -> float | None:
+    out = p.root / 'work' / 'rea_compare' / tag
+    # --every 0.1 沿用拆解技能第 4 步「rea-video compare 原片 成片 --every 0.1」
+    r = subprocess.run([REA, 'compare', str(orig), str(clip), '--every', '0.1', '-o', str(out)], capture_output=True, text=True)
+    d = read_json(out / 'compare.json')
+    return None if r.returncode != 0 or not d else d.get('score')
+
+
+def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> dict:
+    shot = plan['shots'][sid]
+    q = p.cfg['qa']
+    clip = Path(cand['clip'])
+    fr = A.frames(clip, 0, shot['dur'])
+    res: dict = {'reasons': [], 'review': []}
+    if shot['has_person']:
+        embs = [A.face_embed(f) for f in fr]
+        cos = [A.face_cos(ref_emb, e) for e in embs if e is not None]
+        res['face_cos'] = round(statistics.median(cos), 3) if cos else None
+        res['face_frames'] = f'{len(cos)}/{len(fr)}'
+        target = shot.get('expr_target')
+        got = A.peaks(A.expr_series(fr))
+        res['expr_peaks'] = got
+        res['expr_diff'] = A.peak_diff(got, target)
+        if res['face_cos'] is None:
+            if target:  # 原片这镜有脸，成片没检出 → 应有而没有（r3 §五「人脸检出」）
+                res['reasons'].append('face_missing')
+        elif res['face_cos'] < q['face_min']:
+            res['reasons'].append('face_low')
+        if res['expr_diff'] and max(res['expr_diff'].values()) >= q['expr_diff_max']:
+            res['reasons'].append('expr')
+    res['composition'] = composition(p, orig_segment(p, bd, shot), clip, f'{sid}_{cand["id"]}')
+    if res['composition'] is not None and res['composition'] < q['composition_review']:
+        res['review'].append('composition_low')
+    res['pass'] = not res['reasons']
+    return res
+
+
+def rank(s: dict) -> tuple:
+    ed = max((s.get('expr_diff') or {}).values(), default=0)
+    return (not s['pass'], len(s['reasons']), -(s.get('face_cos') or 0), ed, -(s.get('composition') or 0))
+
+
+def fix_note(shot: dict, s: dict, limit: float) -> str:
+    if not s.get('expr_diff') or not shot.get('expr_target'):
+        return ''
+    parts = []
+    for k, d in s['expr_diff'].items():
+        if d >= limit:
+            want, got = shot['expr_target'][k], s['expr_peaks'][k]
+            parts.append(f"{NAMES[k]}{'要更明显' if want > got else '幅度要小得多'}（原片峰值 {want:.2f}，上一版 {got:.2f}）")
+    return '表情：' + '；'.join(parts) if parts else ''
+
+
+def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -> dict:
+    shot = plan['shots'][sid]
+    spec = shot_spec_hash(plan, sid)
+    rec = report['shots'].get(sid) or {}
+    if rec.get('spec_hash') != spec:
+        rec = {'spec_hash': spec, 'scores': {}, 'rerolls': []}
+    max_rr = p.cfg['qa']['max_rerolls']
+    while True:
+        cands = produce.current(p, plan, sid)
+        for c in cands:
+            if c['status'] == 'ok' and c['id'] not in rec['scores']:
+                rec['scores'][c['id']] = score(p, bd, plan, sid, c, ref_emb)
+                p.event('qa.score', shot=sid, cand=c['id'], **rec['scores'][c['id']])
+        scored = [(c, rec['scores'][c['id']]) for c in cands if c['id'] in rec['scores']]
+        best = min(scored, key=lambda x: rank(x[1])) if scored else None
+        if best and best[1]['pass']:
+            rec.update(adopted=best[0]['id'], verdict='pass')
+            break
+        if len(rec['rerolls']) >= max_rr:
+            rec.update(adopted=best[0]['id'] if best else None, verdict='needs_human')
+            p.decide('qa', 'needs_human', f'{sid} 重抽 {max_rr} 次仍不过，挂人工', shot=sid,
+                     reasons=best[1]['reasons'] if best else ['no_candidate'])
+            break
+        # 分原因重抽（r3 §三）
+        last = scored[-1] if scored else None
+        reasons = last[1]['reasons'] if last else ['not_generated']
+        reuse, note = None, ''
+        if last and reasons == ['expr'] and last[0].get('kf'):
+            reuse, note = Path(last[0]['kf']), fix_note(shot, last[1], p.cfg['qa']['expr_diff_max'])
+        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
+        p.decide('qa', 'reroll', '、'.join(reasons), shot=sid, note=note, reuse_kf=bool(reuse))
+        produce.generate(p, plan, sid, note=note, reuse_kf=reuse)
+    return rec
+
+
+def sheet(p: Project, bd: dict, plan: dict, report: dict) -> Path:
+    """质检表图：每镜一行：原片中帧 | 采用候选中帧 | 分数和结论。"""
+    w = CELL
+    h = int(CELL * bd['source']['height'] / bd['source']['width'])
+    fnt = None
+    for f in ('/System/Library/Fonts/PingFang.ttc', '/System/Library/Fonts/STHeiti Light.ttc'):
+        if Path(f).exists():
+            fnt = ImageFont.truetype(f, FONT_SIZE)
+            break
+    rows = []
+    for sid, sh in plan['shots'].items():
+        r = report['shots'].get(sid, {})
+        cand = next((c for c in produce.current(p, plan, sid) if c['id'] == r.get('adopted')), None)
+        mid = (sh['start'] + sh['end']) / 2
+        o = A.frames(Path(bd['source']['video']), mid, 0.05, (w, h))[:1]
+        n = A.frames(Path(cand['clip']), sh['dur'] / 2, 0.05, (w, h))[:1] if cand else []
+        img = Image.new('RGB', (w * 5, h), 'white')  # 两格画面 + 三格宽的文字区
+        if len(o):
+            img.paste(Image.fromarray(o[0]), (0, 0))
+        if len(n):
+            img.paste(Image.fromarray(n[0]), (w, 0))
+        s = r.get('scores', {}).get(r.get('adopted'), {})
+        d = ImageDraw.Draw(img)
+        ed = s.get('expr_diff') or {}
+        lines = [f"{sid}  {sh['start']:.2f}-{sh['end']:.2f}s  {sh['route']}",
+                 f"结论：{r.get('verdict')}  采用 {r.get('adopted')}  重抽 {len(r.get('rerolls', []))} 次",
+                 f"人脸余弦 {s.get('face_cos')}（门槛 {p.cfg['qa']['face_min']}，有脸帧 {s.get('face_frames')}）",
+                 '表情峰值差 ' + ('、'.join(f'{NAMES[k]} {v}' for k, v in ed.items()) or '不适用') + f"（门槛 {p.cfg['qa']['expr_diff_max']}）",
+                 f"构图分 {s.get('composition')}（低于 {p.cfg['qa']['composition_review']} 转人工）",
+                 '不过原因：' + ('、'.join(s.get('reasons', [])) or '无'),
+                 '复核：' + ('、'.join(s.get('review', [])) or '无')]
+        color = (0, 140, 0) if r.get('verdict') == 'pass' else (200, 0, 0)
+        for i, t in enumerate(lines):
+            d.text((w * 2 + FONT_SIZE, FONT_SIZE + i * FONT_SIZE * 2), t, fill=color if i == 1 else (20, 20, 20), font=fnt)
+        rows.append(np.array(img))
+    out = p.a('qa_sheet.jpg')
+    cv2.imwrite(str(out), cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 88])
+    return out
+
+
+def run_stage(p: Project) -> str:
+    bd = read_json(p.a('breakdown.json'))
+    plan = read_json(p.a('production_plan.json'))
+    ref_emb = A.image_embed(Path(plan['character']['face_ref']))
+    if ref_emb is None:
+        raise RuntimeError('定稿脸图里检不到脸')
+    report = read_json(p.a('qa_report.json'), {'schema': 'autoremake.qa_report.v1', 'shots': {}})
+    report['thresholds'] = p.cfg['qa']
+
+    def one(sid):
+        return sid, qa_shot(p, bd, plan, sid, ref_emb, report)
+
+    with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
+        for sid, rec in ex.map(one, list(plan['shots'])):
+            report['shots'][sid] = rec
+    report['shots'] = {k: v for k, v in report['shots'].items() if k in plan['shots']}
+    report['summary'] = {
+        'pass': [k for k, v in report['shots'].items() if v['verdict'] == 'pass'],
+        'needs_human': [k for k, v in report['shots'].items() if v['verdict'] == 'needs_human'],
+        'composition_review': [k for k, v in report['shots'].items()
+                               if 'composition_low' in v['scores'].get(v.get('adopted'), {}).get('review', [])],
+        'rerolls_total': sum(len(v['rerolls']) for v in report['shots'].values()),
+        'adopted_hash': sha({k: v.get('adopted') for k, v in report['shots'].items()}),
+    }
+    write_json(p.a('qa_report.json'), report)
+    sheet(p, bd, plan, report)
+    if any(v.get('adopted') is None for v in report['shots'].values()):
+        return 'awaiting_human:有镜头一个候选都没有，没法剪：' + ','.join(report['summary']['needs_human'])
+    return 'completed'
