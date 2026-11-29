@@ -431,10 +431,10 @@ function render() {
     ${m ? kpi('#sec-muse', 'Muse 出视频', mOk ? m.running.length : '–', '条在生成', mOk ? `排队 ${m.queued.length} · 出片 ${m.today.videos}${m.today.failed ? ` · <em>败 ${m.today.failed}</em>` : ''}` : '任务记录读不到', mOk && m.running.length ? 'live' : '') : ''}
     ${qs.length ? kpi('#sec-quota', '最紧的额度', qs[0][1], '% 剩余', `${esc(qs[0][0])} · 共 ${qs.length} 项`, tone(qs[0][1]) === 'low' ? 'bad' : tone(qs[0][1]) === 'mid' ? 'warn' : '', ring(qs[0][1], { tone: tone(qs[0][1]), size: 'sm' })) : ''}
     ${kpi('#sec-machines', '机器', `${online}<u>/${machines.length}</u>`, '在线', G.servers == null ? '<em>服务器监控没连上</em>' : colab.length ? `Colab 开 ${colab.length} 张卡` : 'Colab 没有开着的卡', online < machines.length ? 'bad' : '', pips(online, machines.length, '', machines.length - online))}
-    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染', svcBad ? 'bad' : '', pips(svcs.length - svcBad, svcs.length, '', svcBad)) : ''}
+    ${svcs.length ? kpi('#sec-services', 'z家服务', `${svcs.length - svcBad}<u>/${svcs.length}</u>`, '正常', svcBad ? `<em>${svcBad} 项出错</em>` : '素材、发布、流量、渲染、收藏箱', svcBad ? 'bad' : '', pips(svcs.length - svcBad, svcs.length, '', svcBad)) : ''}
     ${kpi('#sec-roles', '角色', `${busy}<u>/${rs.length}</u>`, '在忙', red ? `<em>${red} 个额度用完</em>` : `${rs.length - busy} 个没在做事`, red ? 'bad' : '', pips(busy, rs.length, 'u', red))}</div>`;
   const sec = (id, title, note) => `<div class="gw-sec" id="${id}"><h2>${title}</h2><span>${note}</span></div>`;
-  const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量和渲染排队') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
+  const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量、渲染排队和收藏箱') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
   const rolesSec = sec('sec-roles', '角色', `${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}`) + roles;
   app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +

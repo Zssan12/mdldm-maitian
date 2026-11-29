@@ -1,4 +1,4 @@
-// z家自身服务健康：素材云盘同步、发布守护、流量采集、本机渲染排队锁。只读本机接口、状态和数据库。
+// z家自身服务健康：素材云盘同步、发布守护、流量采集、本机渲染排队锁、灵感收藏箱。只读本机接口、状态和数据库。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -116,13 +116,36 @@ function museHealth(config) {
   return card('muse', 'Muse', last ? 'ok' : 'warn', last, '出图出视频', last ? '' : '还没有成功记录', '/home');
 }
 
+// 灵感收藏箱（11-29 起在 Win 笔记本上跑 Karakeep）：打它自带的健康接口，连不上就算坏。
+// 配了 config.inspiration.api 才查；mention 填真人的 Discord id，坏了和恢复时推送带上 @（用户 11-29「要是win出问题了@我就行」）
+const INSPIRATION_TIMEOUT_MS = 8000;   // 来源：沿用本文件本机命令 8 秒超时；收藏箱走 Tailscale 到笔记本，比回环慢
+async function inspirationHealth(config, probe, now = Date.now()) {
+  const c = config.inspiration || {};
+  const api = String(c.api || '').replace(/\/$/, '');
+  const href = config.gateway?.inspirationUrl || api;
+  const prevOk = getMeta('inspirationOkAt') || '';
+  try {
+    await probeValue(probe, async () => {
+      const r = await fetch(`${api}/api/health`, { signal: AbortSignal.timeout(INSPIRATION_TIMEOUT_MS) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+    const at = new Date(now).toISOString();
+    setMeta('inspirationOkAt', at);
+    return { ...card('inspiration', '灵感收藏箱', 'ok', at, c.where || 'Karakeep', '', href), mention: c.mention || '' };
+  } catch (e) {
+    return { ...card('inspiration', '灵感收藏箱', 'bad', prevOk, c.where || 'Karakeep', '收藏箱连不上：' + e.message, href), mention: c.mention || '' };
+  }
+}
+
 export async function serviceHealth(config, probes = {}, now = Date.now()) {
-  const [assets, daemon, render] = await Promise.all([
+  const [assets, daemon, render, insp] = await Promise.all([
     mediaSyncHealth(config, probes.media, now),
     daemonHealth(probes.launchctl, now),
     renderQueueHealth(probes.renderLock),
+    config.inspiration?.api ? inspirationHealth(config, probes.inspiration, now) : null,
   ]);
-  return [assets, daemon, metricsHealth(now), render, ...(config.muse?.enabled === false ? [] : [museHealth(config)])];
+  return [assets, daemon, metricsHealth(now), render, ...(config.muse?.enabled === false ? [] : [museHealth(config)]), ...(insp ? [insp] : [])];
 }
 
 // 出事推 Discord：只在「好 → 坏」和「坏 → 好」时各推一次，状态没变不重发（借 Uptime Kuma 的做法）。「注意」（还没记录、正在跑）不推。
@@ -135,12 +158,12 @@ export async function pushHealthChanges(rows, { now = Date.now(), notifyFn = not
     const bad = r.state === 'bad';
     if (bad && !prev?.bad) {
       const since = new Date(now).toISOString();
-      const text = `🔴 z家服务坏了：${r.name}\n几点起：${hm(since)}\n错误：${r.error || '未知'}${r.lastSuccessAt ? `\n上次成功：${hm(r.lastSuccessAt)}` : ''}`;
+      const text = `${r.mention ? `<@${r.mention}> ` : ''}🔴 z家服务坏了：${r.name}\n几点起：${hm(since)}\n错误：${r.error || '未知'}${r.lastSuccessAt ? `\n上次成功：${hm(r.lastSuccessAt)}` : ''}`;
       setMeta(key, JSON.stringify({ bad: true, since }));
       sent.push(text); await notifyFn(text);
     } else if (!bad && prev?.bad) {
       const mins = Math.max(1, Math.round((now - Date.parse(prev.since)) / 60e3));
-      const text = `🟢 z家服务恢复了：${r.name}\n从 ${hm(prev.since)} 坏到现在，约 ${mins} 分钟`;
+      const text = `${r.mention ? `<@${r.mention}> ` : ''}🟢 z家服务恢复了：${r.name}\n从 ${hm(prev.since)} 坏到现在，约 ${mins} 分钟`;
       setMeta(key, JSON.stringify({ bad: false, since: new Date(now).toISOString() }));
       sent.push(text); await notifyFn(text);
     } else if (!prev) setMeta(key, JSON.stringify({ bad, since: new Date(now).toISOString() }));
