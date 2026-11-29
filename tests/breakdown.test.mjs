@@ -12,7 +12,7 @@ const K = await import('../src/breakdown.mjs');
 function fakeWatch(url, out) {
   const d = path.join(out, 'x'); fs.mkdirSync(path.join(d, 'frames'), { recursive: true });
   for (let i = 0; i < 10; i++) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=orange:s=64x112', '-frames:v', '1', path.join(d, 'frames', `${String(i * 3).padStart(4, '0')}.5s.jpg`)]);
-  fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify({ site: 'douyin', title: '成功者往往需要历经磨难', owner: '脑内回声', duration: 86.3, stat: { like: 61765, collect: 36413, share: 9151, reply: 1114 } }));
+  fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify({ site: 'douyin', title: '成功者往往需要历经磨难', owner: '脑内回声', music: '山高路远 - Z先生Y', duration: 86.3, stat: { like: 61765, collect: 36413, share: 9151, reply: 1114 } }));
   return d;
 }
 const card = K.CARD_SECTIONS.map(s => `## ${s}\n- 第${s}条`).join('\n\n');
@@ -23,7 +23,7 @@ test('粘分享整段拆解：两张拼图发 Muse，十个栏目存库；再点
   await r.job;
   assert.equal(sent.imgs.length, 2);
   assert.ok(sent.imgs.every(f => fs.existsSync(f)));
-  assert.match(sent.text, /共 10 帧/); assert.match(sent.text, /点赞 61765、收藏 36413/); assert.match(sent.text, /## 我们能借的3条/);
+  assert.match(sent.text, /共 10 帧/); assert.match(sent.text, /点赞 61765、收藏 36413/); assert.match(sent.text, /## 我们能借的3条/); assert.match(sent.text, /配乐：山高路远 - Z先生Y/);
   const b = K.breakdownView()[0];
   assert.equal(b.url, 'https://v.douyin.com/abc/'); assert.equal(b.state, 'done'); assert.equal(b.sections.length, 10); assert.equal(b.owner, '脑内回声');
   assert.match(b.detail, /看了 10 帧/);

@@ -68,6 +68,7 @@ export function breakdownPrompt({ meta, times, transcript, comments }) {
   return `你是短视频爆款拆解师。附图是一条${meta.site === 'douyin' ? '抖音' : meta.site === 'bilibili' ? 'B站' : ''}爆款视频按时间顺序抽的关键帧拼图（每张图里从左到右、从上到下是时间顺序，共 ${times.length} 帧，时间点：${times.map(t => t + 's').join(' ')}）。画面里的字幕请逐帧读出来。
 视频信息：标题「${meta.title || ''}」，账号「${meta.owner || ''}」，时长 ${Math.round(meta.duration || 0)} 秒，点赞 ${n(st.like)}、收藏 ${n(st.collect ?? st.favorite)}、转发 ${n(st.share)}、评论 ${n(st.reply)}${st.view != null ? '、播放 ' + st.view : ''}。
 简介：${(meta.desc || '').slice(0, 300) || '无'}
+配乐：${meta.music || '没拿到曲名'}
 口播文字稿：${transcript ? '\n' + transcript : '没有口播'}
 热门评论：${comments ? '\n' + comments : '没拿到'}
 
