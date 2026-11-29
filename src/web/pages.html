@@ -148,6 +148,7 @@ function bdCard(b) {
       <div class="bm-meta">${esc(b.owner || '')}${st.like != null ? ` · 赞 ${bmNum(st.like)} · 藏 ${bmNum(st.collect)} · 转 ${bmNum(st.share)} · 评 ${bmNum(st.reply)}` : ''}</div>
       <div class="bm-save"><span class="bm-st ${b.state === 'failed' ? 'bad' : ''}">${run ? '⏳ ' : b.state === 'done' ? '✅ ' : '⚠ '}${esc(b.detail || '')}</span>
         ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}</div></div>
+    ${b.tone ? `<div class="bd-sec"><b>全片基调</b>${bdMd(b.tone.body)}</div>` : ''}
     ${b.table ? bdShots(b) : ''}
     ${b.sections.length ? `<div class="bd-grid">${b.sections.map(x => `<div class="bd-sec"><b>${esc(x.title)}</b>${bdMd(x.body)}</div>`).join('')}</div>` : ''}
     ${b.card ? `<div class="bd-remake"><label class="lab" for="bd-topic-${b.id}">按动作表复刻：照原片逐镜复刻，或借它的套路给我们哪个题材写</label>
