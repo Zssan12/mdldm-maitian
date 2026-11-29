@@ -560,24 +560,6 @@ function readGroupsForm(form) {
     };
   }) };
 }
-function hostingCardHTML(accessUrls) {
-  const rows = [];
-  if (accessUrls?.local) rows.push({ label: '本机地址', url: accessUrls.local });
-  for (const u of accessUrls?.lan || []) rows.push({ label: '局域网（同 Wi-Fi 设备）', url: u });
-  for (const u of accessUrls?.tailscale || []) rows.push({ label: 'Tailscale（跨网加密直连）', url: u });
-  if (accessUrls?.tunnel) rows.push({ label: 'Cloudflare 公网隧道', url: accessUrls.tunnel });
-  return `${sec('多设备访问与托管方案')}
-  <div class="panel">
-    <div class="btns" style="margin-bottom:10px">${rows.map(r => `<button type="button" class="access-chip" data-copy-url="${esc(r.url)}" title="点击复制网址">${esc(r.label)}：${esc(r.url)}</button>`).join('') || '<span class="note">当前监听本机端口</span>'}</div>
-    <p class="note" style="margin:0 0 8px;text-align:left">首次在新设备打开时在地址后附带网页口令参数（或开启飞书验证码登录）即可记住 1 年。</p>
-    <div class="hosting-list">
-      <div class="hosting-item"><b>方案 A：本机常驻 + 局域网 / Tailscale（推荐）</b>实时读写本地数据库与多账号浏览器状态，Cookie 与隐私数据不出内网，手机/电脑装 Tailscale 外出也能直连。</div>
-      <div class="hosting-item"><b>方案 B：Cloudflare Tunnel 公网入口</b>本机已备有通道能力，手机免装客户端即可打开；必须配合飞书验证码或强口令，不裸奔后台。</div>
-      <div class="hosting-item"><b>方案 C：GitHub Pages / Vercel 静态托管</b>只能托管脱敏后的只读静态页，无法远程拉起本机 Chrome 扫码/发布或直连本地数据库，且不得向公开仓库提交账号配置与 Cookie。</div>
-    </div>
-  </div>`;
-}
-
 // 集成卡片：飞书 / 知识站
 // Older servers exposed the webhook instead of a configured flag. Never render it.
 const itg = () => I || { feishu: {}, site: {} };
@@ -828,7 +810,6 @@ function vSystem() {
     </div>
   </div>
   ${O.siteOn ? `${sec('收入来源')}<div class="panel"><div class="btns">${abtn({ type: 'board' }, `同步${esc(O.siteName || '知识站')}数据`)}</div></div>` : ''}
-  ${O.accessUrls ? hostingCardHTML(O.accessUrls) : ''}
   ${O.actions?.length ? `<div class="panel system-actions"><h3>操作记录</h3>${O.actions.map(a => `<div class="prow"><span>${esc(a.label)}</span><span>${a.done ? (a.ok ? '完成' : '出错') : '进行中'}</span>${a.done && !a.ok ? `<span class="d">${esc(a.tail)}</span>` : ''}</div>`).join('')}</div>` : ''}
   <div class="sys-2col">
     <div class="panel sys-tasks">
