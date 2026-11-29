@@ -12,9 +12,93 @@ const ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const MAX_NAME_LEN = 40; // 沿用 targets.mjs 名称长度上限
 const MAX_TOPIC_LEN = 100; // 内容定位标签长度上限（来源：矩阵组定位短标签实用上限）
 const MAX_NOTE_LEN = 200; // 沿用 douyin-accounts.mjs 备注长度上限
+const MAX_GROUP_RULES = 20; // 单个矩阵分组最多配置的默认承接频道或题材条数（来源：矩阵组短标签实用上限，沿用 MAX_TOPIC_LEN 风格）
+const MAX_RULE_ITEM_LEN = 64; // 单条频道或题材标签长度上限（来源：discord:<id> 与中文题材短词实用上限）
+const MIN_TOPIC_SUBSTR_LEN = 2; // 标题/说明中兜底匹配分组内容定位词的最短字数（来源：避免单字误命中）
 const MULTI_PLATFORMS = new Set(['douyin', 'xhs', 'bilibili']);
 export const MATRIX_CORE_PLATFORMS = ['douyin', 'xhs', 'bilibili'];
 export const MATRIX_ALL_PLATFORMS = ['douyin', 'xhs', 'bilibili', 'channels', 'youtube', 'x', 'instagram', 'threads', 'wechat', 'zsz'];
+
+export function normalizeChannelValue(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  if (/^[a-z][a-z0-9_-]*:/i.test(s)) return s;
+  return s.startsWith('#') ? '#' + s.replace(/^#+/, '').trim() : '#' + s;
+}
+
+export function normalizeChannelKey(raw) {
+  return String(raw ?? '').trim().replace(/^#+/, '').trim().toLowerCase();
+}
+
+export function normalizeGroupRuleList(raw, kind = 'topic') {
+  const label = kind === 'channel' ? '默认承接频道' : '默认承接题材';
+  if (raw === undefined || raw === null || raw === '') return [];
+  let parts;
+  if (Array.isArray(raw)) {
+    parts = [];
+    for (const item of raw) {
+      if (typeof item !== 'string') throw new Error(`分组${label}格式无效`);
+      parts.push(...item.split(kind === 'channel' ? /[,，、;；\n\s]+/ : /[,，、;；\n]+/));
+    }
+  } else if (typeof raw === 'string') {
+    parts = raw.split(kind === 'channel' ? /[,，、;；\n\s]+/ : /[,，、;；\n]+/);
+  } else {
+    throw new Error(`分组${label}格式无效`);
+  }
+  const seen = new Set();
+  const out = [];
+  for (const part of parts) {
+    const clean = kind === 'channel' ? normalizeChannelValue(part) : String(part || '').trim();
+    if (!clean || clean === '#') continue;
+    if (clean.length > MAX_RULE_ITEM_LEN) throw new Error(`分组${label}单条不能超过 ${MAX_RULE_ITEM_LEN} 个字符：${clean}`);
+    const key = kind === 'channel' ? normalizeChannelKey(clean) : clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  if (out.length > MAX_GROUP_RULES) throw new Error(`分组${label}最多配置 ${MAX_GROUP_RULES} 项`);
+  return out;
+}
+
+function expandChannelKeys(values, channelLabels = {}) {
+  const keys = new Set();
+  const labelToSessions = new Map();
+  for (const [sess, lbl] of Object.entries(channelLabels || {})) {
+    const k = normalizeChannelKey(lbl);
+    if (!k) continue;
+    const arr = labelToSessions.get(k) || [];
+    arr.push(sess);
+    labelToSessions.set(k, arr);
+  }
+  const list = Array.isArray(values) ? values : [values];
+  for (const v of list) {
+    const s = String(v ?? '').trim();
+    if (!s) continue;
+    const k = normalizeChannelKey(s);
+    if (k) keys.add(k);
+    if (channelLabels[s]) {
+      const lk = normalizeChannelKey(channelLabels[s]);
+      if (lk) keys.add(lk);
+    }
+    const bareId = s.replace(/^discord:/i, '').replace(/^#/, '');
+    if (/^\d{6,}$/.test(bareId)) {
+      const fullSess = `discord:${bareId}`;
+      keys.add(fullSess.toLowerCase());
+      keys.add(bareId);
+      if (channelLabels[fullSess]) {
+        const lk = normalizeChannelKey(channelLabels[fullSess]);
+        if (lk) keys.add(lk);
+      }
+    }
+    const mappedSessions = labelToSessions.get(k) || [];
+    for (const sess of mappedSessions) {
+      keys.add(normalizeChannelKey(sess));
+      const sid = sess.replace(/^discord:/i, '');
+      if (sid) keys.add(sid.toLowerCase());
+    }
+  }
+  return keys;
+}
 
 export function normalizeGroupAccountRef(platform, rawRef) {
   if (!MATRIX_ALL_PLATFORMS.includes(platform)) throw new Error(`分组不支持平台：${platform}`);
@@ -80,6 +164,8 @@ export function groupsOf(cfg = {}) {
     if (topic.length > MAX_TOPIC_LEN) throw new Error('分组内容定位过长');
     const note = g.note == null ? '' : String(g.note).trim();
     if (note.length > MAX_NOTE_LEN) throw new Error('分组备注过长');
+    const channels = normalizeGroupRuleList(g.channels, 'channel');
+    const topics = normalizeGroupRuleList(g.topics, 'topic');
 
     const rawAccounts = g.accounts && typeof g.accounts === 'object' && !Array.isArray(g.accounts) ? g.accounts : {};
     const accounts = {};
@@ -108,6 +194,8 @@ export function groupsOf(cfg = {}) {
       name: g.name.trim(),
       topic,
       note,
+      channels,
+      topics,
       enabled,
       removed: !!g.removed,
       accounts,
@@ -127,6 +215,75 @@ export function resolveGroup(cfg = {}, spec) {
   const hit = list.find(g => g.id === s || g.name === s);
   if (!hit) throw new Error(`找不到矩阵分组：${s}（现有：${list.map(g => `${g.id}(${g.name})`).join('、')}）`);
   return hit;
+}
+
+// 按「精确来源频道优先 → 题材关键词兜底 → 未命中返回 null」匹配默认发布分组
+export function matchDefaultGroup(cfg = {}, { channel = '', session = '', topic = '', topics = [], title = '', why = '' } = {}, channelLabels = {}) {
+  const list = activeGroups(cfg);
+  if (!list.length) return null;
+
+  // 1) 来源频道精确匹配（支持 #频道名、频道名、discord:ID 互通）
+  const srcChannelKeys = expandChannelKeys([channel, session], channelLabels);
+  if (srcChannelKeys.size) {
+    for (const g of list) {
+      for (const rawCh of g.channels || []) {
+        const gKeys = expandChannelKeys([rawCh], channelLabels);
+        for (const k of gKeys) {
+          if (srcChannelKeys.has(k)) {
+            return { group: g, matchedBy: 'channel', matchedValue: rawCh };
+          }
+        }
+      }
+    }
+  }
+
+  // 2) 题材关键词兜底：先匹配显式传入的题材标签，再从标题/说明里匹配；显式配置的 topics 优先于分组 content topic
+  const srcTopics = normalizeGroupRuleList(Array.isArray(topics) && topics.length ? topics : topic, 'topic');
+  const collectCandidates = (explicitOnly) => {
+    const out = [];
+    for (const g of list) {
+      const terms = explicitOnly ? (g.topics || []) : (g.topic ? [g.topic] : []);
+      for (const kw of terms) {
+        const clean = String(kw || '').trim();
+        if (!clean) continue;
+        out.push({ group: g, kw: clean, low: clean.toLowerCase() });
+      }
+    }
+    return out.sort((a, b) => b.low.length - a.low.length);
+  };
+
+  if (srcTopics.length) {
+    const srcLow = srcTopics.map(x => x.toLowerCase());
+    for (const explicitOnly of [true, false]) {
+      const cands = collectCandidates(explicitOnly);
+      // 精确匹配优先
+      for (const c of cands) {
+        if (srcLow.includes(c.low)) return { group: c.group, matchedBy: 'topic', matchedValue: c.kw };
+      }
+      // 包含匹配次之
+      for (const c of cands) {
+        if (c.low.length < MIN_TOPIC_SUBSTR_LEN) continue;
+        if (srcLow.some(st => st.includes(c.low) || c.low.includes(st))) {
+          return { group: c.group, matchedBy: 'topic', matchedValue: c.kw };
+        }
+      }
+    }
+  }
+
+  const haystack = [topic, title, why].filter(Boolean).join(' ').toLowerCase();
+  if (haystack.trim()) {
+    for (const explicitOnly of [true, false]) {
+      const cands = collectCandidates(explicitOnly);
+      for (const c of cands) {
+        if (c.low.length < MIN_TOPIC_SUBSTR_LEN) continue;
+        if (haystack.includes(c.low)) {
+          return { group: c.group, matchedBy: 'topic', matchedValue: c.kw };
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 export function groupTargetIds(cfg = {}, groupOrSpec) {
@@ -217,6 +374,8 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
       name: g.name,
       topic: g.topic,
       note: g.note,
+      channels: g.channels,
+      topics: g.topics,
       enabled: g.enabled,
       accounts: g.accounts,
       targetIds: slots.map(s => s.targetId),
@@ -233,11 +392,13 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
   return { groups: list, ungrouped };
 }
 
-export function planGroupProvision(cfg = {}, { id, name, topic = '', note = '', enabled = true } = {}) {
+export function planGroupProvision(cfg = {}, { id, name, topic = '', note = '', enabled = true, channels = [], topics = [] } = {}) {
   const cleanId = String(id || '').trim();
   const cleanName = String(name || '').trim();
   if (!ID_RE.test(cleanId)) throw new Error('分组标识无效（只允许小写字母、数字、连字符和下划线）');
   if (!cleanName || cleanName.length > MAX_NAME_LEN) throw new Error('分组名称应为 1–40 个字符');
+  const cleanChannels = normalizeGroupRuleList(channels, 'channel');
+  const cleanTopics = normalizeGroupRuleList(topics, 'topic');
 
   const next = structuredClone(cfg);
   next.douyinAccounts = Array.isArray(next.douyinAccounts) ? next.douyinAccounts : [];
@@ -272,6 +433,8 @@ export function planGroupProvision(cfg = {}, { id, name, topic = '', note = '', 
     note: String(note || '').trim(),
     enabled: enabled !== false,
     accounts: { douyin: cleanId, xhs: cleanId, bilibili: cleanId },
+    ...(cleanChannels.length ? { channels: cleanChannels } : {}),
+    ...(cleanTopics.length ? { topics: cleanTopics } : {}),
   };
   if (oldIdx >= 0) next.groups[oldIdx] = groupRow;
   else next.groups.push(groupRow);

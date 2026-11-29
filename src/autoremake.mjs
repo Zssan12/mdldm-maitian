@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { db, getEpisode } from './db.mjs';
 import { config } from './feishu.mjs';
 import { review, LESSONS_PATH } from './review.mjs';
-import { activeGroups, resolveGroup } from './groups.mjs';
+import { activeGroups, resolveGroup, matchDefaultGroup, normalizeChannelValue, normalizeChannelKey, normalizeGroupRuleList } from './groups.mjs';
 import { getTargets } from './targets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -46,12 +46,71 @@ export const BOT_PROFILES = {
 };
 const BOT_ORDER = ['cjiang', 'gjiang', 'gge', 'deep', 'devin', 'cursor'];
 // 来源：本机 Discord 频道 ID 友好名（config.json discord.session 与日常协作频道）
-const CHANNEL_LABELS = {
+export const CHANNEL_LABELS = {
   'discord:1571341010225729617': '#宣传',
   'discord:1575406014088347759': '#擦边',
   'discord:1571417792706777109': '#日常',
 };
+// 来源：用户 11-30 拍板方案与日常协作产线频道建议
+const SUGGESTED_CHANNELS = ['#宣传', '#擦边', '#带货', '#宠物', '#日常'];
 const SAFE_REF_ID = /^[a-zA-Z0-9._-]+$/;
+
+export function channelLabelMap(cfg = config) {
+  return { ...CHANNEL_LABELS, ...(cfg.autoremake?.channelLabels || {}) };
+}
+
+export function formatSourceChannel(channel = '', session = '', cfg = config) {
+  const labels = channelLabelMap(cfg);
+  const rawCh = String(channel || '').trim();
+  const rawSess = String(session || '').trim();
+  if (rawCh) {
+    if (labels[rawCh]) return labels[rawCh];
+    if (/^\d{6,}$/.test(rawCh) && labels[`discord:${rawCh}`]) return labels[`discord:${rawCh}`];
+    return normalizeChannelValue(rawCh);
+  }
+  if (rawSess) {
+    if (labels[rawSess]) return labels[rawSess];
+    if (/^\d{6,}$/.test(rawSess) && labels[`discord:${rawSess}`]) return labels[`discord:${rawSess}`];
+    return rawSess.startsWith('discord:') ? '#' + rawSess.slice('discord:'.length) : normalizeChannelValue(rawSess);
+  }
+  return '';
+}
+
+export function knownChannelsList(cfg = config) {
+  const seen = new Set();
+  const out = [];
+  const push = (val) => {
+    const clean = formatSourceChannel(val, '', cfg);
+    if (!clean) return;
+    const k = normalizeChannelKey(clean);
+    if (!k || seen.has(k)) return;
+    seen.add(k);
+    out.push(clean);
+  };
+  for (const ch of Object.values(channelLabelMap(cfg))) push(ch);
+  for (const ch of SUGGESTED_CHANNELS) push(ch);
+  try {
+    for (const g of activeGroups(cfg)) {
+      for (const ch of g.channels || []) push(ch);
+    }
+  } catch {}
+  return out;
+}
+
+function resolveTaskSource(proj = {}, cfg = config) {
+  const src = proj?.source && typeof proj.source === 'object' ? proj.source : {};
+  const rawSession = String(src.session || src.source_session || src.channel_id || '').trim();
+  const rawChannel = String(src.channel || src.source_channel || src.channel_name || '').trim();
+  const sourceChannel = formatSourceChannel(rawChannel, rawSession, cfg);
+  const topicList = normalizeGroupRuleList(src.topics ?? src.topic ?? proj?.topic, 'topic');
+  const sourceTopic = String(src.topic || proj?.topic || '').trim() || topicList.join('、');
+  return {
+    sourceChannel,
+    sourceSession: rawSession,
+    sourceTopic,
+    sourceTopics: topicList,
+  };
+}
 
 let rolesCache = { at: 0, map: {} };
 function bridgeManagementInfo(cfg = config) {
@@ -201,27 +260,83 @@ const children = new Map();
 export function stopAll(signal = 'SIGTERM') { for (const c of children.values()) { try { c.kill(signal); } catch {} } }
 process.on('exit', () => stopAll());   // hub.mjs 的 shutdown 最后走 process.exit
 
-// 建任务：写一份 project.json（原片换成这条作品，其余照模板），马上开跑
-export function createTask({ url, title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null }, deps = {}) {
+// 建任务：写一份 project.json（原片换成这条作品，其余照模板），按「显式指定 → 来源频道 → 题材关键词」自动填目标分组，马上开跑
+export function createTask({
+  url, title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null,
+  group = '', sourceChannel = '', source_channel = '', channel = '',
+  sourceSession = '', source_session = '', session = '', topic = '', topics = null,
+}, deps = {}) {
   url = String(url || '').trim();
   if (!/^https?:\/\//.test(url)) throw new Error('要一条作品链接');
   const old = db.prepare('SELECT * FROM autoremake_tasks WHERE url=?').get(url);
-  if (old) return { ...old, existed: true };
+  if (old) {
+    const oldPj = projOf(old);
+    const oldSrc = resolveTaskSource(oldPj, config);
+    return { ...old, group: oldPj.publish?.group || null, sourceChannel: oldSrc.sourceChannel, existed: true };
+  }
   const tpl = readJ(template());
   if (!tpl) throw new Error('读不到复刻模板项目：' + template());
+  const rawSession = String(sourceSession || source_session || session || lead?.session || '').trim();
+  const rawChannel = String(sourceChannel || source_channel || channel || lead?.channel || '').trim();
+  const resolvedChannel = formatSourceChannel(rawChannel, rawSession, config);
+  const cleanTopics = normalizeGroupRuleList(topics ?? topic, 'topic');
+  const cleanTopic = String(topic || '').trim() || cleanTopics.join('、');
+
+  const basePublish = { ...(tpl.publish || {}) };
+  delete basePublish.group;
+  delete basePublish.group_source;
+  delete basePublish.group_matched;
+  const cleanGroupSpec = String(group || '').trim();
+  if (cleanGroupSpec) {
+    const g = resolveGroup(config, cleanGroupSpec);
+    basePublish.group = g.id;
+    basePublish.group_source = 'explicit';
+    basePublish.group_matched = g.name;
+  } else {
+    const hit = matchDefaultGroup(config, {
+      channel: resolvedChannel,
+      session: rawSession,
+      topic: cleanTopic,
+      topics: cleanTopics,
+      title,
+      why,
+    }, channelLabelMap(config));
+    if (hit) {
+      basePublish.group = hit.group.id;
+      basePublish.group_source = hit.matchedBy === 'channel' ? 'auto_channel' : 'auto_topic';
+      basePublish.group_matched = hit.matchedValue;
+    }
+  }
+
   const r = db.prepare('INSERT INTO autoremake_tasks (url, title, platform, post_id, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
     .run(url, title, platform, postId, 'running', '建好了，准备下原片', nowIso(), nowIso());
   const id = Number(r.lastInsertRowid), name = `remake-${id}`, dir = path.join(tasksDir(), name);
   const keep = Object.fromEntries(Object.entries(tpl).filter(([k]) => !['name', 'workdir', 'source', 'breakdown', 'tone_override', '_tone_source', 'owner'].includes(k)));
   const ownerCfg = lead && typeof lead === 'object' ? lead : resolveOwner(null, {}, rolesCache.map, config);
+  const sourceObj = {
+    url, title, platform, post_id: postId, owner, stats,
+    picked_by: resolvedChannel ? 'channel' : 'zjia',
+    why: why || (resolvedChannel ? `${resolvedChannel} 发起复刻` : 'z家 对标页点了「自动复刻」'),
+    ...(resolvedChannel ? { channel: resolvedChannel } : {}),
+    ...(rawSession ? { session: rawSession } : {}),
+    ...(cleanTopic ? { topic: cleanTopic } : {}),
+    ...(cleanTopics.length ? { topics: cleanTopics } : {}),
+  };
   const project = { ...keep, name, workdir: dir,
-    owner: { project: ownerCfg.project, display: ownerCfg.display, model: ownerCfg.model, session: ownerCfg.session, channel: ownerCfg.channel },
-    source: { url, title, platform, post_id: postId, owner, stats, picked_by: 'zjia', why: why || 'z家 对标页点了「自动复刻」' },
-    breakdown: {}, publish: tpl.publish || {}, _template: template() };
+    owner: {
+      project: ownerCfg.project,
+      display: ownerCfg.display,
+      model: ownerCfg.model,
+      session: rawSession || ownerCfg.session,
+      channel: resolvedChannel || ownerCfg.channel,
+    },
+    source: sourceObj,
+    breakdown: {}, publish: basePublish, _template: template() };
   writeJ(path.join(dir, 'project.json'), project);
   setRow(id, { project: path.join(dir, 'project.json') });
   start(id, [], deps);
-  return getRow(id);
+  const created = getRow(id);
+  return { ...created, group: basePublish.group || null, sourceChannel: resolvedChannel };
 }
 
 // 登记一个已经在命令行跑过的项目（例如第一期黑猫），不重跑
@@ -271,8 +386,20 @@ export function setGroup(id, group) {
   if (jobs.has(row.id)) throw new Error('流水线正在跑，等它停下再选');
   const art = artOf(row), plan = readJ(path.join(art, 'publish_plan.json')), confirm = readJ(path.join(art, 'publish_confirm.json'));
   if (readJ(path.join(art, 'publish_log.json'))?.episode_id || (plan?.final_sha && confirm?.final_sha === plan.final_sha && confirm?.group)) throw new Error('已经确认发布了，不能再换分组');
-  const g = resolveGroup(config, group), pj = projOf(row);
-  writeJ(row.project, { ...pj, publish: { ...(pj.publish || {}), group: g.id } });
+  const pj = projOf(row);
+  const clean = String(group ?? '').trim();
+  if (!clean) {
+    const nextPub = { ...(pj.publish || {}) };
+    delete nextPub.group;
+    delete nextPub.group_source;
+    delete nextPub.group_matched;
+    writeJ(row.project, { ...pj, publish: nextPub });
+    return null;
+  }
+  const g = resolveGroup(config, clean);
+  const nextPub = { ...(pj.publish || {}), group: g.id, group_source: 'manual' };
+  delete nextPub.group_matched;
+  writeJ(row.project, { ...pj, publish: nextPub });
   return g;
 }
 
@@ -290,9 +417,20 @@ export function confirmPublish(id, by = 'z家', deps = {}) {
 }
 
 // 每个分组这条片会发到哪几个号：照 groups.mjs applyGroupToPlatforms 的规则，号在账号表里关了的平台不发
-function groupTargets() {
+function groupTargetsDetailed() {
   const names = new Map(getTargets(config).map(t => [t.id, t.nickname && !t.name.includes(t.nickname) ? `${t.name}（${t.nickname}）` : t.name]));
-  return activeGroups(config).map(g => ({ id: g.id, name: g.name, targets: PUB_PLATFORMS.filter(b => g.accounts[b]).map(b => g.accounts[b] === 'default' ? b : `${b}@${g.accounts[b]}`).filter(t => names.has(t)).map(t => names.get(t)) }));
+  return activeGroups(config).map(g => ({
+    id: g.id,
+    name: g.name,
+    topic: g.topic || '',
+    note: g.note || '',
+    channels: g.channels || [],
+    topics: g.topics || [],
+    targets: PUB_PLATFORMS.filter(b => g.accounts[b]).map(b => g.accounts[b] === 'default' ? b : `${b}@${g.accounts[b]}`).filter(t => names.has(t)).map(t => names.get(t)),
+  }));
+}
+function groupTargets() {
+  return groupTargetsDetailed().map(({ id, name, targets }) => ({ id, name, targets }));
 }
 
 // 回流：发出去的任务按第 1/3/7 天写数据（库表 + feedback_report.json），复盘经验照常由 review.mjs 写进经验清单
@@ -637,21 +775,38 @@ function view(row, liveRoles = rolesCache.map) {
   })).reverse();
   // 有这个文件就给修改时间当版本号：页面地址带上它，文件没变浏览器就用缓存，变了换地址重取
   const has = (f) => { const x = fileOf(row, f); return !!x && fs.existsSync(x) && Math.floor(fs.statSync(x).mtimeMs); };
+  const srcInfo = resolveTaskSource(proj, config);
+  const activeGroupId = proj.publish?.group || null;
+  const grpDetail = activeGroupId ? groupTargetsDetailed().find(g => g.id === activeGroupId) : null;
   return { ...row, running: jobs.has(row.id),
     owner,
+    sourceChannel: srcInfo.sourceChannel,
+    sourceSession: srcInfo.sourceSession,
+    sourceTopic: srcInfo.sourceTopic,
+    groupSource: proj.publish?.group_source || '',
+    groupMatched: proj.publish?.group_matched || '',
+    groupTargets: grpDetail ? grpDetail.targets : [],
     currentStage: currentStage ? { key: currentStage.key, name: currentStage.name, status: currentStage.status } : null,
     stages,
     revisions,
     shots, qaSummary: qa?.summary || null, tone: plan?.tone || null,
     publish: pub?.final_sha ? { copy: pub.copy, platforms: pub.platforms, group: pub.group || null, status: pub.status, episode: log?.episode_id || null,
       confirmed: confirm?.final_sha === pub.final_sha && confirm?.group && confirm.group === proj.publish?.group ? confirm : null } : null,
-    group: proj.publish?.group || null,
+    group: activeGroupId,
     hq: hq?.final_sha && pub?.final_sha === hq.final_sha ? { size: hq.size, cloud: hq.cloud ? hq.cloud[hq.hq] : null } : null,
     feedback: fb?.days && Object.keys(fb.days).length ? { days: fb.days, lessons: fb.lessons || [] } : null,
     files: Object.fromEntries(Object.keys(FILES).map(f => [f, has(f)])) };
 }
 export function tasksView(liveRoles = rolesCache.map) {
-  return { tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(r => view(r, liveRoles)), stages: STAGES, groups: groupTargets(), bots: botList(liveRoles, config) };
+  const details = groupTargetsDetailed();
+  return {
+    tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(r => view(r, liveRoles)),
+    stages: STAGES,
+    groups: details.map(({ id, name, targets }) => ({ id, name, targets })),
+    groupDetails: details,
+    knownChannels: knownChannelsList(config),
+    bots: botList(liveRoles, config),
+  };
 }
 export async function tasksViewAsync() {
   const liveRoles = await fetchBridgeRoles(config);

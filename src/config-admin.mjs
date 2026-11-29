@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { accountsOf } from './targets.mjs';
 import { douyinAccountsOf, planCcbagImport, slugifyAccountName } from './douyin-accounts.mjs';
 import { xhsAccountsOf } from './xhs-accounts.mjs';
-import { groupsOf, planGroupProvision, normalizeGroupAccountRef, MATRIX_ALL_PLATFORMS } from './groups.mjs';
+import { groupsOf, planGroupProvision, normalizeGroupAccountRef, normalizeGroupRuleList, MATRIX_ALL_PLATFORMS } from './groups.mjs';
 import { ROOT as CCBAG_ROOT, ensureCcbagAccount } from './ccbag.mjs';
 import { config, CFG } from './feishu.mjs';
 import * as drv from './driver.mjs';
@@ -343,13 +343,13 @@ export function saveXhsAccounts(body) {
 export class InvalidGroups extends Error {}
 
 export function groupConfigView(cfg = config) {
-  return groupsOf(cfg).filter(g => !g.removed).map(({ id, name, topic, note, enabled, accounts }) => ({
-    id, name, topic, note, enabled, accounts,
+  return groupsOf(cfg).filter(g => !g.removed).map(({ id, name, topic, note, channels, topics, enabled, accounts }) => ({
+    id, name, topic, note, channels, topics, enabled, accounts,
   }));
 }
 
 export function replaceGroups(cfg, body) {
-  const fields = ['id', 'name', 'topic', 'note', 'enabled', 'accounts'];
+  const fields = ['id', 'name', 'topic', 'note', 'channels', 'topics', 'enabled', 'accounts'];
   if (!isObject(body) || body.action !== 'replace' || Object.keys(body).some(k => k !== 'action' && k !== 'groups') || !Array.isArray(body.groups)) {
     throw new InvalidGroups('矩阵分组格式无效');
   }
@@ -373,6 +373,14 @@ export function replaceGroups(cfg, body) {
     }
     ids.add(g.id);
     const prev = previous.get(g.id) || {};
+    let cleanChannels;
+    let cleanTopics;
+    try {
+      cleanChannels = g.channels !== undefined ? normalizeGroupRuleList(g.channels, 'channel') : normalizeGroupRuleList(prev.channels, 'channel');
+      cleanTopics = g.topics !== undefined ? normalizeGroupRuleList(g.topics, 'topic') : normalizeGroupRuleList(prev.topics, 'topic');
+    } catch (e) {
+      throw new InvalidGroups(e.message);
+    }
     const row = {
       ...prev,
       id: g.id.trim(),
@@ -382,6 +390,10 @@ export function replaceGroups(cfg, body) {
       enabled: g.enabled !== false,
       accounts: cleanAccounts,
     };
+    if (cleanChannels.length) row.channels = cleanChannels;
+    else delete row.channels;
+    if (cleanTopics.length) row.topics = cleanTopics;
+    else delete row.topics;
     delete row.removed;
     return row;
   });

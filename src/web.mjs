@@ -479,6 +479,7 @@ async function handle(req, res) {
   if (u.pathname === '/api/groups') {
     const { saveGroups, provisionGroupAndSave, InvalidGroups, douyinAccountView, xhsAccountView, bilibiliAccountView } = await import('./config-admin.mjs');
     if (req.method === 'GET') {
+      const { knownChannelsList } = await import('./autoremake.mjs');
       const platHealth = platformList();
       const followerRows = db.prepare("SELECT day, platform, total FROM followers WHERE day >= date('now','localtime','-40 day') ORDER BY day").all();
       const accountVideos = db.prepare('SELECT platform, views FROM account_videos WHERE active=1').all();
@@ -491,6 +492,7 @@ async function handle(req, res) {
           xhs: xhsAccountView().length ? xhsAccountView() : [{ id: 'default', name: '默认账号', nickname: '', note: '', enabled: true }],
           bilibili: bilibiliAccountView(),
         },
+        knownChannels: knownChannelsList(config),
         accessUrls: accessUrls(),
       });
     }
@@ -683,7 +685,14 @@ async function handle(req, res) {
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
     try {
-      if (a.action === 'create') { const t = R.createTask({ url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead }); return send(res, 200, { ok: true, id: t.id, existed: !!t.existed }); }
+      if (a.action === 'create') {
+        const t = R.createTask({
+          url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead,
+          group: a.group, sourceChannel: a.sourceChannel, source_channel: a.source_channel, channel: a.channel,
+          sourceSession: a.sourceSession, source_session: a.source_session, session: a.session, topic: a.topic, topics: a.topics,
+        });
+        return send(res, 200, { ok: true, id: t.id, existed: !!t.existed, group: t.group || null, sourceChannel: t.sourceChannel || '' });
+      }
       if (a.action === 'feedback') {
         const rev = await R.submitFeedback({ id: Number(a.id), stage: a.stage, shots: a.shots, comment: a.comment, refs: a.refs, assignee: a.assignee, by: a.by || '用户' });
         return send(res, 200, { ok: true, revision: rev });
@@ -708,7 +717,7 @@ async function handle(req, res) {
         R.start(Number(a.id), ['--redo', a.stage]); return send(res, 200, { ok: true });
       }
       if (a.action === 'confirm') { R.confirmPublish(Number(a.id)); return send(res, 200, { ok: true }); }
-      if (a.action === 'group') { R.setGroup(Number(a.id), a.group); return send(res, 200, { ok: true }); }
+      if (a.action === 'group') { const g = R.setGroup(Number(a.id), a.group ?? ''); return send(res, 200, { ok: true, group: g?.id || null }); }
     } catch (e) { return send(res, 400, { error: e.message }); }
     return send(res, 400, { error: '不支持的操作' });
   }

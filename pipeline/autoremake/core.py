@@ -113,6 +113,21 @@ class Project:
     def state_path(self) -> Path:
         return self.a('state.json')
 
+    @property
+    def source_channel(self) -> str:
+        src = self.cfg.get('source') or {}
+        return str(src.get('channel') or src.get('source_channel') or src.get('channel_name') or '').strip()
+
+    @property
+    def source_topic(self) -> str:
+        src = self.cfg.get('source') or {}
+        return str(src.get('topic') or self.cfg.get('topic') or '').strip()
+
+    @property
+    def target_group(self) -> str:
+        pub = self.cfg.get('publish') or {}
+        return str(pub.get('group') or '').strip()
+
     def state(self) -> dict:
         return read_json(self.state_path, {'project': self.cfg.get('name'), 'stages': {}})
 

@@ -797,7 +797,7 @@ async function groupCli() {
       console.log(`已一键创建矩阵分组「${name}」（${id}）及独立抖音/小红书/B站账号`);
       return;
     }
-    const current = groupsOf(config).filter(g => !g.removed).map(({ id: gid, name: gname, topic: gtopic, note: gnote, enabled, accounts }) => ({ id: gid, name: gname, topic: gtopic, note: gnote, enabled, accounts }));
+    const current = groupsOf(config).filter(g => !g.removed).map(({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }) => ({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }));
     if (current.some(g => g.id === id)) throw Object.assign(new Error(`矩阵分组 ${id} 已存在`), { quiet: true });
     const accounts = {};
     if (opt('--douyin')) accounts.douyin = opt('--douyin');
@@ -811,7 +811,7 @@ async function groupCli() {
   if (sub === 'remove') {
     const id = args[2];
     if (!id) throw Object.assign(new Error('用法：hub group remove <分组id>'), { quiet: true });
-    const current = groupsOf(config).filter(g => !g.removed).map(({ id: gid, name: gname, topic: gtopic, note: gnote, enabled, accounts }) => ({ id: gid, name: gname, topic: gtopic, note: gnote, enabled, accounts }));
+    const current = groupsOf(config).filter(g => !g.removed).map(({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }) => ({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }));
     if (!current.some(g => g.id === id)) throw Object.assign(new Error(`找不到矩阵分组：${id}`), { quiet: true });
     saveGroups({ action: 'replace', groups: current.filter(g => g.id !== id) });
     console.log(`已移除矩阵分组：${id}`);

@@ -154,3 +154,109 @@ test('意见和参考图转交给负责 bot：支持仅建议、仅参考图、�
   assert.equal(revs[0].result.version, 'v2 · s05/c06');
   assert.equal(revs[0].refs.length, 2);
 });
+
+test('分组默认承接频道/题材映射：频道优先、题材兜底、未命中落待指定；新建自动填分组与随时改组持久化', async () => {
+  const { saveGroups, groupConfigView } = await import('../src/config-admin.mjs');
+  const { matchDefaultGroup } = await import('../src/groups.mjs');
+  const { config } = await import('../src/feishu.mjs');
+
+  // 扩展隔离配置里的账号与多分组，给不同分组配默认承接频道与题材
+  const disk = JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8'));
+  disk.douyinAccounts = [
+    { id: 'default', name: '借光', enabled: true },
+    { id: 'hao2', name: '小羽毛', enabled: true },
+    { id: 'hao3', name: '芝麻和橘子', enabled: true },
+    { id: 'hao4', name: '小商品带货', enabled: true },
+  ];
+  disk.xhsAccounts = [
+    { id: 'default', name: '借光', enabled: true },
+    { id: 'hao2', name: '小羽毛', enabled: true },
+    { id: 'hao3', name: '芝麻和橘子', enabled: true },
+  ];
+  fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify(disk, null, 2));
+  config.douyinAccounts = disk.douyinAccounts;
+  config.xhsAccounts = disk.xhsAccounts;
+
+  const saved = saveGroups({
+    action: 'replace',
+    groups: [
+      { id: 'g1', name: '测试组', topic: '主内容', channels: ['#宣传'], topics: ['品牌'], enabled: true, accounts: { douyin: 'default' } },
+      { id: 'hao2', name: '小羽毛', topic: '擦边', channels: ['#擦边'], topics: ['穿搭', '颜值'], enabled: true, accounts: { douyin: 'hao2', xhs: 'hao2' } },
+      { id: 'hao3', name: '芝麻和橘子', topic: '宠物带货', channels: ['#宠物'], topics: ['猫咪', '猫粮'], enabled: true, accounts: { douyin: 'hao3', xhs: 'hao3' } },
+      { id: 'hao4', name: '小商品带货', topic: '小商品带货', channels: ['#带货'], topics: ['抽纸', '日用百货'], enabled: true, accounts: { douyin: 'hao4' } },
+    ],
+  });
+  assert.deepEqual(saved.groups.find(g => g.id === 'hao2').channels, ['#擦边']);
+  assert.deepEqual(saved.groups.find(g => g.id === 'hao3').topics, ['猫咪', '猫粮']);
+  assert.equal(groupConfigView().find(g => g.id === 'hao4').channels[0], '#带货');
+
+  // 老调用方不传 channels/topics 时必须保留既有规则不丢失
+  saveGroups({
+    action: 'replace',
+    groups: groupConfigView().map(({ id, name, topic, note, enabled, accounts }) => ({ id, name, topic, note, enabled, accounts })),
+  });
+  assert.deepEqual(groupConfigView().find(g => g.id === 'hao2').channels, ['#擦边']);
+
+  // 频道优先于题材（就算题材写着「猫咪」，但来自 #带货 频道应命中「小商品带货」）
+  const chFirst = matchDefaultGroup(config, { channel: '#带货', topic: '猫咪' }, R.CHANNEL_LABELS);
+  assert.equal(chFirst.group.id, 'hao4');
+  assert.equal(chFirst.matchedBy, 'channel');
+
+  // session ID 与友好名互通（discord:1575406014088347759 -> #擦边 -> 小羽毛）
+  const sessHit = matchDefaultGroup(config, { session: 'discord:1575406014088347759' }, R.CHANNEL_LABELS);
+  assert.equal(sessHit.group.id, 'hao2');
+  assert.equal(sessHit.matchedBy, 'channel');
+
+  // 1) 新建任务：来自 #宠物 频道 → 自动匹配到「芝麻和橘子」
+  const sp = fakeSpawn(0);
+  const tPet = R.createTask({ url: 'https://v.douyin.com/pet1/', title: '橘猫试吃冻干', sourceChannel: '#宠物' }, { spawnFn: sp });
+  await new Promise(r => setTimeout(r, 25));
+  assert.equal(tPet.group, 'hao3');
+  assert.equal(tPet.sourceChannel, '#宠物');
+  const vPet = R.tasksView().tasks.find(x => x.id === tPet.id);
+  assert.equal(vPet.group, 'hao3');
+  assert.equal(vPet.groupSource, 'auto_channel');
+  assert.equal(vPet.sourceChannel, '#宠物');
+  assert.ok(vPet.groupTargets.some(x => x.includes('芝麻和橘子')));
+
+  // 2) 新建任务：未标频道，靠题材关键词「抽纸」兜底 → 自动匹配到「小商品带货」
+  const tTissue = R.createTask({ url: 'https://v.douyin.com/tissue1/', title: '心相印抽纸实测', topic: '抽纸' }, { spawnFn: sp });
+  await new Promise(r => setTimeout(r, 25));
+  assert.equal(tTissue.group, 'hao4');
+  const vTissue = R.tasksView().tasks.find(x => x.id === tTissue.id);
+  assert.equal(vTissue.groupSource, 'auto_topic');
+  assert.equal(vTissue.sourceChannel, '');
+  assert.equal(vTissue.sourceTopic, '抽纸');
+
+  // 3) 新建任务：频道和题材都未命中 → 归入「待指定」（group: null）
+  const tNone = R.createTask({ url: 'https://v.douyin.com/unknown1/', title: '海边延时摄影', sourceChannel: '#杂谈' }, { spawnFn: sp });
+  await new Promise(r => setTimeout(r, 25));
+  assert.equal(tNone.group, null);
+  const vNone = R.tasksView().tasks.find(x => x.id === tNone.id);
+  assert.equal(vNone.group, null);
+  assert.equal(vNone.sourceChannel, '#杂谈');
+
+  // 4) 卡片随时改分组并持久化（待指定 → 小羽毛 → 清回待指定）
+  R.setGroup(tNone.id, 'hao2');
+  assert.equal(R.tasksView().tasks.find(x => x.id === tNone.id).group, 'hao2');
+  assert.equal(R.tasksView().tasks.find(x => x.id === tNone.id).groupSource, 'manual');
+  R.setGroup(tNone.id, '');
+  assert.equal(R.tasksView().tasks.find(x => x.id === tNone.id).group, null);
+
+  // 5) 兼容历史无来源频道/无分组的任务（不改原文件）
+  const legacyDir = path.join(dir, 'legacy-blackcat');
+  fs.mkdirSync(path.join(legacyDir, 'artifacts'), { recursive: true });
+  const legacyFile = path.join(legacyDir, 'project.json');
+  const legacyRaw = JSON.stringify({ name: 'blackcat-legacy', workdir: legacyDir, source: { url: 'https://v.douyin.com/legacy-cat/', why: '历史黑猫' }, publish: {} });
+  fs.writeFileSync(legacyFile, legacyRaw);
+  const adopted = R.adoptTask(legacyFile);
+  const vLegacy = R.tasksView().tasks.find(x => x.id === adopted.id);
+  assert.equal(vLegacy.sourceChannel, '');
+  assert.equal(vLegacy.group, null);
+  assert.equal(fs.readFileSync(legacyFile, 'utf8'), legacyRaw, '读取历史任务不破坏其原文件');
+
+  // 6) groupDetails 完整透出承接规则，同时保持既有 groups 精简结构
+  const fullView = R.tasksView();
+  assert.ok(fullView.groupDetails.find(g => g.id === 'hao2').channels.includes('#擦边'));
+  assert.ok(fullView.knownChannels.includes('#宠物'));
+});

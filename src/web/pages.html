@@ -501,9 +501,13 @@ function readXhsSettings(form) {
 function groupSlotOptions(list = [], selected = '', addNew = false) {
   return `<option value="">未绑定</option>` + list.map(a => `<option value="${esc(a.id)}"${a.id === selected ? ' selected' : ''}>${esc(a.name)} (${esc(a.id)})</option>`).join('') + (addNew ? '<option value="__new__">＋ 添加新抖音号…</option>' : '');
 }
+function splitRuleTags(s, isChannel = false) {
+  return String(s || '').split(isChannel ? /[,，、;；\n\s]+/ : /[,，、;；\n]+/).map(x => x.trim()).filter(Boolean);
+}
 function vGroups() {
-  const data = G || { groups: O.groups || [], availableAccounts: { douyin: [], xhs: [], bilibili: [] }, accessUrls: O.accessUrls };
+  const data = G || { groups: O.groups || [], availableAccounts: { douyin: [], xhs: [], bilibili: [] }, knownChannels: ['#宣传', '#擦边', '#带货', '#宠物', '#日常'], accessUrls: O.accessUrls };
   const groups = data.groups || [], avail = data.availableAccounts || {};
+  const knownCh = data.knownChannels || ['#宣传', '#擦边', '#带货', '#宠物', '#日常'];
   const stChip = (s) => {
     if (s.disabled) return '<span class="st-chip off"><i>–</i>没开</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
@@ -511,17 +515,30 @@ function vGroups() {
     if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
     return '<span class="st-chip idle"><i>?</i>未检查</span>';
   };
-  const groupCards = groups.map(g => `<div class="panel" style="margin-bottom:var(--gap)">
+  const groupCards = groups.map(g => {
+    const chs = Array.isArray(g.channels) ? g.channels : [];
+    const tps = Array.isArray(g.topics) ? g.topics : [];
+    const hasRules = chs.length || tps.length;
+    return `<div class="panel" style="margin-bottom:var(--gap)">
     <div class="ph">
       <h3>${esc(g.name)}</h3>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
-      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字" aria-label="改分组名字"></button>
+      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字与承接规则" aria-label="改分组名字与承接规则"></button>
       <span class="g-plats" role="group" aria-label="${esc(g.name)}开启的平台"><i>开启的平台</i>${(g.slots || []).filter(s => ['douyin', 'xhs', 'bilibili'].includes(s.platform)).map(s => `<button type="button" class="g-plat${s.disabled ? '' : ' on'}" aria-pressed="${s.disabled ? 'false' : 'true'}" data-plat-toggle="${esc(s.platform)}" data-acc="${esc(s.accountId)}" data-on="${s.disabled ? '1' : '0'}" data-label="${esc(g.name)}的${esc(s.platformName)}" title="${s.disabled ? '点一下打开' : '点一下关掉：关掉后这个号不体检、不提醒登录、不发布'}">${esc(s.platformName)}</button>`).join('')}</span>
       <span class="note">${esc(g.note || g.id)}</span>
       <div class="btns" style="margin-left:12px">
         ${abtn({ type: 'doctor', group: g.id }, '检查本组')}
         ${abtn({ type: 'login', group: g.id }, '打开本组登录页', 'pri')}
       </div>
+    </div>
+    <div class="g-route-strip">
+      <span class="g-route-lab">复刻自动承接</span>
+      <div class="g-route-tags">
+        ${chs.map(c => `<span class="g-rule-chip ch" title="来自该频道的新建复刻自动归入本组">${esc(c)}</span>`).join('')}
+        ${tps.map(t => `<span class="g-rule-chip tp" title="题材命中该关键词时兜底归入本组">题材：${esc(t)}</span>`).join('')}
+        ${!hasRules ? '<span class="g-route-empty">未配置默认承接频道或题材（新建复刻将归入「待指定」）</span>' : ''}
+      </div>
+      <button type="button" class="btn g-route-btn" data-group-edit="${esc(g.id)}" data-group-edit-focus="rules">配置承接规则</button>
     </div>
     <div class="tw"><table><thead><tr><th>平台</th><th>绑定账号</th><th>核对昵称</th><th>登录状态</th><th class="n">粉丝</th><th class="n">作品</th><th class="n">累计播放</th><th>操作</th></tr></thead><tbody>
       ${(g.slots || []).map(s => `<tr${s.disabled ? ' class="g-off"' : ''}>
@@ -535,24 +552,34 @@ function vGroups() {
         <td><div class="btns">${s.disabled ? '<span class="g-offnote">没开，不体检不发布</span>' : abtn({ type: 'doctor', platform: s.targetId }, '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
       </tr>`).join('')}
     </tbody></table></div>
-  </div>`).join('') || '<div class="panel empty" style="height:100px">还没有矩阵分组，可以在下面一键创建</div>';
+  </div>`;
+  }).join('') || '<div class="panel empty" style="height:100px">还没有矩阵分组，可以在下面一键创建</div>';
 
-  const editRows = groups.map((g, i) => `<fieldset class="group-edit-row" data-group-row style="border:0;margin:0">
+  const editRows = groups.map((g, i) => {
+    const chs = Array.isArray(g.channels) ? g.channels : [];
+    const chKeySet = new Set(chs.map(c => c.replace(/^#+/, '').toLowerCase()));
+    const tps = Array.isArray(g.topics) ? g.topics : [];
+    return `<fieldset class="group-edit-row" data-group-row style="border:0;margin:0">
     <label>分组 ID<input name="gId" value="${esc(g.id)}" maxlength="48" required></label>
     <label>分组名称<input name="gName" value="${esc(g.name)}" maxlength="40" required></label>
     <label>内容定位<input name="gTopic" value="${esc(g.topic || '')}" placeholder="如：AI 科普" maxlength="100"></label>
     <label>抖音号<select name="gDouyin" data-prev="${esc(g.accounts?.douyin || '')}">${groupSlotOptions(avail.douyin || [], g.accounts?.douyin || '', O.driver !== 'plugin')}</select></label>
     <label>小红书号<select name="gXhs">${groupSlotOptions(avail.xhs || [], g.accounts?.xhs || '')}</select></label>
     <label>B站号<select name="gBilibili">${groupSlotOptions(avail.bilibili || [], g.accounts?.bilibili || '')}</select></label>
+    <label class="g-span2">默认承接频道（逗号/空格分隔，优先匹配）<input name="gChannels" value="${esc(chs.join(', '))}" placeholder="如：#擦边, #宠物, #带货">
+      <div class="g-ch-picks">${knownCh.map(ch => `<button type="button" class="g-ch-pick${chKeySet.has(ch.replace(/^#+/, '').toLowerCase()) ? ' on' : ''}" data-row-pick-ch="${esc(ch)}">${esc(ch)}</button>`).join('')}</div>
+    </label>
+    <label class="g-span2">默认承接题材（逗号/顿号分隔，兜底匹配）<input name="gTopics" value="${esc(tps.join('、'))}" placeholder="如：宠物、猫咪、日用抽纸"></label>
     <label>备注<input name="gNote" value="${esc(g.note || '')}" maxlength="200"></label>
     <div class="group-edit-ops">
       <label class="account-enabled" style="flex-direction:row"><input type="checkbox" name="gEnabled" ${g.enabled !== false ? 'checked' : ''}>启用</label>
       <button type="button" class="btn" data-remove-group="${i}">移除</button>
     </div>
-  </fieldset>`).join('');
+  </fieldset>`;
+  }).join('');
 
-  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。每组可以只开一部分平台：点名字旁那排平台小开关。</p>
-  <div class="btns group-quick"><button type="button" class="btn pri" data-jump="group-new">＋ 新建分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="button" class="btn" data-jump="group-move">把号挪到别的组</button></div>
+  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。给每组挂上「默认承接的来源频道 / 题材」后，在频道里发起复刻就会自动填好目标分组。</p>
+  <div class="btns group-quick"><button type="button" class="btn pri" data-jump="group-new">＋ 新建分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="button" class="btn" data-jump="group-move">编辑分组与承接规则</button><a class="btn" href="/p#/remake">去复刻页查看分组 ›</a></div>
   ${groupCards}
   <span id="group-new"></span>
   ${sec('一键新建矩阵组（自动配齐独立 抖音 + 小红书 + B站 账号）')}
@@ -560,11 +587,13 @@ function vGroups() {
     <label>新分组 ID（英文/数字）<input name="pId" placeholder="如 tech" maxlength="48" required></label>
     <label>分组名称<input name="pName" placeholder="如 科技组" maxlength="40" required></label>
     <label>内容定位<input name="pTopic" placeholder="如 AI 工具测评" maxlength="100"></label>
+    <label>默认承接频道<input name="pChannels" placeholder="如 #带货, #宠物"></label>
+    <label>默认承接题材<input name="pTopics" placeholder="如 宠物、猫粮"></label>
     <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
     <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
   </form></div>
   <span id="group-move"></span>
-  ${sec('编辑现有分组：名字、定位、绑定的号', '挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存（一个号同时只能在一个组）')}
+  ${sec('编辑现有分组：名字、定位、默认承接频道/题材、绑定的号', '挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存；点频道小胶囊可快捷勾选该组默认承接的来源频道')}
   <div class="panel"><form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
     <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
   </form></div>`;
@@ -583,6 +612,8 @@ function readGroupsForm(form) {
       name: row.querySelector('[name="gName"]').value.trim(),
       topic: row.querySelector('[name="gTopic"]').value.trim(),
       note: row.querySelector('[name="gNote"]').value.trim(),
+      channels: splitRuleTags(row.querySelector('[name="gChannels"]')?.value || '', true),
+      topics: splitRuleTags(row.querySelector('[name="gTopics"]')?.value || '', false),
       enabled: row.querySelector('[name="gEnabled"]').checked,
       accounts,
     };
@@ -1164,6 +1195,8 @@ document.addEventListener('submit', async (e) => {
         id: form.querySelector('[name="pId"]').value.trim(),
         name: form.querySelector('[name="pName"]').value.trim(),
         topic: form.querySelector('[name="pTopic"]').value.trim(),
+        channels: splitRuleTags(form.querySelector('[name="pChannels"]')?.value || '', true),
+        topics: splitRuleTags(form.querySelector('[name="pTopics"]')?.value || '', false),
         note: form.querySelector('[name="pNote"]').value.trim(),
       });
       groupsDirty = false;
@@ -1325,7 +1358,23 @@ document.addEventListener('click', async (e) => {
   const rmXhs = e.target.closest('[data-remove-xhs-account]'); if (xhsForm && rmXhs) { X = { ...X, ...readXhsSettings(xhsForm) }; X.xhsAccounts.splice(+rmXhs.dataset.removeXhsAccount, 1); xhsDirty = true; await render(true); return; }
   const grpForm = $('#groups-form');
   if (e.target.closest('[data-add-dy-inline]')) { openAddDouyinDialog(null); return; }
-  if (grpForm && e.target.closest('[data-add-group]')) { G = { ...G, ...readGroupsForm(grpForm) }; (G.groups ||= []).push({ id: '', name: '', topic: '', note: '', enabled: true, accounts: {}, slots: [] }); groupsDirty = true; await render(true); $('#groups-form [data-group-row]:last-child [name="gId"]')?.focus(); return; }
+  const rowPick = e.target.closest('[data-row-pick-ch]');
+  if (grpForm && rowPick) {
+    const row = rowPick.closest('[data-group-row]');
+    const inp = row?.querySelector('[name="gChannels"]');
+    if (inp) {
+      const ch = rowPick.dataset.rowPickCh;
+      const key = ch.replace(/^#+/, '').toLowerCase();
+      const list = splitRuleTags(inp.value, true);
+      const exists = list.some(x => x.replace(/^#+/, '').toLowerCase() === key);
+      const next = exists ? list.filter(x => x.replace(/^#+/, '').toLowerCase() !== key) : [...list, ch];
+      inp.value = next.join(', ');
+      rowPick.classList.toggle('on', !exists);
+      groupsDirty = true;
+    }
+    return;
+  }
+  if (grpForm && e.target.closest('[data-add-group]')) { G = { ...G, ...readGroupsForm(grpForm) }; (G.groups ||= []).push({ id: '', name: '', topic: '', note: '', channels: [], topics: [], enabled: true, accounts: {}, slots: [] }); groupsDirty = true; await render(true); $('#groups-form [data-group-row]:last-child [name="gId"]')?.focus(); return; }
   const rmGrp = e.target.closest('[data-remove-group]'); if (grpForm && rmGrp) { G = { ...G, ...readGroupsForm(grpForm) }; G.groups.splice(+rmGrp.dataset.removeGroup, 1); groupsDirty = true; await render(true); return; }
   const impBtn = e.target.closest('[data-import-ccbag]');
   if (impBtn) {
@@ -1443,6 +1492,12 @@ const RM_TASK = { running: ['在跑', 'run'], waiting: ['等你', 'wait'], done:
 const RM_REV_ST = { dispatching: ['转交中', 'run'], dispatched: ['已转交', 'run'], in_progress: ['处理中', 'run'], done: ['已完成', 'ok'], dispatch_failed: ['转交失败', 'bad'], failed: ['失败', 'bad'] };
 const rmDrafts = {};
 let rmReqSeq = 0;
+let rmGroupBy = 'group'; // 默认按发布账号分组；一键可切 'channel'（按来源频道）
+const rmCollapsed = {};
+let rmMovedId = 0, rmMovedTimer = null;
+const RM_UNASSIGNED = '__unassigned__';
+const RM_NO_CHANNEL = '__nochannel__';
+const rmNormChKey = (s) => String(s || '').trim().replace(/^#+/, '').toLowerCase();
 function rmDraftOf(t) {
   let d = rmDrafts[t.id];
   if (!d) {
@@ -1590,20 +1645,46 @@ function rmCard(t) {
     : pub.confirmed ? '<div class="rm-ok">⏳ 已确认，正在登记进发布队列</div>'
     : !t.group ? '<button type="button" class="btn pri rm-confirm" disabled>确认发布</button><span class="fine">先在上面选发到哪个分组</span>'
     : `<button type="button" class="btn pri rm-confirm" data-rm-confirm="${t.id}" ${t.running ? 'disabled' : ''}>确认发布</button><span class="fine">点了先出 1080 高清、留一份上云，再登记进发布队列；没点不会往任何平台发</span>`;
-  // 发到哪个号：选分组，下面列这个分组里这条片会发的号（发出去以后只显示，不能再改）
-  const grp = (RM.groups || []).find(g => g.id === t.group);
+  // 发到哪个号：顶部路由横条与发布素材区同步展示（未运行且未确认发布时随时可改分组并实时归组）
+  const groupList = RM.groupDetails || RM.groups || [];
+  const grp = groupList.find(g => g.id === t.group);
+  const targetsList = grp ? (grp.targets || []) : (t.groupTargets || []);
   const locked = !!(pub?.episode || pub?.confirmed);
+  const autoBadge = t.group && (t.groupSource === 'auto_channel' || t.groupSource === 'auto_topic')
+    ? `<span class="rm-auto-tag" title="${esc(t.groupSource === 'auto_channel' ? `按来源频道 ${t.groupMatched || t.sourceChannel} 自动匹配` : `按题材「${t.groupMatched || t.sourceTopic}」自动匹配`)}">自动匹配</span>`
+    : '';
+  const routeBar = `<div class="rm-route-bar${!t.group ? ' is-pending' : ''}">
+    <div class="rm-route-from">
+      <span class="rm-route-lbl">来自</span>
+      <span class="rm-route-ch${t.sourceChannel ? '' : ' empty'}">${esc(t.sourceChannel || '未标注频道')}</span>
+      ${t.sourceTopic ? `<span class="rm-route-topic">${esc(t.sourceTopic)}</span>` : ''}
+    </div>
+    <span class="rm-route-arrow" aria-hidden="true">→</span>
+    <div class="rm-route-to">
+      <span class="rm-route-lbl">发到</span>
+      <select class="rm-route-select" data-rm-group="${t.id}" ${t.running || locked ? 'disabled' : ''} aria-label="发到哪个账号分组">
+        <option value="" ${!t.group ? 'selected' : ''}>待指定…</option>
+        ${groupList.map(g => `<option value="${esc(g.id)}" ${g.id === t.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+      </select>
+      ${autoBadge}
+      ${locked ? '<span class="rm-route-lock" title="已确认发布，锁定分组">已锁定</span>' : ''}
+      <div class="rm-route-accts">${grp
+        ? (targetsList.length ? targetsList.map(x => `<span>${esc(x)}</span>`).join('') : '<em class="bad">该组抖音/小红书均未开启</em>')
+        : '<em>尚未指定，选后自动归组</em>'}</div>
+    </div>
+  </div>`;
   const target = !pub ? '' : `<div class="rm-target"><label><b>发到</b><select data-rm-group="${t.id}" ${t.running || locked ? 'disabled' : ''} aria-label="发到哪个分组">
-      ${t.group ? '' : '<option value="" selected>选一个分组…</option>'}${(RM.groups || []).map(g => `<option value="${esc(g.id)}" ${g.id === t.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
-      <div class="rm-accts">${grp ? (grp.targets.length ? grp.targets.map(x => `<span>${esc(x)}</span>`).join('') : '<em class="bad">这个分组抖音、小红书都没开，发不了</em>') : '<em>还没选，选了才能确认发布</em>'}</div></div>`;
+      <option value="" ${!t.group ? 'selected' : ''}>待指定…</option>${groupList.map(g => `<option value="${esc(g.id)}" ${g.id === t.group ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+      <div class="rm-accts">${grp ? (targetsList.length ? targetsList.map(x => `<span>${esc(x)}</span>`).join('') : '<em class="bad">这个分组抖音、小红书都没开，发不了</em>') : '<em>还没选，选了才能确认发布</em>'}</div></div>`;
   const fb = t.feedback ? `<div class="rm-fb"><b>发布后数据</b><div class="rm-days">${['1', '3', '7'].map(d => { const x = t.feedback.days[d]; return `<div class="rm-day ${x ? '' : 'off'}"><small>第 ${d} 天</small>${x ? `<strong>${bmNum(x.total.views)}</strong><span>播放 · 赞 ${bmNum(x.total.likes)} · 评 ${bmNum(x.total.comments)} · 藏 ${bmNum(x.total.favorites)}</span>
       <div class="rm-plats">${Object.entries(x.platforms).map(([p, m]) => `<span>${esc(PLAT_NAME[p] || p)} ${bmNum(m.views)}</span>`).join('')}</div>` : '<span>还没到</span>'}</div>`; }).join('')}</div>
       ${t.feedback.lessons.length ? `<ul class="rm-lessons">${t.feedback.lessons.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>` : '';
-  return `<div class="panel rm-card" id="rm-${t.id}">
+  return `<div class="panel rm-card${rmMovedId === t.id ? ' rm-just-moved' : ''}" id="rm-${t.id}">
     <div class="rm-head">
       <div class="rm-head-main">
         <a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>
-        <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''} · 发到 ${grp?.name ? `「${esc(grp.name)}」` : '<em class="bad">还没选分组</em>'}</div>
+        <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''}</div>
+        ${routeBar}
         <div class="rm-owner-bar">
           ${rmAvatar(owner)}
           <div class="rm-owner-info">
@@ -1627,11 +1708,162 @@ function rmCard(t) {
       <div class="rm-pubside">${target}<b>发布素材</b>${pub ? copy : '<div class="fine">剪辑完成后自动写标题、正文、话题，截封面</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size)}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">看高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ' · 还没上云'}</div>` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
     ${qa}${fb}</div>`;
 }
+function rmBuildSections(tasks, groupDetails, mode) {
+  const sections = [];
+  const emptyGroups = [];
+  if (mode === 'channel') {
+    const byCh = new Map();
+    for (const t of tasks) {
+      const key = t.sourceChannel || RM_NO_CHANNEL;
+      const arr = byCh.get(key) || [];
+      arr.push(t);
+      byCh.set(key, arr);
+    }
+    const keys = [...byCh.keys()].sort((a, b) => {
+      if (a === RM_NO_CHANNEL) return 1;
+      if (b === RM_NO_CHANNEL) return -1;
+      return byCh.get(b).length - byCh.get(a).length || a.localeCompare(b, 'zh-CN');
+    });
+    for (const k of keys) {
+      const isNone = k === RM_NO_CHANNEL;
+      const mapped = !isNone ? groupDetails.find(g => (g.channels || []).some(c => rmNormChKey(c) === rmNormChKey(k))) : null;
+      sections.push({
+        key: `channel:${k}`,
+        domId: 'rm-sec-ch-' + encodeURIComponent(k).replace(/%/g, '_'),
+        title: isNone ? '未标注频道' : k,
+        isPending: isNone,
+        mappedGroup: mapped,
+        targets: mapped?.targets || [],
+        channels: [],
+        topics: [],
+        topic: '',
+        tasks: byCh.get(k),
+      });
+    }
+    return { sections, emptyGroups };
+  }
+  const byGrp = new Map();
+  for (const t of tasks) {
+    const key = t.group || RM_UNASSIGNED;
+    const arr = byGrp.get(key) || [];
+    arr.push(t);
+    byGrp.set(key, arr);
+  }
+  const knownIds = new Set();
+  for (const g of groupDetails) {
+    knownIds.add(g.id);
+    const list = byGrp.get(g.id) || [];
+    if (list.length) {
+      sections.push({
+        key: `group:${g.id}`,
+        domId: 'rm-sec-grp-' + g.id,
+        title: g.name,
+        isPending: false,
+        topic: g.topic || '',
+        targets: g.targets || [],
+        channels: g.channels || [],
+        topics: g.topics || [],
+        tasks: list,
+      });
+    } else {
+      emptyGroups.push(g);
+    }
+  }
+  for (const [gid, list] of byGrp.entries()) {
+    if (gid === RM_UNASSIGNED || knownIds.has(gid)) continue;
+    sections.push({
+      key: `group:${gid}`,
+      domId: 'rm-sec-grp-' + encodeURIComponent(gid).replace(/%/g, '_'),
+      title: `已停用分组（${gid}）`,
+      isPending: true,
+      topic: '',
+      targets: [],
+      channels: [],
+      topics: [],
+      tasks: list,
+    });
+  }
+  const unassigned = byGrp.get(RM_UNASSIGNED) || [];
+  if (unassigned.length) {
+    sections.push({
+      key: `group:${RM_UNASSIGNED}`,
+      domId: 'rm-sec-grp-unassigned',
+      title: '待指定',
+      isPending: true,
+      topic: '',
+      targets: [],
+      channels: [],
+      topics: [],
+      tasks: unassigned,
+    });
+  }
+  return { sections, emptyGroups };
+}
 function vRemake() {
   if (!RM) return '<div class="empty" style="height:40vh">加载中…</div>';
-  const list = RM.tasks.map(rmCard).join('') || '<div class="empty" style="height:120px">还没有复刻任务：到「对标」页，在一条作品或拆解卡上点「自动复刻」</div>';
-  return `<div class="h1">复刻</div><p class="lead">每条复刻任务都有负责的主导 AI：点「提意见」或任意环节上的 ↻，可以写建议、贴多张参考图（只发图、只写字、或一起发都行），直接转交给负责的 AI 决定怎么改。</p>
-    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${sec('复刻任务', '每环小字标出谁做的 · 点 ↻ 或「提意见」把建议和参考图转交给负责 AI')}${list}`;
+  const tasks = RM.tasks || [];
+  const groupDetails = RM.groupDetails || RM.groups || [];
+  const unassignedCount = tasks.filter(t => !t.group).length;
+  const { sections, emptyGroups } = rmBuildSections(tasks, groupDetails, rmGroupBy);
+  const toolbar = `<div class="rm-viewbar">
+    <div class="rm-viewbar-top">
+      <div class="rm-seg" role="tablist" aria-label="复刻任务分组视角">
+        <button type="button" class="rm-seg-btn${rmGroupBy === 'group' ? ' on' : ''}" role="tab" aria-selected="${rmGroupBy === 'group' ? 'true' : 'false'}" data-rm-groupby="group">按发布账号</button>
+        <button type="button" class="rm-seg-btn${rmGroupBy === 'channel' ? ' on' : ''}" role="tab" aria-selected="${rmGroupBy === 'channel' ? 'true' : 'false'}" data-rm-groupby="channel">按来源频道</button>
+      </div>
+      <div class="rm-viewbar-stat">
+        <span>共 <b>${tasks.length}</b> 条复刻 · <b>${sections.length}</b> 个分组</span>
+        ${unassignedCount ? `<span class="rm-pending-badge">待指定 ${unassignedCount}</span>` : ''}
+      </div>
+      <a class="rm-cfg-link" href="/p#/groups">配置频道 → 账号映射 ›</a>
+    </div>
+    ${sections.length > 1 ? `<div class="rm-jump-bar">${sections.map(s => `<button type="button" class="rm-jump-pill${s.isPending ? ' pending' : ''}" data-rm-jump-grp="${esc(s.key)}|${esc(s.domId)}">${esc(s.title)}<i>${s.tasks.length}</i></button>`).join('')}</div>` : ''}
+  </div>`;
+  const sectionsHtml = sections.map(s => {
+    const collapsed = !!rmCollapsed[s.key];
+    let subHtml = '';
+    if (rmGroupBy === 'group') {
+      if (s.isPending && s.title === '待指定') {
+        subHtml = '<span class="rm-grp-hint warn">尚未指定发布账号分组 · 在卡片顶部下拉选择后会立即归组</span>';
+      } else {
+        const acctChips = (s.targets || []).map(x => `<span class="rm-grp-chip acct">${esc(x)}</span>`).join('');
+        const ruleChips = [
+          ...(s.channels || []).map(c => `<span class="rm-grp-chip ch">承接 ${esc(c)}</span>`),
+          ...(s.topics || []).map(tp => `<span class="rm-grp-chip tp">题材 ${esc(tp)}</span>`),
+        ].join('');
+        subHtml = `${acctChips || '<span class="rm-grp-hint">暂未开启发布平台</span>'}${ruleChips}`;
+      }
+    } else {
+      if (s.isPending) {
+        subHtml = '<span class="rm-grp-hint">历史任务或网页直接发起，未标注来源频道</span>';
+      } else if (s.mappedGroup) {
+        subHtml = `<span class="rm-grp-chip map">默认发往 → ${esc(s.mappedGroup.name)}</span>${(s.targets || []).map(x => `<span class="rm-grp-chip acct">${esc(x)}</span>`).join('')}`;
+      } else {
+        subHtml = '<span class="rm-grp-hint">未绑定默认账号分组 · <a href="/p#/groups">去分组设置配置</a></span>';
+      }
+    }
+    return `<section class="rm-group-sec${s.isPending ? ' is-pending' : ''}${collapsed ? ' is-collapsed' : ''}" id="${esc(s.domId)}" data-rm-sec="${esc(s.key)}">
+      <div class="rm-grp-head" data-rm-toggle-grp="${esc(s.key)}" role="button" tabindex="0" aria-expanded="${collapsed ? 'false' : 'true'}">
+        <span class="rm-grp-caret" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
+        <strong class="rm-grp-title">${esc(s.title)}</strong>
+        ${s.topic ? `<span class="group-topic">${esc(s.topic)}</span>` : ''}
+        <span class="rm-grp-cnt">${s.tasks.length} 条</span>
+        <div class="rm-grp-meta">${subHtml}</div>
+      </div>
+      ${collapsed ? '' : `<div class="rm-grp-body">${s.tasks.map(rmCard).join('')}</div>`}
+    </section>`;
+  }).join('');
+  const emptyFooter = rmGroupBy === 'group' && emptyGroups.length
+    ? `<div class="rm-empty-groups"><span class="rm-empty-groups-lab">暂无任务的账号分组</span>${emptyGroups.map(g => {
+      const rules = [...(g.channels || []), ...(g.topics || []).map(x => `题材:${x}`)];
+      return `<span class="rm-empty-grp-pill" title="${esc((g.targets || []).join(' / ') || '未开平台')}"><b>${esc(g.name)}</b>${rules.length ? `<em>${esc(rules.join(' '))}</em>` : ''}<i>0</i></span>`;
+    }).join('')}</div>`
+    : '';
+  const body = tasks.length
+    ? `${sectionsHtml}${emptyFooter}`
+    : `<div class="empty" style="height:120px">还没有复刻任务：到「对标」页，在一条作品或拆解卡上点「自动复刻」</div>${emptyFooter}`;
+  return `<div class="h1">复刻</div><p class="lead">默认按发布账号分组查看，一键可切按来源频道；在分组设置里配好默认承接频道或题材后，新建复刻自动填好目标分组，卡片顶部可随时改分组实时归组。</p>
+    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${toolbar}${body}`;
 }
 async function rmUploadFiles(taskId, fileList) {
   const t = (RM?.tasks || []).find(x => x.id === taskId);
@@ -1706,6 +1938,26 @@ async function rmSubmitFeedback(taskId) {
   }
 }
 document.addEventListener('click', async (e) => {
+  const gb = e.target.closest?.('[data-rm-groupby]');
+  if (gb) {
+    const next = gb.dataset.rmGroupby;
+    if (next && next !== rmGroupBy) { rmGroupBy = next; rmRedraw(); }
+    return;
+  }
+  const jg = e.target.closest?.('[data-rm-jump-grp]');
+  if (jg) {
+    const [key, domId] = jg.dataset.rmJumpGrp.split('|');
+    if (rmCollapsed[key]) { delete rmCollapsed[key]; rmRedraw(); }
+    setTimeout(() => document.getElementById(domId)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 20);
+    return;
+  }
+  const tg = e.target.closest?.('[data-rm-toggle-grp]');
+  if (tg && !e.target.closest?.('a')) {
+    const key = tg.dataset.rmToggleGrp;
+    if (rmCollapsed[key]) delete rmCollapsed[key]; else rmCollapsed[key] = true;
+    rmRedraw();
+    return;
+  }
   const b = e.target.closest?.('[data-rm-create],[data-rm-open],[data-rm-close],[data-rm-redo],[data-rm-editshot],[data-rm-shot],[data-rm-delref],[data-rm-send],[data-rm-direct],[data-rm-confirm],[data-rm-goto]');
   if (!b) return;
   if (b.dataset.rmGoto) { e.preventDefault(); location.hash = '#/remake'; setTimeout(() => document.getElementById('rm-' + b.dataset.rmGoto)?.scrollIntoView({ behavior: 'smooth' }), 300); return; }
@@ -1774,6 +2026,14 @@ document.addEventListener('input', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  const tg = e.target.closest?.('[data-rm-toggle-grp]');
+  if (tg && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    const key = tg.dataset.rmToggleGrp;
+    if (rmCollapsed[key]) delete rmCollapsed[key]; else rmCollapsed[key] = true;
+    rmRedraw();
+    return;
+  }
   const ta = e.target.closest?.('[data-rm-comment]');
   if (ta && (e.metaKey || e.ctrlKey) && e.key === 'Enter') {
     e.preventDefault();
@@ -1815,11 +2075,28 @@ document.addEventListener('change', async (e) => {
   if (as) { const id = +as.dataset.rmAssignee, t = (RM?.tasks || []).find(x => x.id === id); if (t) { rmDraftOf(t).assignee = as.value; rmRedraw(); } return; }
   const st = e.target.closest?.('[data-rm-stage]');
   if (st) { const id = +st.dataset.rmStage, t = (RM?.tasks || []).find(x => x.id === id); if (t) { rmDraftOf(t).stage = st.value; rmRedraw(); } return; }
-  const s = e.target.closest?.('[data-rm-group]'); if (!s || !s.value) return;
+  const s = e.target.closest?.('[data-rm-group]'); if (!s) return;
+  const taskId = +s.dataset.rmGroup;
+  const nextGroup = s.value || '';
+  const nextLabel = nextGroup ? s.selectedOptions[0]?.textContent : '待指定';
   s.disabled = true;
-  try { await postJson('/api/autoremake', { action: 'group', id: +s.dataset.rmGroup, group: s.value }); toast(`改成发到「${s.selectedOptions[0].textContent}」`); }
-  catch (err) { toast(err.message); }
-  await loadRemake(); render();
+  try {
+    await postJson('/api/autoremake', { action: 'group', id: taskId, group: nextGroup });
+    rmMovedId = taskId;
+    clearTimeout(rmMovedTimer);
+    rmMovedTimer = setTimeout(() => { rmMovedId = 0; document.getElementById('rm-' + taskId)?.classList.remove('rm-just-moved'); }, 2200);
+    delete rmCollapsed[`group:${nextGroup || RM_UNASSIGNED}`];
+    toast(nextGroup ? `已改发到「${nextLabel}」并自动归组` : '已设为「待指定」');
+  } catch (err) { toast(err.message); }
+  await loadRemake();
+  if ((location.hash || '').startsWith('#/remake')) {
+    rmRedraw();
+    if (rmGroupBy === 'group') {
+      setTimeout(() => document.getElementById('rm-' + taskId)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 40);
+    }
+  } else {
+    render();
+  }
 });
 // 对标页的事件放在最后注册，不打乱前面已有监听的顺序
 document.addEventListener('input', (e) => { if (e.target.id === 'bench-url') benchDraft = e.target.value; if (e.target.id === 'bench-bd-url') bdDraft = e.target.value; if (e.target.id === 'mbk-text') museBkDraft = e.target.value; });
