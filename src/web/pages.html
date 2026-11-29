@@ -600,7 +600,7 @@ function openAddDouyinDialog(selectEl = null) {
   d.innerHTML = `<form method="dialog"><h3>添加新抖音号</h3>
     <label>显示名称<input name="name" maxlength="40" required placeholder="如：小商品带货" value="${esc(gName)}"></label>
     <label>账号 ID（英文/数字，不填自动生成）<input name="id" maxlength="48" placeholder="如：hao4" value="${esc(defId)}"></label>
-    <label>期望页面昵称（可选，发前核对防发错号）<input name="nickname" maxlength="60" placeholder="可先留空"></label>
+    <label>期望页面昵称（可选，留空则首次扫码后自动回填真实昵称）<input name="nickname" maxlength="60" placeholder="建议留空，扫码后自动回填"></label>
     <label>备注（可选）<input name="note" maxlength="200" placeholder="如：小商品带货" value="${esc(gTopic)}"></label>
     <div class="fine" style="margin:-4px 0">会自动建好独立浏览器资料夹，绑定分组并保存后点「去登录」扫码一次即可。</div>
     <div class="err" role="status"></div>
@@ -608,7 +608,7 @@ function openAddDouyinDialog(selectEl = null) {
   document.body.append(d);
   d.showModal();
   const nameInput = d.querySelector('[name=name]');
-  (defId && gName ? d.querySelector('[name=nickname]') : nameInput)?.focus();
+  nameInput?.focus();
   let added = false;
   d.addEventListener('close', () => {
     if (!added && selectEl) selectEl.value = selectEl.dataset.prev || '';
