@@ -22,6 +22,9 @@ from . import produce
 from .core import REA, Project, file_sha, read_json, sha, write_json
 from .plan import shot_spec_hash
 
+# 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v2：人脸缩到长边 320 检、合成镜量 Muse 原片那段
+SCORE_VER = 'face-on-raw-v2'
+
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
 # 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
 CELL, FONT_SIZE = 180, 15
@@ -60,7 +63,11 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
     fr = A.frames(clip, 0, shot['dur'])
     res: dict = {'reasons': [], 'review': []}
     if shot['has_person'] and shot.get('need_face', True):
-        # 人脸和表情只量拆解表判为「该有正脸」的镜（原片过半帧检得到脸）；背影、正顶小人不量
+        # 人脸和表情只量拆解表判为「该有正脸」的镜（原片过半帧检得到脸）；背影、正顶小人不量。
+        # 抠像合成镜量 Muse 原片里用到的那一段：合成为对齐原片景别会把大脸裁到画面外（s10 原片脸占满右半），
+        # 人是不是同一个、表情做没做到是 Muse 出的人决定的；摆得对不对归合成尺和构图分管
+        if shot['route'] == 'muse_cutout_composite' and cand.get('raw') and cand.get('window') is not None:
+            fr = A.frames(Path(cand['raw']), cand['window'], shot['dur'])
         embs = [A.face_embed(f) for f in fr]
         cos = [A.face_cos(ref_emb, e) for e in embs if e is not None]
         res['face_cos'] = round(statistics.median(cos), 3) if cos else None
@@ -180,9 +187,10 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -
         cands = produce.current(p, plan, sid)
         for c in cands:
             # 没打过分、或镜头文件变了（合成方法升级后重做过）就重新打分
-            if c['status'] == 'ok' and rec['scores'].get(c['id'], {}).get('clip_sha') != file_sha(Path(c['clip'])):
+            old = rec['scores'].get(c['id'], {})
+            if c['status'] == 'ok' and (old.get('clip_sha') != file_sha(Path(c['clip'])) or old.get('ver') != SCORE_VER):
                 rec['scores'][c['id']] = score(p, bd, plan, sid, c, ref_emb)
-                rec['scores'][c['id']]['clip_sha'] = file_sha(Path(c['clip']))
+                rec['scores'][c['id']].update(clip_sha=file_sha(Path(c['clip'])), ver=SCORE_VER)
                 p.event('qa.score', shot=sid, cand=c['id'], **rec['scores'][c['id']])
         scored = [(c, rec['scores'][c['id']]) for c in cands if c['id'] in rec['scores']]
         best = min(scored, key=lambda x: rank(x[1])) if scored else None

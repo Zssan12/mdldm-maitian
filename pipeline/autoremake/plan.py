@@ -54,6 +54,9 @@ def framing(video: Path, shot: dict, W: int, H: int) -> dict:
             'cut': cut}
 
 
+BACK_WORDS = ('背对', '背面', '背影', '背向', '转身背')
+
+
 def framing_text(camera: str, pose: str, f: dict) -> str:
     """景别机位写在提示词最前面：Muse 默认出平视半身，只写「特写·俯拍」它会忽略（第一期 17 镜实测）。"""
     if any(w in camera for w in ('仰', '低角度')):
@@ -66,7 +69,8 @@ def framing_text(camera: str, pose: str, f: dict) -> str:
     if f:
         t += f"人物占画面高约{int(f['h'] * 100)}%、宽约{int(f['w'] * 100)}%，在画面{f['pos']}部"
         t += f"，{'、'.join(f['cut'])}边被画面裁掉。" if f['cut'] else '，人物整体在画面内、四周留白。'
-    if '背' in pose:
+    # 只认「背对/背面/背影/背向」：单字「背」会误中「手背贴脸」（s12 正脸托腮被写成背对镜头，Muse 出成后脑）
+    if any(w in pose for w in BACK_WORDS):
         t += '人物背对镜头，看不到脸，镜头里只看到头顶、后脑和后背。'
     return t
 

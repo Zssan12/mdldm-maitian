@@ -60,6 +60,10 @@ def frames(video: Path, start: float, dur: float, size: tuple[int, int] | None =
     return allf[idx]
 
 
+# 来源：OpenCV Zoo YuNet 官方示例的输入尺寸 320×320
+DET_LONG = 320
+
+
 def _face_models():
     if not hasattr(_tls, 'det'):
         _tls.det = cv2.FaceDetectorYN.create(str(MODELS / 'face_detection_yunet_2023mar.onnx'), '', (320, 320))
@@ -72,11 +76,15 @@ def face_embed(rgb: np.ndarray):
     det, rec = _face_models()
     bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
     h, w = bgr.shape[:2]
-    det.setInputSize((w, h))
-    _, faces = det.detect(bgr)
+    # YuNet 在缩到长边 DET_LONG 的图上检：原尺寸检时占满画面的大脸超出它最大锚框、检不到（s10 Muse 原片 1248 高 15/45 帧、缩到 320 后 40/45）
+    k = min(1.0, DET_LONG / max(h, w))
+    small = cv2.resize(bgr, (max(1, int(w * k)), max(1, int(h * k)))) if k < 1 else bgr
+    det.setInputSize((small.shape[1], small.shape[0]))
+    _, faces = det.detect(small)
     if faces is None or len(faces) == 0:
         return None
-    f = max(faces, key=lambda r: r[2] * r[3])
+    f = max(faces, key=lambda r: r[2] * r[3]).copy()
+    f[:14] /= k  # 框和五个关键点映射回原图，在原图上对齐裁脸
     crop = rec.alignCrop(bgr, f)
     return rec.feature(crop)
 
