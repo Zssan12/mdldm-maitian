@@ -55,13 +55,13 @@ def build(p: Project) -> dict:
         kf_prompt = (
             f"竖屏写实人像摄影，视频首帧。图1是定稿人物的脸，图2是她的三视图，画面里必须是同一个人：{ch['face_anchor']}。"
             f"服装：{ch['wardrobe']}。{bg}。机位：{t.get('camera', '')}。"
-            f"姿态：{t.get('start_pose', '')}。表情只看五官动作：{t.get('expression', '')}。{guard}。"
+            f"姿态：{t.get('start_pose', '')}。表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}"
             f"全片基调：{tone}。柔和均匀的影棚光，自然浅阴影，画面清透，发丝和面料细节清楚。")
         video_prompt = (
             f"图1是首帧，从它开始，保持图1的服装、背景和构图。图2只用于锁定同一人物的脸：{ch['face_anchor']}，不采用图2的服装和背景。"
             f"{bg}。机位：{t.get('camera', '')}。"
             f"动作：{t.get('start_pose', '')} → {t.get('process', '')} → {t.get('end_pose', '')}。"
-            f"表情只看五官动作：{t.get('expression', '')}。{guard}。眼神：{t.get('gaze', '')}。速度：{t.get('speed', '')}。"
+            f"表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}眼神：{t.get('gaze', '')}。速度：{t.get('speed', '')}。"
             f"全片基调：{tone}。动作连贯自然，镜头里只有她一个人。")
         shots[s['id']] = {
             'id': s['id'], 'orig_shot': f"{s['id']} {s['start']:.2f}-{s['end']:.2f}s",

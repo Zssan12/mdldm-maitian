@@ -20,6 +20,7 @@ from .core import MUSE_DIR, Project, read_json, write_json
 from .plan import shot_spec_hash
 
 _mlock = threading.Lock()
+_slot_lock = threading.Lock()
 # 来源：compile_timeline.py 输出默认 crf 18（r2-demo 黑猫占位片和人工版逐字节一致时用的设置）
 CRF = 18
 
@@ -58,6 +59,28 @@ def _order_entry(p: Project, plan: dict, key: str, entry: dict) -> Path:
     return path
 
 
+def _submit(p: Project, c, key: str, fn, **kw) -> dict:
+    """MuseBridge 排队满了（别的频道也在用）就等有空位再交，不当成生成失败。
+    空位看 /health 的 queued_or_running < max_queued（MuseBridge server.py MAX_QUEUED_TASKS）；
+    本进程一次只放一个线程去交，交上了才放下一个；被别的频道抢先撞满（queue_full）就接着等。"""
+    import time
+    mlc = _muse()
+    waited = False
+    with _slot_lock:
+        while True:
+            h = c.health()
+            if h.get('queued_or_running', 0) < h.get('max_queued', 0):
+                try:
+                    return fn(**kw)
+                except mlc.LocalMuseError as e:
+                    if getattr(e, 'code', '') != 'queue_full':
+                        raise
+            if not waited:
+                p.event('muse.wait_slot', key=key, queued=h.get('queued_or_running'), max=h.get('max_queued'))
+                waited = True
+            time.sleep(mlc.POLL_INTERVAL_SECONDS)  # 沿用 muse_local_client 轮询间隔
+
+
 def _muse_job(p: Project, plan: dict, kind: str, key: str, prompt: str, refs: list[Path], shot: dict,
               out: Path, first_frame: Path | None = None) -> Path:
     mlc = _muse()
@@ -74,9 +97,9 @@ def _muse_job(p: Project, plan: dict, kind: str, key: str, prompt: str, refs: li
         common = dict(prompt=prompt, references=refs, aspect_ratio=p.cfg['muse']['aspect_ratio'],
                       session_key=f"autoremake-{p.cfg['name']}-{key}", new_thread=True, order=order, shot=key)
         if kind == 'image':
-            t = c.create_image_task(**common)
+            t = _submit(p, c, key, c.create_image_task, **common)
         else:
-            t = c.create_video_task(seconds=p.cfg['muse']['seconds'], **common)
+            t = _submit(p, c, key, c.create_video_task, seconds=p.cfg['muse']['seconds'], **common)
         p.event('muse.submit', key=key, kind=kind, task=t.get('id'))
         st = c.poll_task(kind, t['id'])
         url = (st.get('result') or {}).get('url') or st.get('url')
