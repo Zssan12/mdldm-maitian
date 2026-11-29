@@ -552,11 +552,9 @@ body::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;bac
 .pips{display:inline-flex;gap:4px;align-items:center}.pips i{width:6px;height:26px;border-radius:3px;background:var(--fill2)}
 .pips i.on{background:linear-gradient(180deg,#34d399,#0ea5a0)}.pips.u i.on{background:linear-gradient(180deg,#38a0ff,#7c5cf6)}.pips i.bad{background:linear-gradient(180deg,#fb7185,#e11d48)}
 
-/* v10b 打磨（用户 11-29 21:00「找网上优秀的…设计项目参考 给我做的精致漂亮」；参照 Tremor 的状态格条/进度环/分段条和 Geist 的高对比配色）：选中态统一用主色、状态卡带状态点、表格图标和文字对齐、空状态不再一片白 */
+/* v10b 打磨（用户 11-29 21:00「找网上优秀的…设计项目参考 给我做的精致漂亮」；参照 Tremor 的状态格条/进度环/分段条和 Geist 的高对比配色）：选中态统一用主色、状态卡带状态点、表格图标和文字对齐 */
 .ct.on,.gp-pill.on{background:var(--pri);color:#fff;box-shadow:0 4px 12px -5px rgba(90,82,230,.7)}
 td .lg{vertical-align:middle;margin-top:-2px}
-.tile .lab::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px;background:var(--idle)}
+.tile.good .lab::before,.tile.bad .lab::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;vertical-align:1px}
 .tile.good .lab::before{background:var(--ok);box-shadow:0 0 0 3px var(--good-bg)}.tile.bad .lab::before{background:var(--bad);box-shadow:0 0 0 3px var(--crit-bg)}
 .tile.bad{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--crit-line)}.tile.bad .val{color:var(--crit)}
-.empty::before{content:"";display:block;width:34px;height:34px;margin:0 auto 10px;border-radius:11px;background:var(--fill);box-shadow:inset 0 0 0 1.5px var(--line2);-webkit-mask:none}
-.empty{flex-direction:column}
