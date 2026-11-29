@@ -1,5 +1,5 @@
 // z家总览的三张卡：「要你动手」「花了多少钱」「片子做到哪了」，以及平台号登录快过期时推 Discord。
-// 只读：CCBagB 各号资料夹里的登录凭证到期时间、桥的任务板、Colab 命令行余额、生图生视频接口用量、
+// 只读：CCBagB 各号资料夹里的登录凭证到期时间、桥的任务板、Colab 命令行余额、Flow 命令行积分余额、生图生视频接口用量、
 // Colab 团队队列、z家 自己的发布记录。拿不到的数显示「未接入」，不编。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -162,13 +162,44 @@ async function mediaApiUsage(now) {
     return { usedUsd: Number.isFinite(+u?.total_usage) ? +u.total_usage / 100 : null, unlimited: !!tok.unlimited_quota };
   } catch (e) { return { error: '接口没连上：' + e.message }; }
 }
+const FLOW_URL = 'https://labs.google/fx/tools/flow';
+const GFLOW_TIMEOUT_MS = 25000;   // 来源：实测 gflow credits list --json 约 9.4 秒返回（经代理走页面读取），留余量
+const runRaw = (cmd, args, opts = {}) => new Promise((ok) => execFile(cmd, args, { timeout: GFLOW_TIMEOUT_MS, ...opts }, (e, out, err) => ok({ ok: !e, stdout: String(out || ''), stderr: String(err || '') })));
+// Google Flow：本机 gflow-cli 只读查各已存账号积分（--lease-wait 0：正生视频占着配置时不阻塞等待）
+export function parseFlowCredits(raw, now = Date.now()) {
+  let d = null;
+  try { d = JSON.parse(String(raw || '').trim()); } catch {}
+  if (!d || typeof d !== 'object') return { href: FLOW_URL, error: '读不到积分（gflow 命令行没返回）' };
+  if (d.status === 'fail' || d.error) {
+    const cls = d.error?.class || '';
+    const msg = cls === 'ProfileLockedError' ? 'Flow 正在生视频，稍后再读' : (d.error?.title || 'Flow 积分读取失败');
+    return { href: FLOW_URL, error: msg };
+  }
+  const list = Array.isArray(d.profiles) ? d.profiles : [];
+  if (!list.length) return { href: FLOW_URL, error: 'gflow 里还没有已登录账号' };
+  const accounts = list.map((p) => {
+    const label = p.profile || p.email || '主号';
+    if (!p.authenticated || typeof p.credits !== 'number' || !Number.isFinite(p.credits)) {
+      return { label, email: p.email || '', error: p.error || 'Flow 登录态已失效' };
+    }
+    const balance = p.credits;
+    return { label, email: p.email || '', balance, ...monthUsed(`flow:${p.profile || p.email || 'default'}`, balance, now) };
+  });
+  return { href: FLOW_URL, accounts };
+}
+export async function flowCredits(now = Date.now(), execGflow = () => runRaw('gflow', ['--lease-wait', '0', 'credits', 'list', '--json'])) {
+  const r = await execGflow();
+  if (!r || (!r.stdout && !r.ok)) return { href: FLOW_URL, error: '读不到积分（gflow 命令行连不上或超时）' };
+  return parseFlowCredits(r.stdout, now);
+}
 let SPEND = { at: 0, v: null };
 const SPEND_TTL = 60 * 60e3;   // 来源：用户 11-29「colab之类的没必要10min一读吧」，改成一小时一读；只在有人打开总览时才读
-export async function spendData(homes, now = Date.now()) {
-  if (SPEND.v && now - SPEND.at < SPEND_TTL) return SPEND.v;
-  const [colab, api] = await Promise.all([colabBalances(homes, now), mediaApiUsage(now)]);
-  SPEND = { at: now, v: { at: new Date(now).toISOString(), colab, api, flow: { error: '未接入：Flow 没有程序接口，积分只在 Flow 网页里看', href: 'https://labs.google/fx/tools/flow' } } };
-  return SPEND.v;
+export async function spendData(homes, now = Date.now(), opts = {}) {
+  if (SPEND.v && now - SPEND.at < SPEND_TTL && !opts.readFlow) return SPEND.v;
+  const [colab, api, flow] = await Promise.all([colabBalances(homes, now), mediaApiUsage(now), flowCredits(now, opts.readFlow)]);
+  const v = { at: new Date(now).toISOString(), colab, api, flow };
+  if (!opts.readFlow) SPEND = { at: now, v };
+  return v;
 }
 
 // ---- 片子做到哪了 ----

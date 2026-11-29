@@ -364,7 +364,7 @@ function todoCard(T) {
   const note = T.waiting == null ? '<div class="qnote">任务板读不到，等你拍板的活没列上</div>' : '';
   return `<div class="panel mc td s3${n ? ' red' : ''}" id="sec-todo"><div class="nm"><b>要你动手</b>${n ? `<span class="cnt">${n}</span>` : ''}<small>${n ? '点一行去处理' : ''}${T.warnDays ? `${n ? ' · ' : ''}登录提前 ${T.warnDays} 天提醒` : ''}</small></div>${n ? groups.map(([h, rows]) => `<div class="td-g">${h}</div>${rows.join('')}`).join('') : '<div class="td-ok">✓ 现在没有要你动手的事</div>'}${note}</div>`;
 }
-// 「额度」三张卡：云端花费（Colab 积分、生图生视频、Flow）、AI 订阅、服务器流量；环一律画剩余
+// 「额度」三张卡：云端花费（Colab 积分、Flow 积分、生图生视频）、AI 订阅、服务器流量；环一律画剩余
 function quotaCards(S, G, rs) {
   const colab = !S || S.error ? [] : S.colab.map(c => {
     if (c.error) return barOff('Colab ' + c.label, c.error, c.error);
@@ -372,14 +372,24 @@ function quotaCards(S, G, rs) {
     const all = c.balance + c.used, left = all ? c.balance / all * 100 : 100;
     return leftBar('Colab ' + esc(c.label), left, `剩 ${Math.round(c.balance)} 积分<small> · 本月用 ${c.used}</small>`, `${c.label} 剩 ${c.balance} 积分，本月已用 ${c.used}（从 ${when(c.since)} 起记）`);
   });
+  const flowData = S?.flow;
+  const flowList = Array.isArray(flowData?.accounts) ? flowData.accounts : [];
+  const flowBars = !flowData ? [] : flowData.error ? [barOff('Flow', flowData.error, flowData.error)]
+    : flowList.map(f => {
+        const name = flowList.length > 1 ? `Flow ${f.label}` : 'Flow';
+        if (f.error) return barOff(name, f.error, `${f.email || f.label}：${f.error}`);
+        const all = f.balance + f.used, left = all ? f.balance / all * 100 : (f.balance > 0 ? 100 : 0);
+        return leftBar(esc(name), left, `剩 ${fmt(f.balance)} 积分<small> · 本月用 ${fmt(f.used)}</small>`, `${f.email || f.label} 剩 ${fmt(f.balance)} 积分，本月已用 ${fmt(f.used)}（从 ${when(f.since)} 起记）`);
+      });
   const a = S?.api;
   const api = !a ? barOff('生图生视频', '读不到') : a.error ? barOff('生图生视频', a.error, a.error)
     : `<div class="mrow" title="${a.unlimited ? '令牌不限额' : '有额度上限'}"><span>生图生视频</span><b>本月 $${(a.usedUsd ?? 0).toFixed(2)}<small> · ${a.unlimited ? '不限额 ∞' : '有上限'}</small></b><span class="mtr dash"></span></div>`;
-  const since = !S || S.error ? '' : (S.colab.find(c => c.since && new Date(c.since).getDate() > 1) || {}).since;
-  const flow = S?.flow ? `Flow 积分未接入：只在网页里看 · <a href="${esc(S.flow.href)}" target="_blank" rel="noopener">打开 ↗</a>` : 'Flow 积分未接入';
+  const since = !S || S.error ? '' : ([...(S.colab || []), ...flowList].find(c => c.since && new Date(c.since).getDate() > 1) || {}).since;
+  const flowLink = flowData?.href ? `<a href="${esc(flowData.href)}" target="_blank" rel="noopener">Flow 网页 ↗</a>` : '';
+  const ftParts = [since ? `从 ${esc(when(since).split(' ')[0])} 起记` : '', flowLink].filter(Boolean);
   const cloud = `<div class="panel mc q"><div class="nm"><b>云端花费</b><small>${S?.at ? `${ago(S.at)}读的 · 一小时一读` : ''}</small></div>
-    ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="qbars">${colab.join('')}${api}</div>
-    <div class="qft">${since ? `Colab 从 ${esc(when(since).split(' ')[0])} 起记 · ` : ''}${flow}</div></div>`;
+    ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="qbars">${colab.join('')}${flowBars.join('')}${api}</div>
+    ${ftParts.length ? `<div class="qft">${ftParts.join(' · ')}</div>` : ''}</div>`;
   const ai = rs.flatMap(r => r.windows.length ? r.windows.map(w => leftRing(w.left, `${esc(r.display)} ${esc(w.label)}`, w.resetIn ? `${dur(w.resetIn)}后满` : '', `${r.display} ${w.label} 剩 ${w.left}%`))
     : r.exhausted ? [leftRing(0, esc(r.display), r.cooling ? `${esc(when(r.cooling))} 恢复` : '用完', `${r.display} 额度用完${r.cooling ? '，冷却到 ' + when(r.cooling) : ''}`)] : []);
   const mute = rs.filter(r => !r.windows.length && !r.exhausted).map(r => r.display);

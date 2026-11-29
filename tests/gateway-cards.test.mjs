@@ -10,7 +10,7 @@ process.env.MAITIAN_CONFIG = path.join(tmp, 'config.json');
 process.env.MAITIAN_DB = path.join(tmp, 'hub.db');
 fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ web: { port: 0, key: 'test' }, rootPath: tmp }));
 
-const { loginExpiries, closedLoginKeys, pushLoginExpiry, waitingForUser, monthUsed, todoData, progressData, EXPIRY_WARN_DAYS } = await import('../src/gateway-cards.mjs');
+const { loginExpiries, closedLoginKeys, pushLoginExpiry, waitingForUser, monthUsed, todoData, progressData, flowCredits, parseFlowCredits, spendData, EXPIRY_WARN_DAYS } = await import('../src/gateway-cards.mjs');
 const { db } = await import('../src/db.mjs');
 test.after(() => { db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
@@ -95,4 +95,41 @@ test('片子进度：Colab 队列只列没跑完的', () => {
   assert.deepEqual(p.colabQueue.map(x => x.id), ['t-1', 't-3']);
   assert.deepEqual(p.pending, []);
   assert.equal(progressData({ queueFile: path.join(tmp, 'none.json') }).colabQueue, null);
+});
+
+test('Flow 积分：解析 gflow 余额与本月已用，失败或占锁时降级提示', async () => {
+  const okJson = JSON.stringify({
+    status: 'ok',
+    profiles: [{ profile: 'zhaixinygpt', email: 'zhaixinygpt@gmail.com', authenticated: true, credits: 25002 }],
+  });
+  const first = await flowCredits(NOW, async () => ({ ok: true, stdout: okJson }));
+  assert.equal(first.href, 'https://labs.google/fx/tools/flow');
+  assert.equal(first.accounts.length, 1);
+  assert.equal(first.accounts[0].balance, 25002);
+  assert.equal(first.accounts[0].used, 0);
+
+  const afterSpend = await flowCredits(NOW + 3600e3, async () => ({
+    ok: true,
+    stdout: JSON.stringify({ status: 'ok', profiles: [{ profile: 'zhaixinygpt', email: 'zhaixinygpt@gmail.com', authenticated: true, credits: 24984 }] }),
+  }));
+  assert.equal(afterSpend.accounts[0].balance, 24984);
+  assert.equal(afterSpend.accounts[0].used, 18);
+
+  const locked = await flowCredits(NOW, async () => ({
+    ok: false,
+    stdout: JSON.stringify({ status: 'fail', error: { class: 'ProfileLockedError', title: 'Profile is in use' } }),
+  }));
+  assert.match(locked.error, /正在生视频/);
+
+  const authBad = parseFlowCredits(JSON.stringify({
+    status: 'partial',
+    profiles: [{ profile: 'zhaixinygpt', email: 'zhaixinygpt@gmail.com', authenticated: false, credits: null, error: 'aisandbox-pa authentication failed' }],
+  }), NOW);
+  assert.match(authBad.accounts[0].error, /authentication failed/);
+
+  const timeoutErr = await flowCredits(NOW, async () => ({ ok: false, stdout: '' }));
+  assert.match(timeoutErr.error, /读不到积分/);
+
+  const sp = await spendData([], NOW + 7200e3, { readFlow: async () => ({ ok: true, stdout: okJson }) });
+  assert.equal(sp.flow.accounts[0].balance, 25002);
 });
