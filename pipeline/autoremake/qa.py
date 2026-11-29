@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import analyze as A
 from . import produce
-from .core import REA, Project, read_json, sha, write_json
+from .core import REA, Project, file_sha, read_json, sha, write_json
 from .plan import shot_spec_hash
 
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
@@ -100,8 +100,10 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -
     while True:
         cands = produce.current(p, plan, sid)
         for c in cands:
-            if c['status'] == 'ok' and c['id'] not in rec['scores']:
+            # 没打过分、或镜头文件变了（合成方法升级后重做过）就重新打分
+            if c['status'] == 'ok' and rec['scores'].get(c['id'], {}).get('clip_sha') != file_sha(Path(c['clip'])):
                 rec['scores'][c['id']] = score(p, bd, plan, sid, c, ref_emb)
+                rec['scores'][c['id']]['clip_sha'] = file_sha(Path(c['clip']))
                 p.event('qa.score', shot=sid, cand=c['id'], **rec['scores'][c['id']])
         scored = [(c, rec['scores'][c['id']]) for c in cands if c['id'] in rec['scores']]
         best = min(scored, key=lambda x: rank(x[1])) if scored else None

@@ -88,18 +88,21 @@ def sheets_of(strips: list[Path], out_dir: Path) -> list[Path]:
     return res
 
 
-def layout_of(video: Path, s: dict, meta: dict) -> list[dict]:
-    """原片逐帧图层：人物框（最大的人像连通块）+ 其余连通块（贴纸）的框。只给抠像拼贴镜用。"""
+LAYOUT_VER = 2  # 版本号：v2 人物按含皮肤最多的块选（v1 取最大块，会把大黑猫当人物）
+
+
+def layout_of(video: Path, s: dict, meta: dict) -> dict:
+    """原片逐帧图层：人物框（含皮肤最多的前景块）+ 其余前景块（贴纸）的框。只给抠像拼贴镜用。"""
     fr = A.frames(video, s['start'], s['dur'], (meta['width'], meta['height']), fps=meta['fps'])
     res = []
     area = meta['width'] * meta['height']
     for rgb in fr:
-        m = (A.person_alpha(rgb) > 0.5).astype(np.uint8)  # 0.5：分割置信度过半算前景
-        k, lab, st, _ = cv2.connectedComponentsWithStats(m)
-        comps = sorted([st[j].tolist() for j in range(1, k)], key=lambda b: -b[4])
-        comps = [c[:4] for c in comps if c[4] > MIN_BLOB * area]  # 统计行前 4 项是 x,y,w,h，第 5 项是面积
-        res.append({'person': comps[0] if comps else None, 'stickers': comps[1:]})  # 最大块当人物，其余是贴纸
-    return res
+        pm, others = A.components(rgb)
+        ys, xs = np.where(pm)
+        person = [int(xs.min()), int(ys.min()), int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)] if len(ys) else None
+        stickers = [c[:4] for c in sorted(others, key=lambda b: -b[4]) if c[4] > MIN_BLOB * area]  # 前 4 项 x,y,w,h，第 5 项面积
+        res.append({'person': person, 'stickers': stickers})
+    return {'ver': LAYOUT_VER, 'frames': res}
 
 
 def rea_methods(p: Project, video: Path) -> tuple[list[dict], dict, list[float]]:

@@ -145,10 +145,16 @@ UPSTREAM = {
 }
 
 
+# 环的做法升级（不改上游产物也要重跑）时在这里加版本号；produce v2：抠像改二值掩码、原片人物按皮肤选块
+CODE_VER = {'produce': 'composite-v2'}
+
+
 def fingerprint(p: Project, stage: str) -> str:
     files, cfg_keys = UPSTREAM[stage]
-    return sha({'files': {f: file_sha(p.a(f)) for f in files},
-                'cfg': {k: p.cfg.get(k) for k in cfg_keys}})
+    d = {'files': {f: file_sha(p.a(f)) for f in files}, 'cfg': {k: p.cfg.get(k) for k in cfg_keys}}
+    if stage in CODE_VER:
+        d['code'] = CODE_VER[stage]
+    return sha(d)
 
 
 def copy(src: Path, dst: Path) -> Path:

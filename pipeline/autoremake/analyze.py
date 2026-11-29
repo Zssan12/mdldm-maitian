@@ -126,3 +126,37 @@ def person_alpha(rgb: np.ndarray) -> np.ndarray:
     if a.shape != (h, w):
         a = cv2.resize(a, (w, h), interpolation=cv2.INTER_LINEAR)
     return np.clip(a, 0.0, 1.0)
+
+
+def person_mask(rgb: np.ndarray) -> np.ndarray:
+    """人物二值掩码：分割前景（背景置信度 < 0.5）里只留含皮肤最多的那个连通块。
+    背景置信度在纯白底上也只有 ~0.92（实测 Muse 白底帧 alpha 底噪 0.083），软 alpha 直接用会把整块底框贴上去，所以取二值。
+    选含皮肤（selfie_multiclass 第 2 类身体皮肤、第 3 类脸）最多的块，免得把原片的黑猫贴纸当人物。"""
+    mp, seg = _segmenter()
+    r = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+    cm = [np.squeeze(m.numpy_view()) for m in r.confidence_masks]
+    h, w = rgb.shape[:2]
+    if cm[0].shape != (h, w):
+        cm = [cv2.resize(m, (w, h), interpolation=cv2.INTER_LINEAR) for m in cm]
+    fg = (cm[0] < 0.5).astype(np.uint8)  # 0.5：背景置信度过半算背景
+    skin = (cm[2] + cm[3]) > 0.5
+    k, lab = cv2.connectedComponents(fg)
+    if k <= 1:
+        return np.zeros((h, w), bool)
+    scores = [(int(skin[lab == j].sum()), int((lab == j).sum()), j) for j in range(1, k)]
+    best = max(scores)[2]
+    return lab == best
+
+
+def components(rgb: np.ndarray) -> tuple[np.ndarray, list[list[int]]]:
+    """(人物掩码, 其余前景连通块的 [x,y,w,h,面积])，给原片图层用。"""
+    pm = person_mask(rgb)
+    mp, seg = _segmenter()
+    r = seg.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+    bg = np.squeeze(r.confidence_masks[0].numpy_view())
+    h, w = rgb.shape[:2]
+    if bg.shape != (h, w):
+        bg = cv2.resize(bg, (w, h), interpolation=cv2.INTER_LINEAR)
+    other = ((bg < 0.5) & ~pm).astype(np.uint8)  # 0.5 同上
+    k, lab, st, _ = cv2.connectedComponentsWithStats(other)
+    return pm, [st[j].tolist() for j in range(1, k)]

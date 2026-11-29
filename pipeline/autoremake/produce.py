@@ -181,11 +181,25 @@ def _fit(img: np.ndarray, w: int, h: int) -> np.ndarray:
     return cv2.resize(img, (max(1, int(iw * k)), max(1, int(ih * k))), interpolation=cv2.INTER_AREA)
 
 
+COMPOSITE_VER = 2  # 版本号：v2 人物用二值掩码只留人物块（v1 软 alpha 把白底框一起贴上）
+
+
+def layout(plan: dict, shot: dict) -> list[dict]:
+    """原片逐帧图层；拆解环存的是旧版本就按现版本重算（只是量原片位置，不涉及生成）。"""
+    from .breakdown import LAYOUT_VER, layout_of
+    d = read_json(Path(shot['layout']))
+    if not isinstance(d, dict) or d.get('ver') != LAYOUT_VER:
+        bd = read_json(Path(shot['layout']).parents[2] / 'artifacts' / 'breakdown.json')  # 图层在 <workdir>/work/layout/
+        d = layout_of(Path(bd['source']['video']), shot, bd['source'])
+        write_json(Path(shot['layout']), d)
+    return d['frames']
+
+
 def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path) -> Path:
     """按原片逐帧图层摆：贴纸放原片贴纸的位置，Muse 人物抠出来按原片人物框的高度和位置摆。"""
     o = plan['output']
     W, H, fps = o['width'], o['height'], o['fps']
-    lay = read_json(Path(shot['layout']))
+    lay = layout(plan, shot)
     stickers = _sticker_imgs(plan)
     person_frames = A.frames(raw, offset, shot['dur'], fps=fps) if raw else []
     out_frames, prev = [], []
@@ -204,10 +218,10 @@ def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path
         prev = cur
         if L['person'] is not None and len(person_frames):
             rgb = person_frames[min(i, len(person_frames) - 1)]
-            a = A.person_alpha(rgb)
-            ys, xs = np.where(a > 0.5)  # 0.5：分割置信度过半算人物
+            m = A.person_mask(rgb)
+            ys, xs = np.where(m)
             if len(ys):
-                crop = np.dstack([rgb, (a * 255).astype(np.uint8)])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+                crop = np.dstack([rgb, m.astype(np.uint8) * 255])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
                 px, py, pw, ph = L['person']
                 k = ph / crop.shape[0]
                 crop = cv2.resize(crop, (max(1, int(crop.shape[1] * k)), max(1, int(ph))), interpolation=cv2.INTER_AREA)
@@ -237,7 +251,8 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
     cid = stale[-1]['id'] if stale else f'c{len(cands) + 1:02d}'
     d = p.assets / 'shots' / sid / cid
     d.mkdir(parents=True, exist_ok=True)
-    cand = {'id': cid, 'spec_hash': spec, 'status': 'running', 'note': note, 'route': shot['route']}
+    cand = {'id': cid, 'spec_hash': spec, 'status': 'running', 'note': note, 'route': shot['route'],
+            'composite_ver': COMPOSITE_VER}
     _update_manifest(p, sid, cand, spec)
     try:
         if shot['route'] == 'graphics':
@@ -272,8 +287,25 @@ def current(p: Project, plan: dict, sid: str) -> list[dict]:
     return [c for c in manifest(p)['shots'].get(sid, {}).get('candidates', []) if c['spec_hash'] == spec]
 
 
+def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
+    """合成方法升级后，用已有的 Muse 原片重做合成（不重新生成）。"""
+    shot = plan['shots'][sid]
+    out = Path(cand['clip'])
+    if shot['route'] == 'muse_cutout_composite':
+        composite(plan, shot, Path(cand['raw']), cand['window'], out)
+    elif shot['route'] == 'graphics':
+        composite(plan, shot, None, 0.0, out)
+    cand['composite_ver'] = COMPOSITE_VER
+    _update_manifest(p, sid, cand, cand['spec_hash'])
+    p.event('produce.recomposite', shot=sid, cand=cand['id'])
+
+
 def run_stage(p: Project) -> str:
     plan = read_json(p.a('production_plan.json'))
+    old = [(sid, c) for sid in plan['shots'] for c in current(p, plan, sid)
+           if c['status'] == 'ok' and c.get('composite_ver') != COMPOSITE_VER]
+    with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
+        list(ex.map(lambda x: recomposite(p, plan, *x), old))
     todo = [sid for sid in plan['shots'] if not any(c['status'] == 'ok' for c in current(p, plan, sid))]
     p.event('produce.todo', shots=todo, skipped=[s for s in plan['shots'] if s not in todo])
     with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
