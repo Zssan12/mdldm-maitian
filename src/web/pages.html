@@ -1425,7 +1425,7 @@ function rmCard(t) {
   const pubState = !pub ? '' : pub.episode ? `<div class="rm-ok">✅ 已进发布队列：<a href="/p#/ep/${encodeURIComponent(pub.episode)}">去这一期</a>，国内平台填完停在平台上等你点发布</div>`
     : pub.confirmed ? '<div class="rm-ok">⏳ 已确认，正在登记进发布队列</div>'
     : !t.group ? '<button type="button" class="btn pri rm-confirm" disabled>确认发布</button><span class="fine">先在上面选发到哪个分组</span>'
-    : `<button type="button" class="btn pri rm-confirm" data-rm-confirm="${t.id}" ${t.running ? 'disabled' : ''}>确认发布</button><span class="fine">点了才登记进发布队列；没点不会往任何平台发</span>`;
+    : `<button type="button" class="btn pri rm-confirm" data-rm-confirm="${t.id}" ${t.running ? 'disabled' : ''}>确认发布</button><span class="fine">点了先出 1080 高清、留一份上云，再登记进发布队列；没点不会往任何平台发</span>`;
   // 发到哪个号：选分组，下面列这个分组里这条片会发的号（发出去以后只显示，不能再改）
   const grp = (RM.groups || []).find(g => g.id === t.group);
   const locked = !!(pub?.episode || pub?.confirmed);
@@ -1439,10 +1439,10 @@ function rmCard(t) {
     <div class="rm-head"><div><a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>
       <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''} · 发到 ${(RM.groups || []).find(g => g.id === t.group)?.name ? `「${esc((RM.groups || []).find(g => g.id === t.group).name)}」` : '<em class="bad">还没选分组</em>'}</div></div>
       <div class="rm-state"><span class="rm-chip ${tc}">${t.running ? '⏳ ' : ''}${esc(tl)}</span>${t.running ? '' : `<button type="button" class="btn" data-rm-run="${t.id}">继续跑</button>`}</div></div>
-    <div class="rm-detail">${esc(t.detail || '')}</div>
+    <div class="rm-detail">${esc(t.running && t.stages.find(s => s.status === 'running')?.note ? `流水线在跑：${t.stages.find(s => s.status === 'running').note}` : t.detail || '')}</div>
     ${stepper}
     ${t.files.final || pub ? `<div class="rm-pub">${t.files.final ? `<video class="rm-video" src="${rmFile(t, 'final')}" controls playsinline preload="metadata" ${t.files.cover ? `poster="${rmFile(t, 'cover')}"` : ''}></video>` : ''}
-      <div class="rm-pubside">${target}<b>发布素材</b>${pub ? copy : '<div class="fine">剪辑完成后自动写标题、正文、话题，截封面</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
+      <div class="rm-pubside">${target}<b>发布素材</b>${pub ? copy : '<div class="fine">剪辑完成后自动写标题、正文、话题，截封面</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size)}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">看高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ' · 还没上云'}</div>` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
     ${qa}${fb}</div>`;
 }
 function vRemake() {
