@@ -76,9 +76,11 @@ test('本月已用：本月第一次读数做底，充值后从充值后重记',
 
 test('要你动手：没登录/没确认的号、停用的不算；Muse 待登录列出', async () => {
   const t = await todoData({ platforms: [{ id: 'xhs', name: '小红书', state: 'out' }, { id: 'x', name: 'X', state: 'unknown' }, { id: 'yt', name: 'YouTube', state: 'out', disabled: true }, { id: 'b', name: 'B站', state: 'ok' }],
-    museQuota: [{ label: 'Muse-1', loginState: 'ok' }, { label: 'Muse-2', loginState: 'not_logged_in', loginLabel: '未登录' }], boardFile: path.join(tmp, 'none') });
+    museQuota: [{ label: 'Muse-1', loginState: 'ok' }, { slot: 2, label: 'Muse-2', loginState: 'not_logged_in', loginLabel: '未登录' }], boardFile: path.join(tmp, 'none') });
   assert.deepEqual(t.logins.map(x => x.id), ['xhs', 'x']);
   assert.deepEqual(t.muse.map(x => x.name), ['Muse-2']);
+  // 带号位给「重新登录」按钮用；兜底链接落到系统页 Muse 区块，不落流量页（用户 11-29）
+  assert.deepEqual(t.muse.map(x => [x.slot, x.href]), [[2, '/p#/system#muse-accounts']]);
   assert.equal(t.waiting, null);
 });
 

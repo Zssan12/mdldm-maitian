@@ -105,7 +105,7 @@ export async function todoData({ platforms = [], museQuota = null, boardFile } =
   const flow = !g.length ? { state: 'out', reason: 'CCBagB 里找不到 Google 登录' }
     : g.every(r => r.state === 'expired') ? { state: 'out', reason: 'Google 登录已过期' }
     : !g.some(r => r.state === 'ok') ? { state: 'soon', reason: `Google 登录还剩 ${Math.max(...g.map(r => r.daysLeft))} 天` } : null;
-  const muse = (museQuota || []).filter(a => a.loginState === 'not_logged_in' || a.loginState === 'pending_login').map(a => ({ id: a.label, name: a.label, reason: a.loginLabel || '待登录', href: '/p#/system' }));
+  const muse = (museQuota || []).filter(a => a.loginState === 'not_logged_in' || a.loginState === 'pending_login').map(a => ({ id: a.label, slot: a.slot, name: a.label, reason: a.loginLabel || '待登录', href: '/p#/system#muse-accounts' }));
   return {
     logins, expiring, muse,
     flow: flow && { ...flow, href: 'https://labs.google/fx/tools/flow' },

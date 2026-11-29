@@ -433,3 +433,8 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 .bd-remake{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0}.bd-out summary{cursor:pointer;color:var(--accent);font-size:13px}
 .bd-md{font-size:13px;line-height:1.6;overflow-wrap:anywhere}.bd-md h4{margin:12px 0 4px}.bd-md table{font-size:12px}
 .bd-md td{white-space:normal;vertical-align:top;min-width:3em}.bd-md td:nth-child(3){min-width:18em}
+/* Muse 重新登录（用户 11-29「怎么重新登录」）：按钮小而轻，跟在登录状态后面 */
+.muse-login-cell{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.btn.sm{padding:3px 10px;font-size:11.5px;line-height:1.5}
+.mbk-act{gap:8px;align-items:center}
+.mbk-act select{font:inherit;font-size:12.5px;padding:5px 8px;border-radius:9px;border:1px solid var(--line,rgba(0,0,0,.08));background:var(--bg);color:var(--t1)}

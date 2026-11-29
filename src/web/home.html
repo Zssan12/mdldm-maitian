@@ -42,7 +42,7 @@
 .mq-h{display:flex;align-items:baseline;gap:8px;margin-bottom:2px}.mq-h b{font-size:12.5px;font-weight:600;color:var(--t1)}.mq-h small{margin-left:auto;font-size:11px;color:var(--t3);white-space:nowrap}
 .mq-row{display:grid;grid-template-columns:46px minmax(0,1fr) auto;align-items:center;gap:10px;font-size:11.5px;color:var(--t2)}
 .mq-bar{display:block;height:4px;border-radius:99px;background:rgba(0,0,0,.06);overflow:hidden}.mq-bar>i{display:block;height:100%;border-radius:99px;background:var(--good)}.mq-bar>i.mid{background:#ff9f0a}.mq-bar>i.low{background:var(--crit)}
-.mq-row b{font-size:11.5px;font-weight:600;color:var(--t1);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mq-row b small{font-weight:400;color:var(--t3);margin-left:6px;display:inline-block;min-width:24px}.mq-row b.low{color:var(--crit)}.mq-row b.mq-none{font-weight:400;color:var(--t3)}
+.mq-row b{font-size:11.5px;font-weight:600;color:var(--t1);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}.mq-row b small{font-weight:400;color:var(--t3);margin-left:6px;display:inline-block;min-width:24px}.mq-row b.low{color:var(--crit)}.mq-row b.mq-none{font-weight:400;color:var(--t3)}.mq-row .mq-out{color:var(--crit);font-size:11.5px}
 .svc .sub{font-size:12px;color:var(--t3);line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:-4px}.svc .nm .chip{margin-left:auto}.svc .qrow .qnote{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gw-empty{font-size:13px;color:var(--t3);padding:14px 18px}
 .td{gap:0;padding-top:12px;padding-bottom:6px}.td.red{box-shadow:var(--shadow),inset 0 0 0 1.5px rgba(255,159,10,.6)}
@@ -113,9 +113,13 @@ function serviceCard(s) {
     ${s.error ? `<div class="qnote red" title="${esc(s.error)}">${esc(s.error)}</div>` : ''}
     ${s.href ? `<div class="ft"><span></span><a href="${esc(s.href)}">打开 ›</a></div>` : ''}</div>`;
 }
+// Muse 掉登录的号直接给「重新登录」（用户 11-29「现在z家这个大网关没有能重新登录的选项」）：存了密码就自动登，没存就在 Mac mini 上打开登录窗口
+const MUSE_OUT = new Set(['not_logged_in', 'pending_login']);   // 沿用 gateway-cards.mjs todoData 判 Muse 待登录的两种状态
+const reloginBtn = (slot) => `<button type="button" class="btn sm" data-muse-relogin="${esc(slot)}">重新登录</button>`;
 function museQuotaHTML(list) {
   if (!list) return '<div class="mq"><div class="mq-h"><b>每个号额度</b></div><div class="qnote">读不到账号池额度</div></div>';
   const rows = list.map(a => {
+    if (MUSE_OUT.has(a.loginState)) return `<div class="mq-row"><span>${esc(a.label)}</span><span class="mq-out">${esc(a.loginLabel || '掉登录')}</span>${reloginBtn(a.slot)}</div>`;
     if (!a.bonusLeft) return `<div class="mq-row"><span>${esc(a.label)}</span><i class="mq-bar"></i><b class="mq-none">还没读到</b></div>`;
     const left = a.bonusUsedPct == null ? 100 : Math.max(0, 100 - a.bonusUsedPct);
     return `<div class="mq-row" title="${esc(a.label)} 赠送剩 ${esc(a.bonusLeft)}${a.bonusUsedPct != null ? '，用了 ' + a.bonusUsedPct + '%' : ''}"><span>${esc(a.label)}</span><i class="mq-bar"><i class="${tone(left)}" style="width:${left}%"></i></i><b class="${left <= 10 ? 'low' : ''}">${esc(a.bonusLeft)}${a.bonusUsedPct != null ? `<small>${a.bonusUsedPct}%</small>` : ''}</b></div>`;
@@ -149,7 +153,8 @@ function todoCard(T) {
     ...(unk.length ? [row('没确认', '', `${unk.length} 个号这次体检没确认登录`, unk.map(p => p.name).join('、'), '/p#/system', '去看看')] : []),
     ...(T.expiring || []).map(r => row(r.state === 'expired' ? '已过期' : `剩 ${Math.max(0, r.daysLeft)} 天`, r.state === 'expired' ? 'bad' : 'busy', r.name, `登录 ${when(r.expiresAt)} 到期`, r.href, '去登录'))];
   if (lg.length) groups.push(['平台号', lg]);
-  const tools = [...(T.muse || []).map(a => row('待登录', 'bad', a.name, a.reason, a.href, '去登录')), ...(T.flow ? [row(T.flow.state === 'out' ? '要登录' : '快过期', T.flow.state === 'out' ? 'bad' : 'busy', 'Google Flow', T.flow.reason, T.flow.href, '去登录')] : [])];
+  const museRow = (a) => `<div class="td-row"><span class="chip bad">待登录</span><span class="p"><b>${esc(a.name)}</b>${a.reason ? `<small>${esc(a.reason)}</small>` : ''}</span>${a.slot ? reloginBtn(a.slot) : `<a href="${esc(a.href)}">去看看 ›</a>`}</div>`;
+  const tools = [...(T.muse || []).map(museRow), ...(T.flow ? [row(T.flow.state === 'out' ? '要登录' : '快过期', T.flow.state === 'out' ? 'bad' : 'busy', 'Google Flow', T.flow.reason, T.flow.href, '去登录')] : [])];
   if (tools.length) groups.push(['Muse / Flow', tools]);
   const n = groups.reduce((a, g) => a + g[1].length, 0);
   const note = T.waiting == null ? '<div class="qnote">任务板读不到，等你拍板的活没列上</div>' : '';
@@ -214,6 +219,16 @@ async function load() {
     O = o; G = g; render();
   } catch (e) { if (!G) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上 z家 服务（${esc(e.message)}）</div>`; }
 }
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-muse-relogin]');
+  if (!b) return;
+  b.disabled = true; b.textContent = '登录中…';
+  try {
+    const r = await fetch('/api/muse-relogin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slot: Number(b.dataset.museRelogin) }) });
+    const j = await r.json().catch(() => ({}));
+    toast(r.ok ? (j.message || '已开始重新登录') : (j.error || '重新登录失败'), 6000);
+  } catch (err) { toast(err.message); }
+});
 load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
 </script>
 </body>
