@@ -146,7 +146,7 @@ UPSTREAM = {
 
 
 # 环的做法升级（不改上游产物也要重跑）时在这里加版本号；produce v2：抠像改二值掩码、原片人物按皮肤选块
-CODE_VER = {'produce': 'composite-v7', 'qa': 'face-on-raw-v3', 'plan': 'framing-v4-endpose'}
+CODE_VER = {'produce': 'composite-v7', 'qa': 'face-id-whole-clip-v4', 'plan': 'framing-v4-endpose'}
 
 
 def fingerprint(p: Project, stage: str) -> str:

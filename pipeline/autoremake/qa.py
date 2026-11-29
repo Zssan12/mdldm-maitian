@@ -23,7 +23,10 @@ from .core import REA, Project, file_sha, read_json, sha, write_json
 from .plan import shot_spec_hash
 
 # 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v2：人脸缩到长边 320 检、合成镜量 Muse 原片那段
-SCORE_VER = 'face-on-raw-v3'  # v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
+SCORE_VER = 'face-id-whole-clip-v4'  # v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
+
+# 来源：记忆 muse-neutral-face-lock 第 5 步「全程 2fps 抽脸部帧」核脸
+ID_FPS = 2
 
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
 # 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
@@ -66,13 +69,17 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
         # 人脸和表情只量拆解表判为「该有正脸」的镜（原片过半帧检得到脸）；背影、正顶小人不量。
         # 抠像合成镜量 Muse 原片里用到的那一段：合成为对齐原片景别会把大脸裁到画面外（s10 原片脸占满右半），
         # 人是不是同一个、表情做没做到是 Muse 出的人决定的；摆得对不对归合成尺和构图分管
-        ff = fr  # 量脸和表情的帧；合成尺下面仍量成片镜头 fr
+        ff = fr  # 量表情的帧；合成尺下面仍量成片镜头 fr
+        idf = fr  # 量是不是同一个人的帧
         if shot['route'] == 'muse_cutout_composite' and cand.get('raw') and cand.get('window') is not None:
             ff = A.frames(Path(cand['raw']), cand['window'], shot['dur'])
-        embs = [A.face_embed(f) for f in ff]
+            # 身份量整条 Muse 片：用到的那段常是贴脸鱼眼大特写（s10 c12/c13 那段脸歪着占满画面、YuNet 0/7 检不到，
+            # 同一条片开头 6/7 检得到）；一条片里是同一个人，量全程才知道像不像
+            idf = A.frames(Path(cand['raw']), 0, A.ffprobe_duration(Path(cand['raw'])), fps=ID_FPS)
+        embs = [A.face_embed(f) for f in idf]
         cos = [A.face_cos(ref_emb, e) for e in embs if e is not None]
         res['face_cos'] = round(statistics.median(cos), 3) if cos else None
-        res['face_frames'] = f'{len(cos)}/{len(ff)}'
+        res['face_frames'] = f'{len(cos)}/{len(idf)}'
         target = shot.get('expr_target')
         got = A.peaks(A.expr_series(ff))
         res['expr_peaks'] = got

@@ -35,6 +35,12 @@ def _src_fps(video: Path) -> float:
     return _fps_cache[k]
 
 
+def ffprobe_duration(video: Path) -> float:
+    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(video)],
+                       capture_output=True, text=True, check=True)
+    return float(r.stdout.strip())
+
+
 def frames(video: Path, start: float, dur: float, size: tuple[int, int] | None = None,
            fps: float = SAMPLE_FPS) -> np.ndarray:
     """返回 RGB 帧数组 (n,h,w,3)，按帧号精确取 [start, start+dur) 里的源帧，再按 fps 等间隔抽。
