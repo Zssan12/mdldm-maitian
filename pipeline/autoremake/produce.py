@@ -31,6 +31,18 @@ def _muse():
     return mlc
 
 
+def _is_muse_infra_error(e: Exception) -> bool:
+    """MuseBridge 服务或共用浏览器掉线是生产线暂停，不是镜头质量问题；错误码和文案照 MuseBridge tasks.json 04:47 实测。"""
+    text = str(e)
+    code = getattr(e, 'code', '') or ''
+    category = getattr(e, 'category', '') or ''
+    if category in ('network', 'rate_limit') or code in ('local_service_unavailable', 'timeout', 'internal_error'):
+        return True
+    return any(x in text for x in (
+        '当前没有可用 Muse 账号槽位', 'muse.ai 页面加载或网关就绪超时', 'ERR_CONNECTION_CLOSED',
+        'MCP socket', 'MCPError', 'ccbag-browser MCP socket unavailable'))
+
+
 def manifest(p: Project) -> dict:
     return read_json(p.a('asset_manifest.json'), {'schema': 'autoremake.asset_manifest.v1', 'shots': {}})
 
@@ -338,6 +350,10 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
     except Exception as e:
         cand['status'] = 'failed'
         cand['error'] = f'{type(e).__name__}: {str(e)[:400]}'
+        if _is_muse_infra_error(e):
+            _update_manifest(p, sid, cand, spec)
+            p.event('produce.candidate', shot=sid, cand=cid, status=cand['status'], error=cand.get('error'))
+            raise
     _update_manifest(p, sid, cand, spec)
     p.event('produce.candidate', shot=sid, cand=cid, status=cand['status'], error=cand.get('error'))
     return cand
