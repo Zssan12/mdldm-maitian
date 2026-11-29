@@ -514,6 +514,23 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     return proxyResults.get(`${p.host || '127.0.0.1'}:${p.port}`) || { reachable: false, latencyMs: null, error: '未探测' };
   };
 
+  const slotLastTaskError = (lastTask, bridgeSlot, quota, health) => {
+    if (lastTask?.status !== 'failed' || !lastTask.errorMessage) return '';
+    const isHealthy = !health || health === 'healthy';
+    if (isHealthy) {
+      // 账号健康且连续报错已清零（如已重新登录或恢复）时，不再把历史失败任务当作当前故障挂红字
+      if (bridgeSlot && Number(bridgeSlot.consecutive_errors ?? 0) <= 0) return '';
+      // 即使仍有连续报错计数，只要后来已成功刷新额度，说明账号与网关已恢复正常
+      const quotaAtMs = quota?.fetchedAt
+        ?? (bridgeSlot?.quota_at ? Math.round(Number(bridgeSlot.quota_at) * 1000) : null);
+      const taskAtMs = bridgeSlot?.last_finished_at
+        ? Math.round(Number(bridgeSlot.last_finished_at) * 1000)
+        : (lastTask.createdAt ? Math.round(Number(lastTask.createdAt) * 1000) : null);
+      if (quotaAtMs && taskAtMs && quotaAtMs > taskAtMs) return '';
+    }
+    return lastTask.errorMessage;
+  };
+
   // Assemble Slot 1 (CCBaga-B + MuseBridge)
   const s1Tcp = probeResultOf(slot1Proxy);
   const s1Bridge = bridgeBySlot.get(1) || null;
@@ -572,7 +589,7 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     ? (bridgeRes.error || 'MuseBridge 未响应')
     : (s1Health && s1Health !== 'healthy' && s1Bridge?.isolation_reason)
       ? s1Bridge.isolation_reason
-      : (s1LastTask?.status === 'failed' ? s1LastTask.errorMessage : '');
+      : slotLastTaskError(s1LastTask, s1Bridge, s1Quota, s1Health);
 
   const accounts = [{
     slot: 1,
@@ -747,7 +764,7 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       ? `代理 ${proxy.port} 不通（${pTcp.error}）`
       : (slotHealth !== 'healthy' && bSlot?.isolation_reason)
         ? bSlot.isolation_reason
-        : (slotLastTask?.status === 'failed' ? slotLastTask.errorMessage : '');
+        : slotLastTaskError(slotLastTask, bSlot, slotQuota, slotHealth);
 
     return {
       slot,

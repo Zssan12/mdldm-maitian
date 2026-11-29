@@ -414,3 +414,146 @@ test('readMuseJobs counts running/queued/today and hides upstream urls', () => {
   assert.ok(!/muse\.ai|18610|secret/.test(txt), txt);
   assert.equal(m.recent[0].id, 'c');
 });
+
+test('collectMuseAccountsStatus hides stale failed task error once slot is healthy and recovered', async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-muse-stale-err-'));
+  const profilesDir = path.join(tmp, 'profiles');
+  const dbPath = path.join(tmp, 'profiles.sqlite');
+  const manifestPath = path.join(tmp, 'manifest.json');
+  const tasksPath = path.join(tmp, 'tasks.json');
+  const sockPath = path.join(tmp, 'mcp.sock');
+  fs.writeFileSync(sockPath, '');
+
+  const proxy = await startTcpEchoStub();
+  const deadSrv = await startTcpEchoStub();
+  const deadPort = deadSrv.address().port;
+  await new Promise((r) => deadSrv.close(r));
+
+  const bridgeSrv = await startHttpJsonStub((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      ok: true,
+      driver: '5-account-pool',
+      busy: false,
+      slots: [
+        {
+          slot: 1,
+          busy: false,
+          health: 'healthy',
+          consecutive_errors: 0,
+          last_task_id: 'vid_s1_old',
+          last_task_status: 'failed',
+          last_finished_at: 1795916000,
+          quota: { plan: 'Free plan', additional_left: '30B tokens left', fetched_at: 1795922000 },
+        },
+        {
+          slot: 2,
+          busy: false,
+          health: 'healthy',
+          consecutive_errors: 0,
+          last_task_id: 'vid_s2_old',
+          last_task_status: 'failed',
+          last_finished_at: 1795916833,
+          quota: { plan: '免费版', additional_left: '剩余 10 亿个口令', fetched_at: 1795922916 },
+          quota_at: 1795922916,
+        },
+        {
+          slot: 3,
+          busy: false,
+          health: 'healthy',
+          consecutive_errors: 1,
+          last_task_id: 'vid_s3_recent',
+          last_task_status: 'failed',
+          last_finished_at: 1795925000,
+          quota: { plan: 'Free plan', additional_left: '1B tokens left', fetched_at: 1795919000 },
+          quota_at: 1795919000,
+        },
+        {
+          slot: 4,
+          busy: false,
+          health: 'healthy',
+          consecutive_errors: 1,
+          last_task_id: 'vid_s4_refreshed',
+          last_task_status: 'failed',
+          last_finished_at: 1795916000,
+          quota: { plan: 'Free plan', additional_left: '1B tokens left', fetched_at: 1795922000 },
+          quota_at: 1795922000,
+        },
+        {
+          slot: 5,
+          busy: false,
+          health: 'auth_expired',
+          isolation_reason: '登录已过期',
+          consecutive_errors: 0,
+          last_task_id: 'vid_s5_fail',
+          last_task_status: 'failed',
+          last_finished_at: 1795922000,
+        },
+      ],
+    }));
+  });
+
+  const db = makeAliasmodeDb(dbPath, profilesDir);
+  for (const s of [2, 3, 4, 5]) {
+    const port = s === 5 ? deadPort : proxy.address().port;
+    db.prepare('INSERT INTO profiles (id, engine, name, proxy_json, cookies_json, last_open_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(`prof-${s}`, 'chromium', `Muse-${s}`, JSON.stringify({ type: 'http', host: '127.0.0.1', port }), JSON.stringify([{ domain: '.muse.ai', name: 'hatch_sess' }]), 1795850000, s);
+  }
+  db.close();
+
+  fs.writeFileSync(manifestPath, JSON.stringify({
+    accounts: [
+      { slot: 1, name: 'Muse-1', env: 'ccbag', proxyPort: proxy.address().port },
+      { slot: 2, name: 'Muse-2', env: 'aliasmode', profileId: 'prof-2', proxyPort: proxy.address().port },
+      { slot: 3, name: 'Muse-3', env: 'aliasmode', profileId: 'prof-3', proxyPort: proxy.address().port },
+      { slot: 4, name: 'Muse-4', env: 'aliasmode', profileId: 'prof-4', proxyPort: proxy.address().port },
+      { slot: 5, name: 'Muse-5', env: 'aliasmode', profileId: 'prof-5', proxyPort: deadPort },
+    ],
+  }));
+
+  fs.writeFileSync(tasksPath, JSON.stringify({
+    vid_s1_old: { id: 'vid_s1_old', object: 'video', status: 'failed', slot: 1, created_at: 1795915900, error: { message: '旧超时错误1' } },
+    vid_s2_old: { id: 'vid_s2_old', object: 'video', status: 'failed', slot: 2, created_at: 1795916750, error: { message: 'muse.ai 页面加载或网关就绪超时' } },
+    vid_s3_recent: { id: 'vid_s3_recent', object: 'video', status: 'failed', slot: 3, created_at: 1795924900, error: { message: '刚刚失败的超时' } },
+    vid_s4_refreshed: { id: 'vid_s4_refreshed', object: 'video', status: 'failed', slot: 4, created_at: 1795915900, error: { message: '刷新额度前的超时' } },
+    vid_s5_fail: { id: 'vid_s5_fail', object: 'video', status: 'failed', slot: 5, created_at: 1795921900, error: { message: '任务失败' } },
+  }));
+
+  t.after(async () => {
+    for (const s of [proxy, bridgeSrv]) await new Promise((r) => s.close(r));
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  const res = await collectMuseAccountsStatus({}, {
+    manifestPath,
+    aliasmodeDbPath: dbPath,
+    aliasmodeProfilesDir: profilesDir,
+    aliasmodeApiUrl: 'http://127.0.0.1:65511',
+    bridgeUrl: `http://127.0.0.1:${bridgeSrv.address().port}`,
+    bridgeTasksPath: tasksPath,
+    ccbagSockPath: sockPath,
+  });
+
+  assert.equal(res.accounts[0].error, '');
+  assert.equal(res.accounts[1].error, '');
+  assert.equal(res.accounts[2].error, '刚刚失败的超时');
+  assert.equal(res.accounts[3].error, '');
+  assert.match(res.accounts[4].error, /不通/);
+
+  // Verify board.html shows bonus quota instead of stale error for Muse-2
+  const boardSrc = [...fs.readFileSync(path.join(ROOT, 'src/web/board.html'), 'utf8').matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+    .map(x => x[1]).join('\n').replace(/^load\(\); setInterval[^\n]*/m, '');
+  const bCtx = vm.createContext({
+    console, Date, URLSearchParams, innerWidth: 1300, performance, requestAnimationFrame() {},
+    matchMedia: () => ({ matches: false }), setInterval() {}, clearInterval() {}, addEventListener() {},
+    location: { search: '' },
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    document: { querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, body: { classList: { add() {} } } },
+  });
+  vm.runInContext(boardSrc, bCtx);
+  bCtx.__testMuse = res;
+  const html = vm.runInContext('museSectionHTML(__testMuse)', bCtx);
+  assert.doesNotMatch(html, /muse\.ai 页面加载或网关就绪超时/);
+  assert.match(html, /赠送剩 10 亿/);
+  assert.match(html, /最近失败/);
+});

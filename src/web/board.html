@@ -432,7 +432,7 @@ function museQuotaText(a) {
     if (qp.length) parts.push(qp.join(' · '));
   }
   if (a.lastTask && a.workState !== 'busy') {
-    const st = a.lastTask.status === 'completed' ? '已完成' : a.lastTask.status === 'running' ? '生成中' : a.lastTask.status;
+    const st = a.lastTask.status === 'completed' ? '已完成' : a.lastTask.status === 'running' ? '生成中' : a.lastTask.status === 'failed' ? '失败' : a.lastTask.status;
     parts.push(`最近${st}${a.lastTask.createdAt ? ' ' + museTime(a.lastTask.createdAt * 1000) : ''}`);
   }
   if (parts.length) return esc(parts.join(' · '));
