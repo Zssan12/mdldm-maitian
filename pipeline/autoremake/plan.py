@@ -108,6 +108,10 @@ def build(p: Project) -> dict:
     shots = {}
     for s in bd['shots']:
         t = {k: clean(v, forbidden) for k, v in (s.get('table') or {}).items()}
+        # 「结束姿态→下一镜」只取这一镜的结束姿态：后半句写的是下一镜的内容，写进提示词 Muse 会照着做
+        # （s10 结束写「→切s11侧坐托腮」，Muse 就让她托腮，和原片 s10 手不在脸上对不上）
+        end_pose = (t.get('end_pose') or '').split('→')[0].strip()
+        keep = (t.get('keep') or '').removeprefix('复刻要点：').strip()
         if s['method'] == 'cutout_composite':
             route = 'muse_cutout_composite' if s.get('has_person') else 'graphics'
         else:
@@ -128,7 +132,7 @@ def build(p: Project) -> dict:
         video_prompt = (
             f"{ft}图1是首帧，从它开始，保持图1的服装、背景、构图和镜头透视。图2只用于锁定同一人物的脸：{ch['face_anchor']}，不采用图2的服装和背景。"
             f"{bg}。"
-            f"动作：{t.get('start_pose', '')} → {t.get('process', '')} → {t.get('end_pose', '')}。"
+            f"动作：{t.get('start_pose', '')} → {t.get('process', '')} → {end_pose}。{'必须做到：' + keep + '。' if keep else ''}"
             f"表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}眼神：{t.get('gaze', '')}。速度：{t.get('speed', '')}。"
             f"全片基调：{tone}。动作连贯自然，镜头里只有她一个人。")
         shots[s['id']] = {
