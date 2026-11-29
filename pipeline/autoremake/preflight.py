@@ -39,13 +39,14 @@ def run_preflight(p: Project) -> dict:
     st, detail = _muse()
     checks['muse'] = {'status': st if 'muse' in needs else ('degraded' if st != 'passed' else st), 'detail': detail}
     models = [A.FACE_LANDMARKER, A.MODELS / 'face_detection_yunet_2023mar.onnx',
-              A.MODELS / 'face_recognition_sface_2021dec.onnx', A.MODELS / 'selfie_multiclass_256x256.tflite']
+              A.MODELS / 'face_recognition_sface_2021dec.onnx', A.MODELS / 'selfie_multiclass_256x256.tflite',
+              A.MODELS / 'deeplab_v3.tflite']
     miss = [str(m) for m in models if not Path(m).is_file()]
-    put('models', not miss, miss or 'YuNet/SFace/FaceLandmarker/selfie 分割都在', True)
+    put('models', not miss, miss or 'YuNet/SFace/FaceLandmarker/selfie 分割/deeplab 都在', True)
     put('rea_video', Path(REA).is_file() and Path(VENV_PY).is_file(), REA, True)
-    refs = [ch['face_ref'], ch['turnaround']] + list(p.cfg.get('stickers') or [])
+    refs = [ch['face_ref'], ch['turnaround']]
     miss = [r for r in refs if not Path(r).is_file()]
-    put('references', not miss, miss or '定稿脸、三视图、贴纸都在', True)
+    put('references', not miss, miss or '定稿脸、三视图都在', True)
     gen = Path('/Users/xinyangzhai/.cc-connect-maomao/data/tools/media_generation.py')
     put('gpt_image', gen.is_file(), str(gen), 'gpt_image' in needs)
     put('tts', False, '本片没有配音；配音接 Breeze/豆包放下一期', 'tts' in needs)

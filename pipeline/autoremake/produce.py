@@ -153,14 +153,19 @@ def _encode(frames_rgb: list[np.ndarray], out: Path, fps: float) -> None:
         raise RuntimeError(f'ffmpeg 编码失败 {out}')
 
 
-def _sticker_imgs(plan: dict) -> list[np.ndarray]:
-    res = []
-    for sp in plan['stickers']:
-        im = cv2.imread(sp, cv2.IMREAD_UNCHANGED)
-        if im.shape[2] == 3:
-            im = np.dstack([im, np.full(im.shape[:2], 255, np.uint8)])
-        res.append(cv2.cvtColor(im, cv2.COLOR_BGRA2RGBA))
-    return res
+class CompositeReject(RuntimeError):
+    """Muse 人物掩码异常（碎块、面积突变），这个候选不贴，交质检按重抽处理。"""
+
+
+# 来源：拆解环 MIN_BLOB（composite_shot.py 实测原片最小一只猫约占画面 0.3%，小于 0.2% 的是碎块）
+FRAG_MIN = 0.002
+# 来源：实测 Muse 白底片相邻帧人物面积变化（15 镜 adopted 候选逐帧量，calib_composite.json），取最大正常值的约 2 倍
+MASK_JUMP = 0.35
+# 来源：原片人物块外扩 5 像素：fg_white 阈值 235 以上、253 以下的抗锯齿浅边实测 2–3 像素宽
+ORIG_GROW = 5
+# 来源：人物缩放取前后共 15 帧（30fps 下 0.5 秒）中位数：原片人物块偶尔和贴着的猫连成一块，面积单帧翻倍（calib 实测 s09 末帧），
+# 0.5 秒窗压得住；短镜（0.4–0.5 秒）等于整镜一个比例，s01 这种 3.8 秒走近的长镜仍能跟着变大
+SMOOTH = 15
 
 
 def _paste(canvas: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
@@ -174,72 +179,83 @@ def _paste(canvas: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
     canvas[y0:y1, x0:x1] = (canvas[y0:y1, x0:x1] * (1 - a) + src[..., :3] * a).astype(np.uint8)
 
 
-def _fit(img: np.ndarray, w: int, h: int) -> np.ndarray:
-    """等比缩放进 w×h 框（不拉变形）。"""
-    ih, iw = img.shape[:2]
-    k = min(w / iw, h / ih)
-    return cv2.resize(img, (max(1, int(iw * k)), max(1, int(ih * k))), interpolation=cv2.INTER_AREA)
-
-
 SEG_SIZE = 256  # 来源：selfie_multiclass_256x256 模型输入边长
-COMPOSITE_VER = 4  # v4 贴边判定留分割放大误差； v3 被裁的边贴住成片边； 版本号：v2 人物用二值掩码只留人物块（v1 软 alpha 把白底框一起贴上）
+COMPOSITE_VER = 5  # v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
 
 
-def layout(plan: dict, shot: dict) -> list[dict]:
-    """原片逐帧图层；拆解环存的是旧版本就按现版本重算（只是量原片位置，不涉及生成）。"""
-    from .breakdown import LAYOUT_VER, layout_of
-    d = read_json(Path(shot['layout']))
-    if not isinstance(d, dict) or d.get('ver') != LAYOUT_VER:
-        bd = read_json(Path(shot['layout']).parents[2] / 'artifacts' / 'breakdown.json')  # 图层在 <workdir>/work/layout/
-        d = layout_of(Path(bd['source']['video']), shot, bd['source'])
-        write_json(Path(shot['layout']), d)
-    return d['frames']
+def person_track(raw: Path, offset: float, dur: float, fps: float) -> list[tuple[np.ndarray, np.ndarray]]:
+    """Muse 片逐帧抠人物，返回 [(rgb, 掩码)]；有碎块或面积突变就抛 CompositeReject。"""
+    fr = A.frames(raw, offset, dur, fps=fps)
+    res, prev = [], None
+    for i, rgb in enumerate(fr):
+        m, rest = A.key_person(rgb)
+        area = int(m.sum())
+        tot = m.size
+        frags = [r for r in rest if r > FRAG_MIN * tot]
+        if area == 0:
+            raise CompositeReject(f'第 {i} 帧抠不到人物')
+        if frags:
+            raise CompositeReject(f'第 {i} 帧人物掩码有 {len(frags)} 块碎块')
+        if prev and abs(area - prev) / prev > MASK_JUMP:
+            raise CompositeReject(f'第 {i} 帧人物面积突变 {abs(area - prev) / prev:.0%}')
+        prev = area
+        res.append((rgb, m))
+    return res
 
 
-def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path) -> Path:
-    """按原片逐帧图层摆：贴纸放原片贴纸的位置，Muse 人物抠出来按原片人物框的高度和位置摆。"""
+def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path, video: Path | None = None) -> Path:
+    """背景 = 原片这镜逐帧画面去掉原人物（原片的猫原样保留，没有方块底和半截猫）；
+    Muse 人物按白底色键抠出，按原片人物的面积缩放、头顶和中心对齐原片人物，被 Muse 画面裁到的边贴住成片同一边。"""
     o = plan['output']
     W, H, fps = o['width'], o['height'], o['fps']
-    lay = layout(plan, shot)
-    stickers = _sticker_imgs(plan)
-    person_frames = A.frames(raw, offset, shot['dur'], fps=fps) if raw else []
-    out_frames, prev = [], []
-    for i, L in enumerate(lay):
-        canvas = np.full((H, W, 3), 255, np.uint8)
-        cur = []
-        for (x, y, w, h) in L['stickers']:
-            c = (x + w / 2, y + h / 2)
-            # 贴纸沿用上一帧最近那只的样子，免得同一只猫逐帧换图
-            free = [q for q in prev if q[1] not in [k for _, k in cur]]
-            k = min(free, key=lambda q: (q[0][0] - c[0]) ** 2 + (q[0][1] - c[1]) ** 2)[1] if free else len(cur) % max(1, len(stickers))
-            cur.append((c, k))
-            if stickers:
-                im = _fit(stickers[k % len(stickers)], w, h)
-                _paste(canvas, im, int(x + (w - im.shape[1]) / 2), int(y + (h - im.shape[0]) / 2))
-        prev = cur
-        if L['person'] is not None and len(person_frames):
-            rgb = person_frames[min(i, len(person_frames) - 1)]
-            m = A.person_mask(rgb)
+    orig = A.frames(Path(video or plan['source_video']), shot['start'], shot['dur'], (W, H), fps=fps)
+    track = person_track(raw, offset, shot['dur'], fps) if raw else []
+    layers = []
+    for rgb in orig:
+        reg = A.orig_person_region(rgb, ORIG_GROW) if raw else np.zeros(rgb.shape[:2], bool)
+        bg = rgb.copy()
+        bg[reg] = 255
+        layers.append((bg, reg))
+    # 每帧缩放比：原片人物面积 / Muse 人物面积，开方；前后平滑
+    ks = []
+    for i, (bg, reg) in enumerate(layers):
+        if not track or not reg.any():
+            ks.append(None)
+            continue
+        m = track[min(i, len(track) - 1)][1]
+        ks.append(float(np.sqrt(reg.sum() / m.sum())))
+    out_frames = []
+    for i, (bg, reg) in enumerate(layers):
+        canvas = bg.copy()
+        if ks[i] is not None:
+            win = [k for k in ks[max(0, i - SMOOTH // 2):i + SMOOTH // 2 + 1] if k is not None]
+            k = float(np.median(win))
+            rgb, m = track[min(i, len(track) - 1)]
             ys, xs = np.where(m)
-            if len(ys):
-                crop = np.dstack([rgb, m.astype(np.uint8) * 255])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
-                px, py, pw, ph = L['person']
-                k = ph / crop.shape[0]
-                crop = cv2.resize(crop, (max(1, int(crop.shape[1] * k)), max(1, int(ph))), interpolation=cv2.INTER_AREA)
-                x = int(px + pw / 2 - crop.shape[1] / 2)
-                y = int(py)
-                # Muse 人物被画面边裁到的那一边（近景、特写常见）贴住成片同一边，免得在画面中间露出一条直的断边
-                fh, fw = m.shape
-                tol = fh / SEG_SIZE  # 分割在 256 像素上做再放大，掩码边缘误差最多这么多像素
-                if ys.max() >= fh - 1 - tol:
-                    y = H - crop.shape[0]
-                if ys.min() <= tol:
-                    y = 0
-                if xs.min() <= tol:
-                    x = 0
-                if xs.max() >= fw - 1 - tol:
-                    x = W - crop.shape[1]
-                _paste(canvas, crop, x, y)
+            fh, fw = m.shape
+            # Muse 人物两边都被裁（特写）：放大到能贴满成片那个方向，免得断边露在画面中间
+            if xs.min() <= 1 and xs.max() >= fw - 2:
+                k = max(k, W / (xs.max() - xs.min() + 1))
+            if ys.min() <= 1 and ys.max() >= fh - 2:
+                k = max(k, H / (ys.max() - ys.min() + 1))
+            crop = np.dstack([rgb, m.astype(np.uint8) * 255])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+            nw, nh = max(1, int(crop.shape[1] * k)), max(1, int(crop.shape[0] * k))
+            crop = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA)
+            crop[..., 3] = cv2.GaussianBlur(crop[..., 3], (3, 3), 0)  # 边缘一像素羽化，免得锯齿
+            ry, rx = np.where(reg)
+            x = int((rx.min() + rx.max()) / 2 - nw / 2)
+            y = int(ry.min())
+            if ys.max() >= fh - 2:  # 被 Muse 画面下边裁到：贴住成片下边
+                y = H - nh
+            elif ys.min() <= 1:
+                y = 0
+            if xs.min() <= 1 and xs.max() >= fw - 2:
+                x = int((W - nw) / 2)
+            elif xs.min() <= 1:
+                x = 0
+            elif xs.max() >= fw - 2:
+                x = W - nw
+            _paste(canvas, crop, x, y)
         out_frames.append(canvas)
     _encode(out_frames, out, fps)
     return out
@@ -302,16 +318,20 @@ def current(p: Project, plan: dict, sid: str) -> list[dict]:
 
 
 def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
-    """合成方法升级后，用已有的 Muse 原片重做合成（不重新生成）。"""
+    """合成方法升级后，用已有的 Muse 原片重做合成（不重新生成）；人物掩码异常就把这个候选判失败。"""
     shot = plan['shots'][sid]
     out = Path(cand['clip'])
-    if shot['route'] == 'muse_cutout_composite':
-        composite(plan, shot, Path(cand['raw']), cand['window'], out)
-    elif shot['route'] == 'graphics':
-        composite(plan, shot, None, 0.0, out)
+    try:
+        if shot['route'] == 'muse_cutout_composite':
+            composite(plan, shot, Path(cand['raw']), cand['window'], out)
+        elif shot['route'] == 'graphics':
+            composite(plan, shot, None, 0.0, out)
+    except CompositeReject as e:
+        cand['status'] = 'failed'
+        cand['error'] = f'CompositeReject: {e}'
     cand['composite_ver'] = COMPOSITE_VER
     _update_manifest(p, sid, cand, cand['spec_hash'])
-    p.event('produce.recomposite', shot=sid, cand=cand['id'])
+    p.event('produce.recomposite', shot=sid, cand=cand['id'], status=cand['status'], error=cand.get('error'))
 
 
 def run_stage(p: Project) -> str:

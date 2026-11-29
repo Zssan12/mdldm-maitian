@@ -22,18 +22,42 @@ EXPR_KEYS = {'smile': ('mouthSmileLeft', 'mouthSmileRight'), 'pucker': ('mouthPu
 _tls = threading.local()
 
 
+_fps_cache: dict = {}
+
+
+def _src_fps(video: Path) -> float:
+    k = str(video)
+    if k not in _fps_cache:
+        r = subprocess.run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=r_frame_rate',
+                            '-of', 'csv=p=0', k], capture_output=True, text=True, check=True).stdout.strip()
+        num, den = r.split('/')
+        _fps_cache[k] = int(num) / int(den)
+    return _fps_cache[k]
+
+
 def frames(video: Path, start: float, dur: float, size: tuple[int, int] | None = None,
            fps: float = SAMPLE_FPS) -> np.ndarray:
-    """返回 RGB 帧数组 (n,h,w,3)。size=None 时按原尺寸。"""
+    """返回 RGB 帧数组 (n,h,w,3)，按帧号精确取 [start, start+dur) 里的源帧，再按 fps 等间隔抽。
+    不用「-ss 跳转 + fps 滤镜」：实测它在镜头边界差一帧还重复首帧（s03 取到 141,141,…,156，应为 140…155），
+    每镜首尾会混进相邻镜头的画面。size=None 时按原尺寸。"""
     if size is None:
         cap = cv2.VideoCapture(str(video))
         size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
         cap.release()
     w, h = size
-    cmd = ['ffmpeg', '-v', 'error', '-ss', f'{start:.3f}', '-t', f'{dur:.3f}', '-i', str(video),
-           '-vf', f'fps={fps},scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
+    sf = _src_fps(video)
+    a = int(round(start * sf))
+    b = max(a + 1, int(round((start + dur) * sf)))  # 不含 b
+    cmd = ['ffmpeg', '-v', 'error', '-i', str(video),
+           '-vf', f"select=between(n\\,{a}\\,{b - 1}),scale={w}:{h}", '-fps_mode', 'passthrough',
+           '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']
     raw = subprocess.run(cmd, capture_output=True, check=True).stdout
-    return np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+    allf = np.frombuffer(raw, np.uint8).reshape(-1, h, w, 3)
+    if not len(allf):
+        return allf
+    n_out = max(1, int(round((b - a) * fps / sf)))
+    idx = np.minimum((np.arange(n_out) * sf / fps).round().astype(int), len(allf) - 1)
+    return allf[idx]
 
 
 def _face_models():
@@ -160,3 +184,83 @@ def components(rgb: np.ndarray) -> tuple[np.ndarray, list[list[int]]]:
     other = ((bg < 0.5) & ~pm).astype(np.uint8)  # 0.5 同上
     k, lab, st, _ = cv2.connectedComponentsWithStats(other)
     return pm, [st[j].tolist() for j in range(1, k)]
+
+
+# ---- 合成用的图层（合成 v5）----
+# 来源：原片背景实测 253（四角取样），留 18 的余量当「白」；黑猫和人物最亮处都远低于它
+WHITE_MIN = 235
+# 来源：Muse 白底片实测背景是 218–238 的浅灰带渐变（四个镜头四角取样）；皮肤三通道差 >20，灰底 <10
+KEY_MIN, KEY_SAT = 185, 18
+
+
+def fg_white(rgb: np.ndarray) -> np.ndarray:
+    """白底上的前景（任一通道低于 WHITE_MIN）。原片和成片都是纯白底，用它量图层。"""
+    return rgb.min(2) < WHITE_MIN
+
+
+def key_person(rgb: np.ndarray) -> tuple[np.ndarray, list[int]]:
+    """Muse 白底人物抠像：从画面四边连通的浅灰低饱和像素是背景，其余是人物。
+    返回 (最大前景块掩码, 其余前景块面积列表)。白领线、白袜这类人物内部的白不和四边连通，不会被抠掉。"""
+    b = rgb.astype(np.int16)
+    mn = b.min(2)
+    cand = ((mn > KEY_MIN) & (b.max(2) - mn < KEY_SAT)).astype(np.uint8)
+    _, lab = cv2.connectedComponents(cand, connectivity=4)
+    border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
+    fg = (~np.isin(lab, list(border))).astype(np.uint8)
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    k, lab, st, _ = cv2.connectedComponentsWithStats(fg)
+    if k <= 1:
+        return np.zeros(fg.shape, bool), []
+    order = sorted(range(1, k), key=lambda j: -st[j][4])
+    return lab == order[0], [int(st[j][4]) for j in order[1:]]
+
+
+# 来源：实测黑猫原片 11 帧（正脸、背影、正顶小人、鞋底各镜）：人物块里亮度 >90 的像素占 0.12–0.44（皮肤、白领线、衣服纹理），
+# 黑猫块 0.03–0.15（只有黄眼睛）；加上 deeplab 人物像素占比和块占画面比例（鞋底那镜亮像素只有 0.12，但块占画面 0.34），
+# 每帧人物块都是三项和最高的那块；没人的帧（s01 尾部只剩小猫）最高分 <0.25
+DETAIL_V, PERSON_SCORE_MIN = 90, 0.25
+# 来源：deeplab_v3（PASCAL VOC 21 类）里 15 是 person
+VOC_PERSON = 15
+
+
+def _deeplab():
+    if not hasattr(_tls, 'dl'):
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+        _tls.mp = mp
+        _tls.dl = vision.ImageSegmenter.create_from_options(vision.ImageSegmenterOptions(
+            base_options=BaseOptions(model_asset_path=str(MODELS / 'deeplab_v3.tflite')),
+            output_category_mask=True, output_confidence_masks=False))
+    return _tls.mp, _tls.dl
+
+
+def orig_person_region(rgb: np.ndarray, grow: int) -> np.ndarray:
+    return person_component(rgb, grow)[0]
+
+
+def person_component(rgb: np.ndarray, grow: int) -> tuple[np.ndarray, np.ndarray, int]:
+    """原片人物所在的前景块（白底上的连通块整块，外扩 grow 像素盖住抗锯齿浅边）。
+    背影、正顶小人、鞋底这些镜分割模型认不出人（实测 deeplab 和 selfie 都判 0），所以按「块里细节多不多」认：
+    黑猫贴纸几乎全黑，人物有皮肤、白领线、衣服纹理。没人的帧返回空。"""
+    mp, dl = _deeplab()
+    h, w = rgb.shape[:2]
+    cat = np.squeeze(dl.segment(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))).category_mask.numpy_view())
+    if cat.shape != (h, w):
+        cat = cv2.resize(cat, (w, h), interpolation=cv2.INTER_NEAREST)
+    v = rgb.max(2)
+    k, lab, st, _ = cv2.connectedComponentsWithStats(fg_white(rgb).astype(np.uint8))
+    best, best_s = None, PERSON_SCORE_MIN
+    for j in range(1, k):
+        if st[j][4] < FRAG_MIN_AREA * h * w:
+            continue
+        r = lab == j
+        s = float((v[r] > DETAIL_V).mean() + (cat[r] == VOC_PERSON).mean() + st[j][4] / (h * w))
+        if s > best_s:
+            best, best_s = j, s
+    if best is None:
+        return np.zeros((h, w), bool), lab, 0
+    return cv2.dilate((lab == best).astype(np.uint8), np.ones((grow, grow), np.uint8)) > 0, lab, best
+
+
+# 来源：拆解环 MIN_BLOB（composite_shot.py 实测原片最小一只猫约占画面 0.3%，小于 0.2% 的是碎块）
+FRAG_MIN_AREA = 0.002

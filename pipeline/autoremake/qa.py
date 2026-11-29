@@ -25,6 +25,14 @@ from .plan import shot_spec_hash
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
 # 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
 CELL, FONT_SIZE = 180, 15
+# 来源：直边判定（calib_composite.json 实测）：一条边 ≥ 画面短边 6%、被同一块填满 ≥ 90% 算直边；原片 17 镜逐帧量应为 0
+RECT_LEN, RECT_COVER = 0.06, 0.9
+# 来源：比对猫图层时两边人物外扩 15 像素不算，留出人物轮廓差和抗锯齿边
+STICKER_GROW = 15
+# 来源：原片白底实测 253；直边按 <250 量，Muse 灰白底影（218–238）和贴纸方框底也算进前景
+BOX_MIN = 250
+# 来源：成片一块前景过半落在原片前景（猫或原人物位置）里才算「原片本来就有」，否则算多出来的碎块
+FRAG_MATCH = 0.5
 
 
 def orig_segment(p: Project, bd: dict, shot: dict) -> Path:
@@ -51,7 +59,8 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
     clip = Path(cand['clip'])
     fr = A.frames(clip, 0, shot['dur'])
     res: dict = {'reasons': [], 'review': []}
-    if shot['has_person']:
+    if shot['has_person'] and shot.get('need_face', True):
+        # 人脸和表情只量拆解表判为「该有正脸」的镜（原片过半帧检得到脸）；背影、正顶小人不量
         embs = [A.face_embed(f) for f in fr]
         cos = [A.face_cos(ref_emb, e) for e in embs if e is not None]
         res['face_cos'] = round(statistics.median(cos), 3) if cos else None
@@ -61,17 +70,87 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
         res['expr_peaks'] = got
         res['expr_diff'] = A.peak_diff(got, target)
         if res['face_cos'] is None:
-            if target:  # 原片这镜有脸，成片没检出 → 应有而没有（r3 §五「人脸检出」）
-                res['reasons'].append('face_missing')
+            res['reasons'].append('face_missing')
         elif res['face_cos'] < q['face_min']:
             res['reasons'].append('face_low')
         if res['expr_diff'] and max(res['expr_diff'].values()) >= q['expr_diff_max']:
             res['reasons'].append('expr')
+    elif shot['has_person']:
+        res['face_cos'], res['face_frames'] = None, '不量（原片这镜没有正脸）'
+    # 合成尺：成片对原片同一时刻逐帧量（第一期质检量不到方块底、碎块、半截猫，r2 起加）
+    o = A.frames(Path(bd['source']['video']), shot['start'], shot['dur'], (fr.shape[2], fr.shape[1]))
+    n = min(len(o), len(fr))
+    res['composite'] = composite_check(o[:n], fr[:n])
+    res['reasons'] += composite_reasons(res['composite'], q)
     res['composition'] = composition(p, orig_segment(p, bd, shot), clip, f'{sid}_{cand["id"]}')
     if res['composition'] is not None and res['composition'] < q['composition_review']:
         res['review'].append('composition_low')
     res['pass'] = not res['reasons']
     return res
+
+
+def _rect_sides(comp: np.ndarray, H: int, W: int, min_len: int) -> int:
+    """一块前景的外接框四条边里，有几条不在画面边上、却几乎整条都被这块填满（= 直边矩形断边）。"""
+    ys, xs = np.where(comp)
+    y0, y1, x0, x1 = ys.min(), ys.max(), xs.min(), xs.max()
+    n = 0
+    for on_border, line, length in ((y0 <= 1, comp[y0, x0:x1 + 1], x1 - x0 + 1), (y1 >= H - 2, comp[y1, x0:x1 + 1], x1 - x0 + 1),
+                                    (x0 <= 1, comp[y0:y1 + 1, x0], y1 - y0 + 1), (x1 >= W - 2, comp[y0:y1 + 1, x1], y1 - y0 + 1)):
+        if not on_border and length >= min_len and line.mean() >= RECT_COVER:
+            n += 1
+    return n
+
+
+def composite_check(orig: np.ndarray, out: np.ndarray) -> dict:
+    """合成尺：量成片这镜有没有合成瑕疵（原片同一时刻做对照）。
+    - rect：前景块有不在画面边上的直边（人物或贴纸带着矩形底、断边）；前景按「比纯白暗」量，灰白底影也算
+    - frag：成片里既不是人物、也和原片前景对不上的块数（掩码碎块、原人物残片、多出来的东西）
+    - jump：成片人物面积相邻帧最大变化，减去原片同一镜的（掩码突变；原片人物本身走近、出画不算）
+    - sticker_iou：人物以外的前景（猫）和原片的重合度（猫被切、错位、半截尾巴、带底框）"""
+    H, W = out.shape[1:3]
+    min_area = A.FRAG_MIN_AREA * H * W
+    min_len = int(RECT_LEN * min(H, W))
+    rect, frag, areas, areas_o, inter, union = 0, 0, [], [], 0, 0
+    for o, c in zip(orig, out):
+        fo, fc = A.fg_white(o), A.fg_white(c)
+        kc, lc, sc, _ = cv2.connectedComponentsWithStats((c.min(2) < BOX_MIN).astype(np.uint8))
+        rect = max(rect, sum(_rect_sides(lc == j, H, W, min_len) for j in range(1, kc) if sc[j][4] >= min_area))
+        pc, lab_c, pj = A.person_component(c, 1)
+        po = A.orig_person_region(o, 1)
+        areas.append(int(pc.sum()))
+        areas_o.append(int(po.sum()))
+        k2, l2, s2, _ = cv2.connectedComponentsWithStats(fc.astype(np.uint8))
+        n = 0
+        for j in range(1, k2):
+            if s2[j][4] < min_area:
+                continue
+            r = l2 == j
+            if (r & pc).any():
+                continue
+            if (r & (fo | po)).mean() / r.mean() < FRAG_MATCH:
+                n += 1
+        frag = max(frag, n)
+        keep = ~cv2.dilate((pc | po).astype(np.uint8), np.ones((STICKER_GROW, STICKER_GROW), np.uint8)).astype(bool)
+        inter += int((fo & fc & keep).sum())
+        union += int(((fo | fc) & keep).sum())
+
+    def mj(a):
+        return max([abs(y - x) / x for x, y in zip(a, a[1:]) if x and y], default=0.0)
+    return {'rect': rect, 'frag': frag, 'jump': round(mj(areas) - mj(areas_o), 3),
+            'sticker_iou': round(inter / union, 3) if union else 1.0}
+
+
+def composite_reasons(c: dict, q: dict) -> list[str]:
+    r = []
+    if c['rect'] > 0:
+        r.append('comp_rect')
+    if c['frag'] > 0:
+        r.append('comp_frag')
+    if c['jump'] > q['comp_jump_max']:
+        r.append('comp_jump')
+    if c['sticker_iou'] < q['comp_sticker_iou_min']:
+        r.append('comp_sticker')
+    return r
 
 
 def rank(s: dict) -> tuple:
@@ -155,6 +234,7 @@ def sheet(p: Project, bd: dict, plan: dict, report: dict) -> Path:
                  f"结论：{r.get('verdict')}  采用 {r.get('adopted')}  重抽 {len(r.get('rerolls', []))} 次",
                  f"人脸余弦 {s.get('face_cos')}（门槛 {p.cfg['qa']['face_min']}，有脸帧 {s.get('face_frames')}）",
                  '表情峰值差 ' + ('、'.join(f'{NAMES[k]} {v}' for k, v in ed.items()) or '不适用') + f"（门槛 {p.cfg['qa']['expr_diff_max']}）",
+                 '合成尺 ' + ('直边 {rect} 碎块 {frag} 面积突变 {jump} 猫图层重合 {sticker_iou}'.format(**s['composite']) if s.get('composite') else '无'),
                  f"构图分 {s.get('composition')}（低于 {p.cfg['qa']['composition_review']} 转人工）",
                  '不过原因：' + ('、'.join(s.get('reasons', [])) or '无'),
                  '复核：' + ('、'.join(s.get('review', [])) or '无')]

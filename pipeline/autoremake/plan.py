@@ -9,6 +9,11 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
+
+import numpy as np
+
+from . import analyze as A
 from .core import Project, read_json, sha, write_json
 
 # 来源：r3-qa.md §五 表情三项峰值差门槛 0.4；原片峰值低于它就当「不做这个表情」写进提示词
@@ -19,6 +24,50 @@ def clean(text: str, forbidden: list[str]) -> str:
     t = str(text or '').replace('\n', ' ').strip()
     for w in forbidden:
         t = t.replace(w, '')
+    return t
+
+
+# 来源：拆解表 face_ratio（MediaPipe 在原片这镜逐帧检到脸的比例）过半才算「这镜该有正脸」，人脸和表情两把尺只量这些镜
+NEED_FACE = 0.5
+# 来源：量原片人物框取这镜 1/4、1/2、3/4 三个时刻（拆解技能第 1 步「看起止和中间」）
+PROBE = (0.25, 0.5, 0.75)
+
+
+def framing(video: Path, shot: dict, W: int, H: int) -> dict:
+    """量原片这镜人物在画面里多大、在哪、被哪条边裁掉（写进 Muse 提示词对齐景别）。"""
+    boxes = []
+    for k in PROBE:
+        fr = A.frames(video, shot['start'] + shot['dur'] * k, 0.04, (W, H))
+        if not len(fr):
+            continue
+        reg = A.orig_person_region(fr[0], 1)
+        ys, xs = np.where(reg)
+        if len(ys):
+            boxes.append((xs.min(), ys.min(), xs.max(), ys.max()))
+    if not boxes:
+        return {}
+    x0, y0, x1, y1 = np.median(np.array(boxes), axis=0)
+    cx, cy = (x0 + x1) / 2 / W, (y0 + y1) / 2 / H
+    cut = [n for n, hit in (('上', y0 <= 2), ('下', y1 >= H - 3), ('左', x0 <= 2), ('右', x1 >= W - 3)) if bool(hit)]
+    return {'h': round(float(y1 - y0) / H, 2), 'w': round(float(x1 - x0) / W, 2),
+            'pos': ('左' if cx < 0.4 else '右' if cx > 0.6 else '中') + ('上' if cy < 0.4 else '下' if cy > 0.6 else '中'),
+            'cut': cut}
+
+
+def framing_text(camera: str, pose: str, f: dict) -> str:
+    """景别机位写在提示词最前面：Muse 默认出平视半身，只写「特写·俯拍」它会忽略（第一期 17 镜实测）。"""
+    if any(w in camera for w in ('仰', '低角度')):
+        lens = '超广角鱼眼镜头贴近地面从脚下往上拍，鞋和腿离镜头近显得很大、头很小，强烈透视变形'
+    elif any(w in camera for w in ('俯', '正顶')):
+        lens = '超广角鱼眼镜头从头顶正上方贴近往下拍，头离镜头近显得很大、身体往下迅速变细变小，强烈透视变形'
+    else:
+        lens = '广角镜头'
+    t = f'景别和机位（必须照做）：{camera}；{lens}。'
+    if f:
+        t += f"人物占画面高约{int(f['h'] * 100)}%、宽约{int(f['w'] * 100)}%，在画面{f['pos']}部"
+        t += f"，{'、'.join(f['cut'])}边被画面裁掉。" if f['cut'] else '，人物整体在画面内、四周留白。'
+    if '背' in pose:
+        t += '人物背对镜头，看不到脸，镜头里只看到头顶、后脑和后背。'
     return t
 
 
@@ -47,26 +96,30 @@ def build(p: Project) -> dict:
             route = 'muse_cutout_composite' if s.get('has_person') else 'graphics'
         else:
             route = 'muse_full'
-        guard = expr_guard(s.get('expr_peaks'))
+        need_face = (s.get('face_ratio') or 0) >= NEED_FACE
+        guard = expr_guard(s.get('expr_peaks')) if need_face else ''
+        fr = framing(Path(bd['source']['video']), s, bd['source']['width'], bd['source']['height']) if s.get('has_person') else {}
+        ft = framing_text(t.get('camera', ''), t.get('start_pose', ''), fr)
         if route == 'muse_cutout_composite':
-            bg = '纯白无缝背景，画面里只有她一个人，没有猫、没有贴纸、没有文字和道具，人物和背景之间边缘清楚'
+            bg = '纯白无缝背景（#FFFFFF），没有地面、没有阴影，画面里只有她一个人，没有猫、没有贴纸、没有文字和道具，人物和背景之间边缘清楚'
         else:
             bg = f"画面元素：{t.get('elements', '')}"
         kf_prompt = (
-            f"竖屏写实人像摄影，视频首帧。图1是定稿人物的脸，图2是她的三视图，画面里必须是同一个人：{ch['face_anchor']}。"
-            f"服装：{ch['wardrobe']}。{bg}。机位：{t.get('camera', '')}。"
+            f"{ft}竖屏写实人像摄影，视频首帧。图1是定稿人物的脸，图2是她的三视图，画面里必须是同一个人：{ch['face_anchor']}。"
+            f"服装：{ch['wardrobe']}。{bg}。"
             f"姿态：{t.get('start_pose', '')}。表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}"
-            f"全片基调：{tone}。柔和均匀的影棚光，自然浅阴影，画面清透，发丝和面料细节清楚。")
+            f"全片基调：{tone}。柔和均匀的影棚光，背景上不留投影，画面清透，发丝和面料细节清楚。")
         video_prompt = (
-            f"图1是首帧，从它开始，保持图1的服装、背景和构图。图2只用于锁定同一人物的脸：{ch['face_anchor']}，不采用图2的服装和背景。"
-            f"{bg}。机位：{t.get('camera', '')}。"
+            f"{ft}图1是首帧，从它开始，保持图1的服装、背景、构图和镜头透视。图2只用于锁定同一人物的脸：{ch['face_anchor']}，不采用图2的服装和背景。"
+            f"{bg}。"
             f"动作：{t.get('start_pose', '')} → {t.get('process', '')} → {t.get('end_pose', '')}。"
             f"表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}眼神：{t.get('gaze', '')}。速度：{t.get('speed', '')}。"
             f"全片基调：{tone}。动作连贯自然，镜头里只有她一个人。")
         shots[s['id']] = {
             'id': s['id'], 'orig_shot': f"{s['id']} {s['start']:.2f}-{s['end']:.2f}s",
             'start': s['start'], 'end': s['end'], 'dur': s['dur'], 'route': route,
-            'has_person': bool(s.get('has_person')), 'expr_target': s.get('expr_peaks'),
+            'has_person': bool(s.get('has_person')), 'need_face': need_face,
+            'expr_target': s.get('expr_peaks') if need_face else None, 'framing': fr,
             'layout': s.get('layout'),
             'camera': t.get('camera') or '看不出', 'expression': t.get('expression') or '看不出',
             'action': t.get('process') or '看不出',
@@ -75,7 +128,7 @@ def build(p: Project) -> dict:
         }
     return {'schema': 'autoremake.production_plan.v1', 'tone': tone,
             'character': {k: ch[k] for k in ('face_ref', 'turnaround', 'face_anchor', 'wardrobe')},
-            'stickers': p.cfg.get('stickers') or [], 'forbidden_words': forbidden[:-1],
+            'source_video': bd['source']['video'], 'forbidden_words': forbidden[:-1],
             'output': {'width': bd['source']['width'], 'height': bd['source']['height'], 'fps': bd['source']['fps']},
             'shots': shots}
 
@@ -91,4 +144,4 @@ def run_stage(p: Project) -> str:
 def shot_spec_hash(plan: dict, sid: str) -> str:
     """一镜的生产规格指纹：这一镜的生产单 + 全片共用的人物和输出设定。"""
     return sha({'shot': plan['shots'][sid], 'character': plan['character'], 'output': plan['output'],
-                'stickers': plan['stickers']})
+                'source_video': plan.get('source_video')})
