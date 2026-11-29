@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import statistics
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -232,9 +231,10 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -
         reuse, note = None, ''
         if last and set(reasons) <= REUSE_KF and last[0].get('kf'):
             reuse, note = Path(last[0]['kf']), fix_note(shot, last[1], p.cfg['qa']['expr_diff_max'])
-        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
         p.decide('qa', 'reroll', '、'.join(reasons), shot=sid, note=note, reuse_kf=bool(reuse))
         produce.generate(p, plan, sid, note=note, reuse_kf=reuse)
+        # 只有这次重抽真的跑完了才占重抽次数；Muse/浏览器/网络这类基础设施异常会在 generate 里直接抛出，不能算镜头质量重抽
+        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
     return rec
 
 
@@ -292,9 +292,8 @@ def run_stage(p: Project) -> str:
     def one(sid):
         return sid, qa_shot(p, bd, plan, sid, ref_emb, report)
 
-    with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
-        for sid, rec in ex.map(one, list(plan['shots'])):
-            report['shots'][sid] = rec
+    for sid, rec in produce._run_until_error(one, list(plan['shots']), p.cfg['muse']['concurrency']):
+        report['shots'][sid] = rec
     report['shots'] = {k: v for k, v in report['shots'].items() if k in plan['shots']}
     report['summary'] = {
         'pass': [k for k, v in report['shots'].items() if v['verdict'] == 'pass'],
