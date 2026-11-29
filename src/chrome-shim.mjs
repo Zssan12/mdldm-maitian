@@ -137,7 +137,11 @@ async function release() {
   const home = lease.home;
   lease = { account: null, count: 0, home: null };
   if (home && activeAccount() !== home) {
-    restoring = ensureAccount(home).catch(e => console.error(`CCBagB 没切回「${home}」：${e.message}`)).finally(() => { restoring = null; });
+    restoring = (async () => {
+      await ensureAccount(home);
+      // 切回原号时 douyin-account.py --stop 会停掉 CCBagB；立刻静默拉起，避免共用 mcp.sock 的 Muse-1 长时间离线
+      await client.connect();
+    })().catch(e => console.error(`CCBagB 没切回「${home}」：${e.message}`)).finally(() => { restoring = null; });
     await restoring;
   }
   const w = waiters; waiters = []; w.forEach(r => r());
@@ -148,11 +152,10 @@ async function ensureAccount(account, { stay = false, force = false } = {}) {
   if (!account || current === account) return null;
   if (!accountsTable().accounts?.[account]) throw new Error(`CCBagB 里没有「${account}」这个号`);
   if (!force) {
-    if (stay) {
-      // 人主动点「去登录」时，按现有数据核实有没有真在干活（Muse 1 号任务 / z家发布），空闲标签直接放行，有真活则拦截并说明是谁在用
-      const conflict = checkCcbagSwitchConflict(account);
-      if (conflict) throw Object.assign(new Error(conflict.error), conflict);
-    } else {
+    // 无论人点登录还是后台自动切号，都先核对 Muse-1 / z家发布是否正在占用 CCBagB，避免切号重启直接中断在跑任务
+    const conflict = checkCcbagSwitchConflict(account);
+    if (conflict) throw Object.assign(new Error(conflict.error), conflict);
+    if (!stay) {
       // 后台自动任务切号会重启 CCBagB 浏览器：还有别的活开着页面就不切，免得打断别人
       const busy = (await client.pages()).filter(p => !/^(about:blank|chrome:\/\/newtab\/?)$/.test(p.url));
       if (busy.length) throw new Error(`CCBagB 现在是「${current}」，还开着 ${busy.length} 个页面（${busy.map(p => p.url.slice(0, 60)).join('、')}），没切到「${account}」，等它们关了再试`);
@@ -202,7 +205,7 @@ export async function runBrowserGroups(items, getTarget, fn) {
     }
   } finally {
     if (startAccount && activeAccount() !== startAccount) {
-      await withBrowser(startAccount, async () => {}, { restore: false }).catch(e => console.error(`CCBagB 没切回「${startAccount}」：${e.message}`));
+      await withBrowser(startAccount, async () => { await launchChrome(); }, { restore: false }).catch(e => console.error(`CCBagB 没切回「${startAccount}」：${e.message}`));
     }
   }
 }

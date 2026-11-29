@@ -54,8 +54,10 @@ print('已切到 ' + sys.argv[2])
 
 test('z家 在 CCBagB 里开页、求值、认领、关页，并按号切换 CCBagB', async (t) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'maitian-ccbag-shim-'));
-  const cfg = path.join(dir, 'cfg.json'), prev = { c: process.env.MAITIAN_CONFIG, r: process.env.CCBAG_ROOT };
-  process.env.MAITIAN_CONFIG = cfg; process.env.CCBAG_ROOT = dir;
+  const cfg = path.join(dir, 'cfg.json'), tasksPath = path.join(dir, 'muse-tasks.json'), dbPath = path.join(dir, 'hub.db');
+  const prev = { c: process.env.MAITIAN_CONFIG, r: process.env.CCBAG_ROOT, t: process.env.MAITIAN_MUSE_TASKS, d: process.env.MAITIAN_DB };
+  process.env.MAITIAN_CONFIG = cfg; process.env.CCBAG_ROOT = dir; process.env.MAITIAN_MUSE_TASKS = tasksPath; process.env.MAITIAN_DB = dbPath;
+  await writeFile(tasksPath, JSON.stringify({}));
   await writeFile(cfg, JSON.stringify({ driver: 'direct', douyinAccounts: [{ id: 'jieguang', name: '借光', ccbagAccount: '借光' }, { id: 'hao2', name: '号2', ccbagAccount: '号2' }] }));
   await writeFile(path.join(dir, 'accounts.json'), JSON.stringify({ active: '借光', accounts: { 借光: {}, 号2: {} } }));
   await writeFile(path.join(dir, 'ccbag-mcp.py'), FAKE_MCP);
@@ -66,6 +68,8 @@ test('z家 在 CCBagB 里开页、求值、认领、关页，并按号切换 CCB
     closeConnection();
     if (prev.c === undefined) delete process.env.MAITIAN_CONFIG; else process.env.MAITIAN_CONFIG = prev.c;
     if (prev.r === undefined) delete process.env.CCBAG_ROOT; else process.env.CCBAG_ROOT = prev.r;
+    if (prev.t === undefined) delete process.env.MAITIAN_MUSE_TASKS; else process.env.MAITIAN_MUSE_TASKS = prev.t;
+    if (prev.d === undefined) delete process.env.MAITIAN_DB; else process.env.MAITIAN_DB = prev.d;
     await rm(dir, { recursive: true, force: true });
   });
   const ev = (id, expression) => chrome.debugger.sendCommand({ tabId: id }, 'Runtime.evaluate', { expression });
