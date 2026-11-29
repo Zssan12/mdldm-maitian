@@ -1690,7 +1690,7 @@ function rmCard(t) {
           <div class="rm-owner-info">
             <span class="rm-owner-name">${esc(owner.display)}<span class="rm-owner-role">主导 AI</span></span>
             ${owner.model ? `<span class="rm-pill model">${esc(owner.model)}</span>` : ''}
-            ${owner.channel ? `<span class="rm-pill">${esc(owner.channel)}</span>` : ''}
+            ${owner.channel && t.sourceChannel && owner.channel !== t.sourceChannel ? `<span class="rm-pill">转交 ${esc(owner.channel)}</span>` : ''}
             ${cur ? `<span class="rm-pill stage">当前环节：${esc(cur.name)} · ${esc(curSt)}</span>` : ''}
           </div>
         </div>
