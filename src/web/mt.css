@@ -586,3 +586,10 @@ td .ivc{margin-top:0;vertical-align:middle}
 .gdlg input{font:inherit;font-size:15px;padding:10px 12px;border-radius:11px;border:0;background:var(--card2);color:var(--t1);box-shadow:inset 0 0 0 1px var(--line2);outline:none}
 .gdlg input:focus{box-shadow:inset 0 0 0 2px var(--accent)}
 .gdlg .btns{justify-content:flex-end;margin-top:2px}.gdlg .err{color:var(--crit);font-size:12.5px;min-height:1em}
+/* 分组里单独开关平台（用户 11-29 21:20「我要能选择开启一些平台」）：名字旁一排小开关，亮的是开着的 */
+.g-plats{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-left:6px}.g-plats>i{font-style:normal;font-size:11.5px;color:var(--t3);margin-right:2px}
+.g-plat{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border:0;border-radius:999px;background:var(--fill);color:var(--t3);font:inherit;font-size:12px;font-weight:500;cursor:pointer;box-shadow:inset 0 0 0 1px var(--line);transition:background .15s,color .15s,box-shadow .15s}
+.g-plat::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--idle)}
+.g-plat.on{background:var(--accent-bg);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-line);font-weight:600}.g-plat.on::before{background:var(--accent)}
+.g-plat:hover{box-shadow:inset 0 0 0 1px var(--t3)}.g-plat:disabled{opacity:.5;cursor:default}
+tr.g-off td:not(:last-child){opacity:.45}.g-offnote{font-size:12px;color:var(--t3)}

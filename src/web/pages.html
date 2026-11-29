@@ -505,6 +505,7 @@ function vGroups() {
       <h3>${esc(g.name)}</h3>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
       <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字" aria-label="改分组名字"></button>
+      <span class="g-plats" role="group" aria-label="${esc(g.name)}开启的平台"><i>开启的平台</i>${(g.slots || []).filter(s => ['douyin', 'xhs', 'bilibili'].includes(s.platform)).map(s => `<button type="button" class="g-plat${s.disabled ? '' : ' on'}" aria-pressed="${s.disabled ? 'false' : 'true'}" data-plat-toggle="${esc(s.platform)}" data-acc="${esc(s.accountId)}" data-on="${s.disabled ? '1' : '0'}" data-label="${esc(g.name)}的${esc(s.platformName)}" title="${s.disabled ? '点一下打开' : '点一下关掉：关掉后这个号不体检、不提醒登录、不发布'}">${esc(s.platformName)}</button>`).join('')}</span>
       <span class="note">${esc(g.note || g.id)}</span>
       <div class="btns" style="margin-left:12px">
         ${abtn({ type: 'doctor', group: g.id }, '检查本组')}
@@ -512,7 +513,7 @@ function vGroups() {
       </div>
     </div>
     <div class="tw"><table><thead><tr><th>平台</th><th>绑定账号</th><th>核对昵称</th><th>登录状态</th><th class="n">粉丝</th><th class="n">作品</th><th class="n">累计播放</th><th>操作</th></tr></thead><tbody>
-      ${(g.slots || []).map(s => `<tr>
+      ${(g.slots || []).map(s => `<tr${s.disabled ? ' class="g-off"' : ''}>
         <td>${logo(s.targetId)}${esc(s.platformName)}</td>
         <td><b>${esc(s.name)}</b> <small>${esc(s.targetId)}</small></td>
         <td>${esc(s.verifiedNickname || s.nickname || s.uid || '–')}</td>
@@ -520,7 +521,7 @@ function vGroups() {
         <td class="n">${s.followers == null ? '–' : fmt(s.followers)}</td>
         <td class="n">${s.videosCount ? fmt(s.videosCount) : '–'}</td>
         <td class="n">${s.viewsTotal == null ? '–' : fmt(s.viewsTotal)}</td>
-        <td><div class="btns">${abtn({ type: 'doctor', platform: s.targetId }, '检查')}${abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
+        <td><div class="btns">${s.disabled ? '<span class="g-offnote">没开，不体检不发布</span>' : abtn({ type: 'doctor', platform: s.targetId }, '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
       </tr>`).join('')}
     </tbody></table></div>
   </div>`).join('') || '<div class="panel empty" style="height:100px">还没有矩阵分组，可以在下面一键创建</div>';

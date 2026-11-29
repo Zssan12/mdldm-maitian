@@ -31,4 +31,24 @@ document.addEventListener('click', async (e) => {
     } catch (x) { err.textContent = x.message; ok.disabled = false; }
   };
 }, true);
+// 每个分组单独开关平台（用户 11-29 21:20「我有的账号可能不准备走多平台 我要能选择开启一些平台」）：开关就是这个号在账号表里的 enabled
+//（config.json 的 douyinAccounts / xhsAccounts / bilibiliAccounts 每条的 enabled），关掉的号不进 getTargets，体检、登录提醒、发布都不再管它。走现成的账号整表保存接口，只翻这一条
+const ACC = { douyin: ['/api/douyin-accounts', 'douyinAccounts', ['id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'enabled']], xhs: ['/api/xhs-accounts', 'xhsAccounts', ['id', 'name', 'nickname', 'note', 'enabled']], bilibili: ['/api/bilibili-accounts', 'bilibiliAccounts', ['id', 'name', 'uid', 'enabled']] };
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-plat-toggle]'); if (!b || b.disabled) return;
+  e.preventDefault(); e.stopPropagation();
+  const [url, key, fields] = ACC[b.dataset.platToggle], id = b.dataset.acc, on = b.dataset.on === '1';
+  if (!on && !confirm(`关掉${b.dataset.label}？关掉后这个号不体检、不提醒登录、不发布，随时能再打开。`)) return;
+  b.disabled = true;
+  try {
+    const list = (await api(url))[key] || [];
+    if (!list.some(a => a.id === id)) throw new Error('账号表里没有这个号，先到系统页把它登记成独立账号');
+    const rows = list.map(a => Object.fromEntries(fields.filter(f => a[f] != null).map(f => [f, f === 'enabled' ? (a.id === id ? on : a.enabled !== false) : a[f]])));
+    for (const r of rows) { if (key === 'bilibiliAccounts' && r.uid == null) r.uid = ''; if (r.enabled == null) r.enabled = r.id === id ? on : true; }
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'replace', [key]: rows }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error(j?.error || '保存失败');
+    location.reload();
+  } catch (x) { alert(x.message); b.disabled = false; }
+}, true);
 })();
