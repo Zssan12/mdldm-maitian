@@ -9,7 +9,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import cv2
@@ -397,6 +397,34 @@ def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
     p.event('produce.recomposite', shot=sid, cand=cand['id'], status=cand['status'], error=cand.get('error'))
 
 
+def _run_until_error(fn, items: list, workers: int) -> list:
+    """基础设施异常要立刻停产线；ThreadPoolExecutor.map 会一次预提交全部 items，不能在首批失败后还排后面的镜。"""
+    if workers <= 1:
+        return [fn(x) for x in items]
+    out = []
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        pending = {}
+        it = iter(items)
+        try:
+            while True:
+                while len(pending) < workers:
+                    try:
+                        x = next(it)
+                    except StopIteration:
+                        break
+                    pending[ex.submit(fn, x)] = x
+                if not pending:
+                    return out
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    pending.pop(fut)
+                    out.append(fut.result())
+        except BaseException:
+            for fut in pending:
+                fut.cancel()
+            raise
+
+
 def run_stage(p: Project) -> str:
     plan = read_json(p.a('production_plan.json'))
     # 合成方法升级：已出的 Muse 片重做合成（含上一版合成判失败的），不重新生成
@@ -407,8 +435,7 @@ def run_stage(p: Project) -> str:
         list(ex.map(lambda x: recomposite(p, plan, *x), old))
     todo = [sid for sid in plan['shots'] if not any(c['status'] == 'ok' for c in current(p, plan, sid))]
     p.event('produce.todo', shots=todo, skipped=[s for s in plan['shots'] if s not in todo])
-    with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
-        res = list(ex.map(lambda sid: generate(p, plan, sid), todo))
+    res = _run_until_error(lambda sid: generate(p, plan, sid), todo, p.cfg['muse']['concurrency'])
     bad = [c for c in res if c['status'] != 'ok']
     if bad:
         # 失败的镜在质检环里按重抽规则补（算一次重抽），这里不硬挂整条线
