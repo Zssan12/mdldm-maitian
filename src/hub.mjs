@@ -1042,8 +1042,9 @@ try {
   else if (cmd === 'sync') { const ep = getEpisode(args[1]); if (!ep) throw new Error('没有这一期，先 hub status 看 id'); await sync(ep, opt('--only') ? opt('--only').split(',') : null); }
   else if (cmd === 'doctor') await doctor();
   else if (cmd === 'board') { await drv.ensure(); const r = await boardSync(); console.log(JSON.stringify(r)); }
-  else if (cmd === 'trends') {   // hub trends [--push]：抓一轮热榜，打印这次会推的内容；加 --push 真发 Discord
+  else if (cmd === 'trends') {   // hub trends [--muse] [--push]：抓一轮热榜，打印这次会推的内容；--muse 顺带让 Muse 搜一轮海外（打印原文）；加 --push 真发 Discord
     console.log(JSON.stringify(await collectTrends()));
+    if (args.includes('--muse')) { const M = await import('./trends-muse.mjs'); M.markMuseTried(); console.log(JSON.stringify(await M.collectMuse())); console.log('--- Muse 原文 ---\n' + (getMeta('trend:raw:muse') || '')); }
     if (args.includes('--push')) console.log(JSON.stringify(await pushDigest())); else console.log(buildDigest()?.text || '没有新的沾边热点');
   }
   else if (cmd === 'review') {   // hub review <id> [天数]：看某一期发布 N 天的复盘并记进经验清单（加 --notify 发 Discord）

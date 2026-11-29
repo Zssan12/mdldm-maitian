@@ -3,6 +3,7 @@
 import { db, getMeta, setMeta } from './db.mjs';
 import { config } from './feishu.mjs';
 import { notifyDiscord } from './discord.mjs';
+import { MUSE, collectMuse, museExtra, museRanToday, markMuseTried } from './trends-muse.mjs';
 
 export const SOURCES = [
   { id: 'douyin', name: '抖音' },
@@ -36,7 +37,7 @@ CREATE INDEX IF NOT EXISTS trend_items_seen ON trend_items(last_seen DESC);
 CREATE TABLE IF NOT EXISTS topic_pool (id INTEGER PRIMARY KEY AUTOINCREMENT, source TEXT, item_id TEXT, title TEXT, url TEXT, topic TEXT, note TEXT, status TEXT, added_at TEXT, UNIQUE (source, item_id));
 `);
 
-const SRC_NAME = Object.fromEntries(SOURCES.map(s => [s.id, s.name]));
+const SRC_NAME = Object.fromEntries([...SOURCES, MUSE].map(s => [s.id, s.name]));
 
 export function trendConfig(cfg = config) {
   const r = cfg.trendRadar || {};
@@ -111,12 +112,15 @@ const pooled = () => new Set(db.prepare('SELECT source, item_id FROM topic_pool'
 // 页面和推送共用：最近一天出现过的热榜条目，带题材、在榜时长、还在不在榜
 export function trendItems({ now = Date.now(), cfg = config, all = false } = {}) {
   const c = trendConfig(cfg), inPool = pooled();
-  const lastOk = Object.fromEntries(SOURCES.map(s => [s.id, getMeta(`trend:ok:${s.id}`) || '']));
-  const topicIdx = (n) => n ? c.topics.findIndex(t => t.name === n) : c.topics.length;
+  const lastOk = Object.fromEntries([...SOURCES, MUSE].map(s => [s.id, getMeta(`trend:ok:${s.id}`) || '']));
+  const topicIdx = (n) => { const i = c.topics.findIndex(t => t.name === n); return i < 0 ? c.topics.length : i; };
+  const extra = museExtra();
   const rows = db.prepare('SELECT * FROM trend_items WHERE last_seen >= ? ORDER BY last_seen DESC, last_rank').all(new Date(now - VIEW_WINDOW_MS).toISOString());
   return rows.map(r => {
-    const m = matchTopic(r.title, c.topics);
+    // 海外条目的题材和理由是 Muse 自己标的；国内热榜按关键词挑
+    const x = r.source === MUSE.id ? extra[r.item_id] : null, m = x ? { topic: x.topic || null, word: null } : matchTopic(r.title, c.topics);
     return { source: r.source, sourceName: SRC_NAME[r.source] || r.source, itemId: r.item_id, title: r.title, url: r.url, topic: m?.topic || null, word: m?.word || null,
+      platform: x?.platform || null, why: x?.why || null,
       rank: r.last_rank, bestRank: r.best_rank, firstSeen: r.first_seen, lastSeen: r.last_seen, onList: r.last_seen === lastOk[r.source],
       minutes: Math.round((Date.parse(r.last_seen) - Date.parse(r.first_seen)) / 60000), pushedAt: r.pushed_at, inPool: inPool.has(`${r.source}\n${r.item_id}`) };
   }).filter(x => all || x.topic)
@@ -127,11 +131,15 @@ export const onListText = (min) => min < 30 ? '刚上榜' : min < 60 ? `在榜 $
 
 // 组一条推送：只要还在榜、沾边、还没推过的；超长就截断并说还有几条
 export function buildDigest({ now = Date.now(), cfg = config } = {}) {
-  const c = trendConfig(cfg), fresh = trendItems({ now, cfg }).filter(x => x.onList && !x.pushedAt);
-  if (!fresh.length) return null;
+  const c = trendConfig(cfg), all = trendItems({ now, cfg }).filter(x => x.onList && !x.pushedAt);
+  const fresh = all.filter(x => x.source !== MUSE.id), abroad = all.filter(x => x.source === MUSE.id);
+  // 今天试过海外但没成：下一条推送里写一句（只写一次），不重试
+  const missAt = (getMeta(`trend:err:${MUSE.id}`) || '').split(' ')[0];
+  const abroadMiss = museRanToday(now) && !!missAt && getMeta(`trend:missSaid:${MUSE.id}`) !== missAt && !abroad.length;
+  if (!fresh.length && !abroad.length && !abroadMiss) return null;
   // 钟点跟守护进程其余定时一样按本机时间
   const d = new Date(now), slot = d.getHours() < 12 ? '早上' : d.getHours() < 18 ? '下午' : '傍晚';
-  const head = `🔥 热点选题雷达 · ${d.getMonth() + 1}/${d.getDate()} ${slot}\n抖音、B站、微博、知乎热榜里和我们题材沾边的新热点 ${fresh.length} 条`;
+  const head = `🔥 热点选题雷达 · ${d.getMonth() + 1}/${d.getDate()} ${slot}\n抖音、B站、微博、知乎热榜里和我们题材沾边的新热点 ${fresh.length} 条${abroad.length ? `，海外（Muse 搜 X/YouTube/TikTok）${abroad.length} 条` : ''}`;
   const tail = c.pageUrl ? `\n收进选题池：${c.pageUrl}` : '';
   let body = '', used = [];
   for (const t of c.topics) {
@@ -144,8 +152,18 @@ export function buildDigest({ now = Date.now(), cfg = config } = {}) {
     }
     if (part.includes('·')) body += part;
   }
-  const more = fresh.length - used.length;
-  return { text: head + body + (more > 0 ? `\n\n还有 ${more} 条没放下，去页面看` : '') + tail, items: used };
+  if (abroad.length || abroadMiss) {
+    let part = '\n\n**海外（Muse）**';
+    if (abroadMiss) part += '\n海外这次没取到';
+    for (const x of abroad) {
+      const line = `\n· [${x.platform || '海外'}${x.topic ? '·' + x.topic : ''}] ${x.title}${x.why ? `——${x.why}` : ''}\n  <${x.url}>`;
+      if ((head + body + part + line + tail).length > MSG_LIMIT - 20) break;
+      part += line; used.push(x);
+    }
+    body += part;
+  }
+  const more = fresh.length + abroad.length - used.length;
+  return { text: head + body + (more > 0 ? `\n\n还有 ${more} 条没放下，去页面看` : '') + tail, items: used, missAt: abroadMiss ? missAt : '' };
 }
 
 export async function pushDigest({ now = Date.now(), cfg = config, send = notifyDiscord } = {}) {
@@ -155,11 +173,12 @@ export async function pushDigest({ now = Date.now(), cfg = config, send = notify
   if (!r?.ok) return { ok: false, error: r?.error || '发送失败', sent: 0 };
   const mark = db.prepare('UPDATE trend_items SET pushed_at=? WHERE source=? AND item_id=?'), at = new Date(now).toISOString();
   for (const x of d.items) mark.run(at, x.source, x.itemId);
+  if (d.missAt) setMeta(`trend:missSaid:${MUSE.id}`, d.missAt);
   return { ok: true, sent: d.items.length };
 }
 
 // 守护进程每轮调一次：到点抓热榜；过了推送钟点且今天这个钟点还没推，先抓一轮再推（只推最近过去的那个钟点，开机晚了不连推两条）
-export async function trendRadarTick({ now = Date.now(), cfg = config, fetcher, send } = {}) {
+export async function trendRadarTick({ now = Date.now(), cfg = config, fetcher, send, museAsk } = {}) {
   const c = trendConfig(cfg); if (!c.enabled) return null;
   const d = new Date(now), hour = d.getHours(), day = d.toLocaleDateString('sv-SE');
   const slot = c.pushHours.filter(h => h <= hour).at(-1), key = slot == null ? null : `trend:push:${day}:${slot}`;
@@ -167,6 +186,8 @@ export async function trendRadarTick({ now = Date.now(), cfg = config, fetcher, 
   if (key && !getMeta(key)) {
     setMeta(key, new Date(now).toISOString());
     await collectTrends({ fetcher, now, cfg });
+    // 海外每天只搜一次，跟当天第一条推送一起
+    if (!museRanToday(now)) { markMuseTried(now); await collectMuse({ now, cfg, ...(museAsk ? { ask: museAsk } : {}) }); }
     return pushDigest({ now, cfg, ...(send ? { send } : {}) });
   }
   if (now - last >= FETCH_EVERY_MIN * 60000) await collectTrends({ fetcher, now, cfg });
@@ -174,7 +195,7 @@ export async function trendRadarTick({ now = Date.now(), cfg = config, fetcher, 
 }
 
 export function trendStatus(cfg = config) {
-  return SOURCES.map(s => ({ id: s.id, name: s.name, okAt: getMeta(`trend:ok:${s.id}`) || '', error: getMeta(`trend:err:${s.id}`) || '' }));
+  return [...SOURCES, MUSE].map(s => ({ id: s.id, name: s.name, okAt: getMeta(`trend:ok:${s.id}`) || '', error: getMeta(`trend:err:${s.id}`) || '' }));
 }
 
 // ---------- 选题池 ----------
@@ -186,7 +207,7 @@ export function poolAction(body) {
     const r = db.prepare('SELECT * FROM trend_items WHERE source=? AND item_id=?').get(String(body.source || ''), String(body.itemId || ''));
     const title = r?.title || String(body.title || '').trim();
     if (!title) return { ok: false, error: '没有这条热点，也没写标题' };
-    const topic = r ? (matchTopic(r.title, trendConfig().topics)?.topic || '') : String(body.topic || '');
+    const topic = r ? (r.source === MUSE.id ? museExtra()[r.item_id]?.topic : matchTopic(r.title, trendConfig().topics)?.topic) || '' : String(body.topic || '');
     db.prepare(`INSERT INTO topic_pool (source, item_id, title, url, topic, note, status, added_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(source, item_id) DO NOTHING`)
       .run(r ? r.source : 'manual', r ? r.item_id : `manual:${Date.now()}`, title, r?.url || String(body.url || ''), topic, String(body.note || ''), '待做', new Date().toISOString());
     return { ok: true };

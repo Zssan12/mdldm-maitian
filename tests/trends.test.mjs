@@ -53,13 +53,34 @@ test('守护进程：过了推送钟点只推一次，开机晚了不补推早�
   db.exec('DELETE FROM trend_items; DELETE FROM meta;');
   const sent = [];
   const send = async (t) => { sent.push(t); return { ok: true }; };
-  await T.trendRadarTick({ now: at(19, 0), fetcher, send });
-  await T.trendRadarTick({ now: at(19, 5), fetcher, send });
+  const museAsk = async () => { throw new Error('MuseBridge HTTP 503'); };
+  await T.trendRadarTick({ now: at(19, 0), fetcher, send, museAsk });
+  await T.trendRadarTick({ now: at(19, 5), fetcher, send, museAsk });
   assert.equal(sent.length, 1);
+  assert.match(sent[0], /海外（Muse）\*\*\n海外这次没取到/);
   lists.douyin.push({ id: 'e', title: '流浪猫被收养', url: 'https://www.douyin.com/hot/e' });
-  await T.trendRadarTick({ now: at(19, 40), fetcher, send });   // 到抓取间隔只抓不推
+  await T.trendRadarTick({ now: at(19, 40), fetcher, send, museAsk });   // 到抓取间隔只抓不推
   assert.equal(sent.length, 1);
   assert.ok(T.trendItems({ now: at(19, 40) }).some(x => x.itemId === 'e' && !x.pushedAt));
+});
+
+test('海外：每天第一条推送前让 Muse 搜一次，题材和理由照 Muse 标的，单独一节，收进选题池带题材', async () => {
+  db.exec('DELETE FROM meta; DELETE FROM topic_pool;');
+  let asked = 0;
+  const museAsk = async () => { asked++; return '```json\n[{"title_zh":"猫咪学会按电梯","url":"https://www.youtube.com/watch?v=x1","platform":"YouTube","topic":"宠物","why_zh":"萌宠反差，适合橘子芝麻翻拍"},{"title_zh":"Veo 新运镜提示词","url":"https://x.com/a/status/1","platform":"X","topic":"AI视频玩法","why_zh":"能直接套到 Flow"},{"title_zh":"没链接的","url":"","platform":"X","topic":"科普"}]\n```'; };
+  const sent = [], send = async (t) => { sent.push(t); return { ok: true }; };
+  await T.trendRadarTick({ now: at(9, 1), fetcher, send, museAsk });
+  await T.trendRadarTick({ now: at(18, 1), fetcher, send, museAsk });
+  assert.equal(asked, 1);
+  assert.match(sent[0], /海外（Muse 搜 X\/YouTube\/TikTok）2 条/);
+  assert.match(sent[0], /\*\*海外（Muse）\*\*\n· \[YouTube·宠物\] 猫咪学会按电梯——萌宠反差，适合橘子芝麻翻拍\n  <https:\/\/www\.youtube\.com\/watch\?v=x1>/);
+  assert.doesNotMatch(sent[0], /没链接的|没取到/);
+  const it = T.trendItems({ now: at(9, 2) }).filter(x => x.source === 'muse');
+  assert.deepEqual(it.map(x => [x.sourceName, x.topic]), [['Muse·海外', '宠物'], ['Muse·海外', 'AI视频玩法']]);
+  assert.equal(T.poolAction({ action: 'add', source: 'muse', itemId: 'https://x.com/a/status/1' }).ok, true);
+  assert.equal(T.poolList()[0].topic, 'AI视频玩法');
+  assert.ok(T.trendStatus().some(s => s.id === 'muse' && s.okAt));
+  db.exec("DELETE FROM trend_items WHERE source='muse'; DELETE FROM topic_pool;");
 });
 
 test('选题池和设置接口要登录、能存', async (t) => {
