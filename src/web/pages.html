@@ -740,7 +740,7 @@ function museSystemSectionHTML(muse) {
   </div>`;
 }
 // Muse 备用号（用户 11-29「自动上号…我多备几个 万一号真死了 就自动换」）：贴发货文本录入，只显示邮箱和状态
-const MUSE_BK_STATUS = { ready: ['备用', 'ok'], in_use: ['在用', ''], dead: ['已死', 'bad'], login_failed: ['上号失败', 'bad'] };
+const MUSE_BK_STATUS = { ready: ['备用', 'ok'], in_use: ['在用', ''], dead: ['已死', 'bad'], login_failed: ['上号失败', 'bad'], face_verify: ['卡在人脸验证', 'bad'] };
 function museBackupHTML(bk) {
   const list = bk?.accounts || [];
   const slotOf = (a) => a.slot ? ` · ${a.slot} 号` : '';

@@ -329,7 +329,7 @@ test('collectMuseAccountsStatus merges 5-slot MuseBridge pool busy, quota, and i
         { slot: 1, busy: false, health: 'healthy', quota: { plan: 'Free plan', weekly_used_pct: 100, additional_left: '30B tokens left', fetched_at: 1795846340 } },
         { slot: 2, busy: true, active_task_id: 'vid_slot2', active_task_progress: 45, window_open: true, debug_port: 9334, on_virtual_screen: true, health: 'healthy', quota: { plan: 'Free plan', weekly_used_pct: 12, resets: '4 Dec', fetched_at: 1795859000 }, total_tasks: 2, completed_tasks: 1 },
         { slot: 3, busy: false, window_open: false, health: 'auth_expired', isolation_reason: '登录已过期', quota: null },
-        { slot: 4, busy: false, window_open: false, health: 'healthy', quota: { plan: 'Free plan', weekly_used_pct: 0, fetched_at: 1795859100 }, last_task_id: 'img_s4', last_task_status: 'completed' },
+        { slot: 4, busy: false, window_open: false, health: 'face_verify', isolation_reason: 'Muse-4 卡在人脸验证', quota: { plan: 'Free plan', weekly_used_pct: 0, fetched_at: 1795859100 }, last_task_id: 'img_s4', last_task_status: 'completed' },
         { slot: 5, busy: false, window_open: false, health: 'quota_exhausted', isolation_reason: '本周额度已满', quota: { plan: 'Free plan', weekly_used_pct: 100, fetched_at: 1795859200 } },
       ],
     }));
@@ -384,6 +384,9 @@ test('collectMuseAccountsStatus merges 5-slot MuseBridge pool busy, quota, and i
   assert.equal(res.accounts[1].onVirtualScreen, true);
   assert.equal(res.accounts[2].loginState, 'not_logged_in');
   assert.equal(res.accounts[3].quota.weeklyUsedPct, 0);
+  assert.equal(res.accounts[2].loginLabel, '登录失效 (已隔离)');
+  assert.equal(res.accounts[3].loginState, 'not_logged_in');
+  assert.equal(res.accounts[3].loginLabel, '卡在人脸验证');
   assert.equal(res.accounts[3].lastTask.id, 'img_s4');
   assert.equal(res.accounts[4].workState, 'cooldown');
   assert.match(res.accounts[4].error, /本周额度已满/);

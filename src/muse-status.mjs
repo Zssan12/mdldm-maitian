@@ -538,7 +538,11 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
   let s1LoginState = 'offline';
   let s1LoginLabel = '网关离线';
-  if (authExpired) {
+  if (s1Health === 'face_verify') {
+    // 用户 11-29 同意：卡在人脸验证单独标出来，本人去过
+    s1LoginState = 'not_logged_in';
+    s1LoginLabel = '卡在人脸验证';
+  } else if (authExpired) {
     s1LoginState = 'not_logged_in';
     s1LoginLabel = '登录失效';
   } else if (bridgeUp) {
@@ -718,7 +722,10 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       }
     }
 
-    if (slotHealth === 'auth_expired') {
+    if (slotHealth === 'face_verify') {
+      loginState = 'not_logged_in';
+      loginLabel = '卡在人脸验证';
+    } else if (slotHealth === 'auth_expired') {
       loginState = 'not_logged_in';
       loginLabel = '登录失效 (已隔离)';
     } else if (slotQuota && loginState === 'session_present') {
