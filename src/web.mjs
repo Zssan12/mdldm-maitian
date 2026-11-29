@@ -330,7 +330,7 @@ async function handle(req, res) {
     }
   }
   if (u.pathname === '/api/douyin-accounts') {
-    const { douyinAccountView, saveDouyinAccounts, syncDouyinFromCcbag, InvalidDouyinAccounts } = await import('./config-admin.mjs');
+    const { douyinAccountView, addDouyinAccount, saveDouyinAccounts, syncDouyinFromCcbag, InvalidDouyinAccounts } = await import('./config-admin.mjs');
     if (req.method === 'GET') {
       const list = douyinAccountView().map(a => {
         const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
@@ -344,6 +344,7 @@ async function handle(req, res) {
     const a = await readJson(req);
     try {
       if (a.action === 'import-ccbag') return send(res, 200, syncDouyinFromCcbag());
+      if (a.action === 'add') return send(res, 200, addDouyinAccount(a));
       return send(res, 200, saveDouyinAccounts(a));
     } catch (e) {
       return e instanceof InvalidDouyinAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存抖音账号失败' });

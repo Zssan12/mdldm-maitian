@@ -2,12 +2,16 @@
 // 另外提供独立的 B 站采集账号配置接口，不改发布设置。
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { accountsOf } from './targets.mjs';
-import { douyinAccountsOf, planCcbagImport } from './douyin-accounts.mjs';
+import { douyinAccountsOf, planCcbagImport, slugifyAccountName } from './douyin-accounts.mjs';
 import { xhsAccountsOf } from './xhs-accounts.mjs';
 import { groupsOf, planGroupProvision, normalizeGroupAccountRef, MATRIX_ALL_PLATFORMS } from './groups.mjs';
+import { ROOT as CCBAG_ROOT, ensureCcbagAccount } from './ccbag.mjs';
 import { config, CFG } from './feishu.mjs';
 import * as drv from './driver.mjs';
+
+const REPO_CFG = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'config.json');
 
 // ---------- 飞书 ----------
 export function applyFeishuPatch(config, { webhook = '', login = false } = {}) {
@@ -162,10 +166,87 @@ function writeConfigAtomic(cfgPath, updated) {
   }
 }
 
+function shouldSyncCcbag(cfg, cfgPath) {
+  const driver = process.env.HUB_DRIVER || cfg?.driver || 'direct';
+  if (driver !== 'direct') return false;
+  const ccRoot = process.env.CCBAG_ROOT || CCBAG_ROOT;
+  const isExplicitCcbag = Boolean(process.env.CCBAG_ROOT);
+  const isLiveCfg = !process.env.MAITIAN_CONFIG || path.resolve(cfgPath) === path.resolve(REPO_CFG);
+  if (!isExplicitCcbag && !isLiveCfg) return false;
+  return fs.existsSync(path.join(ccRoot, 'douyin-account.py'));
+}
+
+function bindMissingCcbagAccounts(cfg, accounts, cfgPath) {
+  if (!shouldSyncCcbag(cfg, cfgPath)) return accounts;
+  const ccRoot = process.env.CCBAG_ROOT || CCBAG_ROOT;
+  const usedNames = new Set(accounts.filter(a => !a.removed && a.ccbagAccount).map(a => a.ccbagAccount));
+  return accounts.map(a => {
+    if (a.removed || a.ccbagAccount) return a;
+    try {
+      const res = ensureCcbagAccount(a.name || a.id, a.note || '', { fallbackId: a.id, usedNames, root: ccRoot });
+      usedNames.add(res.name);
+      return { ...a, ccbagAccount: res.name };
+    } catch (e) {
+      throw new InvalidDouyinAccounts(e.message);
+    }
+  });
+}
+
+export function addDouyinAccount(body) {
+  const fields = ['action', 'id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'enabled'];
+  if (!isObject(body) || Object.keys(body).some(k => !fields.includes(k))) {
+    throw new InvalidDouyinAccounts('新增抖音账号参数格式无效');
+  }
+  if (typeof body.name !== 'string' || !body.name.trim()) throw new InvalidDouyinAccounts('抖音账号名称不能为空');
+  if (body.id !== undefined && typeof body.id !== 'string') throw new InvalidDouyinAccounts('抖音账号标识无效');
+  if (body.nickname !== undefined && typeof body.nickname !== 'string') throw new InvalidDouyinAccounts('抖音期望昵称无效');
+  if (body.uid !== undefined && typeof body.uid !== 'string') throw new InvalidDouyinAccounts('抖音账号 UID 无效');
+  if (body.note !== undefined && typeof body.note !== 'string') throw new InvalidDouyinAccounts('抖音账号备注无效');
+  if (body.ccbagAccount !== undefined && typeof body.ccbagAccount !== 'string') throw new InvalidDouyinAccounts('CCBagB 绑定名无效');
+  if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw new InvalidDouyinAccounts('抖音账号启用状态无效');
+
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const old = disk.douyinAccounts ?? [];
+  if (!Array.isArray(old)) throw new InvalidDouyinAccounts('现有抖音账号设置无效，请检查 config.json');
+
+  const activeIds = new Set(old.filter(a => a && !a.removed).map(a => a.id));
+  const allIds = new Set(old.filter(Boolean).map(a => a.id));
+  const rawId = typeof body.id === 'string' ? body.id.trim() : '';
+  const id = rawId || slugifyAccountName(body.name.trim(), allIds);
+  if (activeIds.has(id)) throw new InvalidDouyinAccounts(`抖音账号标识「${id}」已存在`);
+
+  const prevIdx = old.findIndex(a => a && a.id === id);
+  const prev = prevIdx >= 0 ? old[prevIdx] : {};
+  const row = {
+    ...prev,
+    id,
+    name: body.name.trim(),
+    nickname: (body.nickname ?? prev.nickname ?? '').trim(),
+    uid: (body.uid ?? prev.uid ?? '').trim(),
+    note: (body.note ?? prev.note ?? '').trim(),
+    ccbagAccount: (body.ccbagAccount ?? prev.ccbagAccount ?? '').trim(),
+    enabled: body.enabled !== false,
+  };
+  delete row.removed;
+
+  let next = prevIdx >= 0 ? old.map((a, i) => (i === prevIdx ? row : a)) : [...old, row];
+  try { douyinAccountsOf({ ...disk, douyinAccounts: next }); }
+  catch (e) { throw new InvalidDouyinAccounts(e.message); }
+
+  next = bindMissingCcbagAccounts(disk, next, cfgPath);
+  const updated = { ...disk, douyinAccounts: next };
+  writeConfigAtomic(cfgPath, updated);
+  config.douyinAccounts = next;
+  const view = douyinAccountView(updated);
+  return { account: view.find(a => a.id === id), douyinAccounts: view };
+}
+
 export function saveDouyinAccounts(body) {
   const cfgPath = fs.realpathSync(CFG);
   const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-  const next = replaceDouyinAccounts(disk, body);
+  let next = replaceDouyinAccounts(disk, body);
+  next = bindMissingCcbagAccounts(disk, next, cfgPath);
   const updated = { ...disk, douyinAccounts: next };
   writeConfigAtomic(cfgPath, updated);
   config.douyinAccounts = next;
@@ -309,8 +390,10 @@ export function provisionGroupAndSave(body) {
   const cfgPath = fs.realpathSync(CFG);
   const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
   let updated;
-  try { updated = planGroupProvision(disk, body); }
-  catch (e) { throw new InvalidGroups(e.message); }
+  try {
+    updated = planGroupProvision(disk, body);
+    updated.douyinAccounts = bindMissingCcbagAccounts(disk, updated.douyinAccounts, cfgPath);
+  } catch (e) { throw new InvalidGroups(e.message); }
   writeConfigAtomic(cfgPath, updated);
   config.douyinAccounts = updated.douyinAccounts;
   config.xhsAccounts = updated.xhsAccounts;

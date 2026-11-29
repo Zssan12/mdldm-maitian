@@ -1,7 +1,7 @@
 // CCBagB 浏览器客户端：z家 的所有浏览器操作都走用户授权给 AI 的 CCBagB（~/.claude/ccbag-browser），
 // 不再自己起 Chrome。通道是 CCBagB 自带的 MCP 中继（ccbag-mcp.py，经本机守卫启动/连接共用的浏览器服务），
 // 账号切换用 CCBagB 的 douyin-account.py（一号一资料夹，整夹对调）。
-import { spawn, execFile } from 'node:child_process';
+import { spawn, execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 
 export const ROOT = process.env.CCBAG_ROOT || path.join(os.homedir(), '.claude', 'ccbag-browser');
@@ -10,11 +10,46 @@ const PY = '/usr/bin/python3';
 const CALL_TIMEOUT = 180000;   // 沿用原 chrome-shim 单条 CDP 命令的 180 秒超时
 const NEW_PAGE_TIMEOUT = 30000; // 沿用 MuseBridge 实测：经代理冷开页面 10 秒会超时，放宽到 30 秒
 
-export function accountsTable() {
-  try { return JSON.parse(fs.readFileSync(path.join(ROOT, 'accounts.json'), 'utf8')); }
+const currentRoot = () => process.env.CCBAG_ROOT || ROOT;
+
+export function accountsTable(root = currentRoot()) {
+  try { return JSON.parse(fs.readFileSync(path.join(root, 'accounts.json'), 'utf8')); }
   catch { return { active: '', accounts: {} }; }
 }
 export const activeAccount = () => accountsTable().active || '';
+
+export function sanitizeCcbagName(raw) {
+  return String(raw || '').replace(/\//g, '-').replace(/^\.+/, '').trim();
+}
+
+export function ensureCcbagAccount(preferredName, note = '', { fallbackId = '', usedNames = new Set(), root = currentRoot() } = {}) {
+  const script = path.join(root, 'douyin-account.py');
+  if (!fs.existsSync(script)) throw new Error(`找不到 CCBagB 账号脚本：${script}`);
+  const tableAccounts = accountsTable(root).accounts || {};
+  const base = sanitizeCcbagName(preferredName) || sanitizeCcbagName(fallbackId) || 'douyin';
+  const alt = sanitizeCcbagName(fallbackId);
+  const candidates = [base, ...(alt && alt !== base ? [alt] : [])];
+  let name = candidates.find(c => !usedNames.has(c));
+  if (!name) {
+    let n = 2;
+    while (usedNames.has(`${base}-${n}`) || tableAccounts[`${base}-${n}`]) n++;
+    name = `${base}-${n}`;
+  }
+  const existed = !!tableAccounts[name];
+  if (!existed) {
+    try {
+      execFileSync(PY, ['-I', script, 'add', name, String(note || '').slice(0, 200)], {
+        env: { ...process.env, CCBAG_ROOT: root },
+        encoding: 'utf8',
+        timeout: 15000, // 来源：本机新建空资料夹与写入 accounts.json 通常毫秒级完成，15 秒足够兜底
+      });
+    } catch (e) {
+      const msg = (e.stderr || e.stdout || e.message || '').toString().trim().split('\n').pop();
+      throw new Error(`创建 CCBagB 资料夹「${name}」失败：${msg}`);
+    }
+  }
+  return { name, created: !existed };
+}
 
 // 一条 MCP 会话（一个中继子进程）。断了下次调用自动重连。
 export class CCBagClient {
