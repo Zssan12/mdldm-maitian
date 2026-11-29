@@ -164,7 +164,7 @@ export function parsePages(text) {
   }).filter(Boolean);
 }
 
-// 仅在人主动点「去登录」时把 CCBagB 自己的 Chromium 进程提到最前（按 --user-data-dir 精确匹配，不碰其他 Chromium 实例）
+// 仅在人主动点「去登录」时把 CCBagB 自己的 Chromium 进程提到最前（按 --user-data-dir 精确匹配，不碰其他 Chromium 实例；用 AppKit NSRunningApplication 避免依赖辅助功能权限）
 export function bringCcbagWindowToFront(profileDir = path.join(currentRoot(), 'automation-profile')) {
   if (process.platform !== 'darwin') return false;
   try {
@@ -175,7 +175,11 @@ export function bringCcbagWindowToFront(profileDir = path.join(currentRoot(), 'a
       if (!m) continue;
       const [, pid, cmd] = m;
       if (cmd.includes(needle) && cmd.includes('Chromium') && !cmd.includes('--type=')) {
-        execFileSync('/usr/bin/osascript', ['-e', `tell application "System Events" to set frontmost of first application process whose unix id is ${pid} to true`], { timeout: 5000 });
+        execFileSync('/usr/bin/osascript', [
+          '-e', 'use framework "AppKit"',
+          '-e', `set appInst to current application's NSRunningApplication's runningApplicationWithProcessIdentifier:(${pid} as integer)`,
+          '-e', 'if appInst is not missing value then appInst\'s activateWithOptions:3',
+        ], { timeout: 5000 });
         return true;
       }
     }
