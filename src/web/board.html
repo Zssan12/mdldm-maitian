@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#f1f0f7">
+<meta name="theme-color" content="#f4f3ef">
 <title>z家</title>
 <meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -376,6 +376,7 @@ function groupSectionHTML(groups, accessUrls) {
     <div class="group-card-head">
       <strong>${esc(g.name)}</strong>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
+      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字" aria-label="改分组名字"></button>
       <a class="group-card-act" href="/p#/groups">管理 ›</a>
     </div>
     <div class="group-slots">${(g.slots || []).map(s => `<div class="group-slot">
@@ -656,5 +657,6 @@ document.addEventListener('click', async (e) => {
   }
 });
 </script>
+<script src="/static/gedit.js"></script>
 </body>
 </html>

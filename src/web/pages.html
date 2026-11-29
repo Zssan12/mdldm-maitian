@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="theme-color" content="#f1f0f7">
+<meta name="theme-color" content="#f4f3ef">
 <title>z家</title>
 <meta name="apple-mobile-web-app-title" content="z家">
 <link rel="apple-touch-icon" href="/static/icon-180.png">
@@ -504,6 +504,7 @@ function vGroups() {
     <div class="ph">
       <h3>${esc(g.name)}</h3>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
+      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字" aria-label="改分组名字"></button>
       <span class="note">${esc(g.note || g.id)}</span>
       <div class="btns" style="margin-left:12px">
         ${abtn({ type: 'doctor', group: g.id }, '检查本组')}
@@ -548,7 +549,7 @@ function vGroups() {
     <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
     <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
   </form></div>
-  ${sec('编辑现有分组绑定')}
+  ${sec('编辑现有分组：名字、定位、绑定的号')}
   <div class="panel"><form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
     <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button><button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
   </form></div>`;
@@ -1341,5 +1342,6 @@ document.addEventListener('click', async (e) => {
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 </script>
+<script src="/static/gedit.js"></script>
 </body>
 </html>
