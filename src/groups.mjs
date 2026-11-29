@@ -139,10 +139,12 @@ export function applyGroupToPlatforms(cfg = {}, platforms = {}, groupSpec) {
   if (!groupSpec) return platforms;
   const group = resolveGroup(cfg, groupSpec);
   const out = { ...platforms };
+  const open = new Set(getTargets(cfg).map(t => t.id));
   for (const base of MATRIX_CORE_PLATFORMS) {
     const accId = group.accounts?.[base];
     if (!accId || !out[base] || out[base].skip) continue;
     const tid = accId === 'default' ? base : `${base}@${accId}`;
+    if (!open.has(tid)) { out[base] = { ...out[base], skip: true }; continue; }   // 这组没开这个平台（号在账号表里关了）：这条片不发到那里
     if (tid !== base && !out[tid]) {
       out[tid] = { ...out[base] };
       delete out[base];

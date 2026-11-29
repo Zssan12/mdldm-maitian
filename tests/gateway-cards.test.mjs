@@ -10,7 +10,7 @@ process.env.MAITIAN_CONFIG = path.join(tmp, 'config.json');
 process.env.MAITIAN_DB = path.join(tmp, 'hub.db');
 fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ web: { port: 0, key: 'test' }, rootPath: tmp }));
 
-const { loginExpiries, pushLoginExpiry, waitingForUser, monthUsed, todoData, progressData, EXPIRY_WARN_DAYS } = await import('../src/gateway-cards.mjs');
+const { loginExpiries, closedLoginKeys, pushLoginExpiry, waitingForUser, monthUsed, todoData, progressData, EXPIRY_WARN_DAYS } = await import('../src/gateway-cards.mjs');
 const { db } = await import('../src/db.mjs');
 test.after(() => { db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
@@ -33,6 +33,10 @@ test('登录凭证到期：按号和平台列出，快过期/已过期/正常三
   assert.equal(by['bilibili@号2'].state, 'expired');
   assert.equal(by['google@借光'].state, 'ok');
   assert.ok(3 <= EXPIRY_WARN_DAYS);
+  // 分组里关掉的平台号不提醒到期
+  const skip = closedLoginKeys({ bilibiliAccounts: [{ id: 'hao2', name: '号2', enabled: false }], douyinAccounts: [{ id: 'jieguang', name: 'jg', ccbagAccount: '借光' }] });
+  assert.deepEqual([...skip], ['bilibili@号2']);
+  assert.deepEqual((await loginExpiries({ profiles, now: NOW, readCookies: read, skip })).map(r => r.id).sort(), ['douyin@借光', 'google@借光']);
 });
 
 test('快过期推送：变坏推一次、没变不重发、续上再推一次', async () => {

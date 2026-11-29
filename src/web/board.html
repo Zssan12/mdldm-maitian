@@ -366,7 +366,7 @@ function groupSectionHTML(groups, accessUrls) {
   const pills = [`<button type="button" class="gp-pill${ACTIVE_GROUP === 'all' ? ' on' : ''}" data-group-filter="all">全部 (${groups.length})</button>`,
     ...groups.map(g => `<button type="button" class="gp-pill${ACTIVE_GROUP === g.id ? ' on' : ''}" data-group-filter="${esc(g.id)}">${esc(g.name)}${g.topic ? ` · ${esc(g.topic)}` : ''}</button>`)].join('');
   const stChip = (s) => {
-    if (s.disabled) return '<span class="st-chip off"><i>–</i>停用</span>';
+    if (s.disabled) return '<span class="st-chip off"><i>–</i>没开</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
     if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
     if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
@@ -377,17 +377,17 @@ function groupSectionHTML(groups, accessUrls) {
       <strong>${esc(g.name)}</strong>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
       <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字" aria-label="改分组名字"></button>
-      <a class="group-card-act" href="/p#/groups">管理 ›</a>
+      <a class="group-card-act" href="/p#/groups">开关平台 · 管理 ›</a>
     </div>
-    <div class="group-slots">${(g.slots || []).map(s => `<div class="group-slot">
+    <div class="group-slots">${(g.slots || []).map(s => `<div class="group-slot${s.disabled ? ' g-off' : ''}">
       ${logo(s.targetId)}
       <div class="group-slot-info">
         <b>${esc(s.name)}</b>
-        <small>${esc(s.verifiedNickname ? `实测:${s.verifiedNickname}` : s.nickname ? `期望:${s.nickname}` : s.loginReason || s.targetId)}</small>
+        <small>${esc(s.disabled ? '这组没开这个平台' : s.verifiedNickname ? `实测:${s.verifiedNickname}` : s.nickname ? `期望:${s.nickname}` : s.loginReason || s.targetId)}</small>
       </div>
       <div class="group-slot-metrics">
-        <span>粉 ${s.followers == null ? '–' : kfmt(s.followers)}</span>
-        ${s.videosCount ? `<span>${s.videosCount} 篇</span>` : ''}
+        ${s.disabled ? '' : `<span>粉 ${s.followers == null ? '–' : kfmt(s.followers)}</span>`}
+        ${s.videosCount && !s.disabled ? `<span>${s.videosCount} 篇</span>` : ''}
         ${stChip(s)}
       </div>
     </div>`).join('')}</div>
