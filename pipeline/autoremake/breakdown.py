@@ -246,7 +246,7 @@ def run_stage(p: Project) -> str:
             lp = p.root / 'work' / 'layout' / f"{s['id']}.json"
             write_json(lp, lay)
             s['layout'] = str(lp)
-            s['has_person'] = any(f['person'] for f in lay)
+            s['has_person'] = any(f['person'] for f in lay['frames'])
     sheets = sheets_of([Path(s['strip']) for s in shots], strips_dir)
 
     tone_hint = p.cfg.get('tone_override') or ''
