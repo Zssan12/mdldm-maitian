@@ -51,11 +51,22 @@
 .td-g+.td-row{border-top:0}.td-row .p{min-width:0}.td-row .p b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.td-row .p small{display:block;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .td-row em{font-style:normal;font-size:12px;color:var(--accent);white-space:nowrap}
 .td-ok{font-size:13px;color:var(--good);padding:4px 0 8px}
-.kv2{display:grid;grid-template-columns:76px minmax(0,1fr);gap:4px 10px;align-items:baseline;font-size:12.5px;padding:7px 0;border-top:1px solid var(--line)}.kv2:first-of-type{border-top:0}
-.kv2>span{color:var(--t3);font-size:12px}.kv2>div{min-width:0;color:var(--t1)}.kv2 .qrow{grid-template-columns:62px minmax(0,1fr) auto}.kv2 .qrow b{min-width:0}
-.kv2 .na{color:var(--t3)}.kv2 .na a{color:var(--accent);text-decoration:none}.kv2 .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kv2 .ln small{color:var(--t3);margin-left:6px}
-.cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:start}
+.kv2{display:grid;grid-template-columns:84px minmax(0,1fr);gap:4px 12px;align-items:baseline;font-size:13px;line-height:20px;padding:10px 0;border-top:1px solid var(--line)}.mc .nm+.kv2{border-top:0}
+.kv2>span{color:var(--t2)}.kv2>div{min-width:0;color:var(--t1);display:flex;flex-direction:column;gap:2px}.kv2 b{font-weight:600}.kv2.dim>span{color:var(--t3)}
+.kv2 .na{color:var(--t3)}.kv2 .na a{color:var(--accent);text-decoration:none}.kv2 .ln{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kv2 small{font-size:12px;color:var(--t3);margin-left:6px}.kv2 .chip{font-size:11px;vertical-align:1px}
+.kv2 .tf{display:grid;grid-template-columns:auto minmax(32px,1fr) auto;gap:6px 10px;align-items:center}.kv2 .tf .qrow{display:contents}.kv2 .tf .qrow>span{color:var(--t1);font-size:13px}.kv2 .tf .bar{height:4px}.kv2 .tf b{font-size:13px;min-width:0;text-align:right;white-space:nowrap}
+.cards2{grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));align-items:stretch}.cards2 .mc{gap:0}.cards2 .mc .nm{padding-bottom:6px}.cards2 .mc .nm b{font-size:15px;font-weight:600}.cards2 .mc .nm small,.cards2 .mc .nm small a{font-size:12px;color:var(--t3);text-decoration:none}
+@media(max-width:480px){.kv2{grid-template-columns:1fr;gap:4px}.kv2>span{font-size:12px;color:var(--t3)}}
 .gw-err{color:var(--crit);font-size:13px;padding:14px 18px}
+/* Muse 账号密码暂存（用户 11-29）：收起时一行，展开后每个号一行小框 + 整段粘贴自动分 */
+.mcs{border-top:1px solid var(--line);padding-top:8px;font-size:12px;color:var(--t2)}.mcs>summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px}.mcs>summary::-webkit-details-marker{display:none}
+.mcs>summary b{font-size:12.5px;font-weight:600;color:var(--t1)}.mcs>summary small{margin-left:auto;font-size:11px;color:var(--t3)}.mcs>summary:after{content:'›';color:var(--t3);transition:transform .2s}.mcs[open]>summary:after{transform:rotate(90deg)}
+.mcs-b{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.mcs-row{display:grid;grid-template-columns:52px minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) auto;gap:6px;align-items:center}
+.mcs-row input,.mcs-row select{font:inherit;font-size:12px;min-width:0;padding:4px 8px;border-radius:8px;border:1px solid var(--line,rgba(0,0,0,.08));background:var(--bg);color:var(--t1)}
+.mcs-row .act{display:flex;gap:4px}.mcs-row .lb{font-weight:600;color:var(--t1)}.mcs-st{grid-column:2/-1;font-size:11px;color:var(--t3);margin-top:-4px}.mcs-st.ok{color:var(--good)}
+.mcs-h{font-size:11.5px;color:var(--t3);margin-top:4px}.mcs-acts{display:flex;gap:6px;justify-content:flex-end}
+@media (max-width:560px){.mcs-row{grid-template-columns:52px minmax(0,1fr) auto}.mcs-row input[data-f=password],.mcs-row input[data-f=totp_secret]{grid-column:2/3}.mcs-row .act{grid-row:1;grid-column:3}.mcs-st{grid-column:2/-1}}
 </style>
 </head>
 <body>
@@ -126,8 +137,97 @@ function museQuotaHTML(list) {
   }).join('');
   const full = list.filter(a => a.bonusUsedPct != null && a.bonusUsedPct >= 100).length;
   const at = Math.max(0, ...list.map(a => a.fetchedAt || 0));
-  return `<div class="mq"><div class="mq-h"><b>每个号赠送额度</b>${full ? `<span class="chip bad">${full} 个号用完</span>` : ''}<small>剩余 · 已用${at ? ` · ${ago(at)}读的` : ''}</small></div>${rows}</div>`;
+  return `<div class="mq"><div class="mq-h"><b>每个号赠送额度</b>${full ? `<span class="chip bad">${full} 个号用完</span>` : ''}<small>剩余 · 已用${at ? ` · ${ago(at)}读的` : ''}</small></div>${rows}<div id="mcs-host"></div></div>`;
 }
+// Muse 账号密码暂存（用户 11-29「做个账号密码暂存吧，现在登录的账号也能暂存…每个账号自己粘贴 也可以全粘贴自动分，我也能手动修改」）
+// 密码只进本机 MuseBridge 的 0600 文件；页面只拿到邮箱和「存没存」，不回显明文。框是常驻节点，30 秒刷新不冲掉正在填的内容
+const CS = { bk: null, blocks: [] };
+const csBox = document.createElement('details');
+csBox.className = 'mcs';
+const csTargets = (sel) => `${[1, 2, 3, 4, 5].map(n => `<option value="${n}"${String(sel) === String(n) ? ' selected' : ''}>存到 Muse-${n}</option>`).join('')}<option value="bk"${sel === 'bk' ? ' selected' : ''}>存成备用号</option>`;
+function csRender() {
+  const slots = CS.bk?.slots || {};
+  const saved = [1, 2, 3, 4, 5].filter(n => slots[n]?.creds_has_password).length;
+  const rows = [1, 2, 3, 4, 5].map(n => {
+    const c = slots[n] || {};
+    const has = !!c.creds_has_password;
+    return `<div class="mcs-row" data-slot="${n}"><span class="lb">Muse-${n}</span>
+      <input data-f="email" type="email" autocomplete="off" placeholder="邮箱" value="${esc(c.creds_email || '')}">
+      <input data-f="password" type="password" autocomplete="new-password" placeholder="${has ? '已存 · 留空不改' : '密码'}">
+      <input data-f="totp_secret" autocomplete="off" placeholder="${c.creds_has_totp ? '2FA 已存 · 留空不改' : '2FA 密钥'}">
+      <span class="act"><button type="button" class="btn sm" data-cs-save="${n}">存</button>${has ? `<button type="button" class="btn sm" data-cs-clear="${n}">清除</button>` : ''}</span>
+      <span class="mcs-st${has ? ' ok' : ''}">${has ? `已存 ${esc(c.creds_email || '')} · 密码 ✓${c.creds_has_totp ? ' · 2FA ✓' : ''}` : '还没存'}</span></div>`;
+  }).join('');
+  const blocks = CS.blocks.map((b, i) => `<div class="mcs-row" data-blk="${i}"><select data-f="target" aria-label="存到哪">${csTargets(b.target)}</select>
+      <input data-f="email" autocomplete="off" placeholder="邮箱" value="${esc(b.email)}">
+      <input data-f="password" type="password" autocomplete="new-password" placeholder="密码" value="${esc(b.password)}">
+      <input data-f="totp_secret" autocomplete="off" placeholder="2FA 密钥" value="${esc(b.totp_secret)}">
+      <span class="act"><button type="button" class="btn sm" data-cs-drop="${i}" title="这个不存">×</button></span></div>`).join('');
+  csBox.innerHTML = `<summary><b>账号密码暂存</b><small>${CS.bk ? `已存 ${saved}/5` : ''}</small></summary><div class="mcs-b">${CS.bk === false ? '<div class="qnote red">读不到 MuseBridge</div>' : ''}${rows}
+    <div class="mcs-h">一次贴好几个号：整段粘进来，按「邮箱：」自动分成每个号一块，分完还能改、选存到哪</div>
+    <textarea id="mcs-paste" rows="3" placeholder="邮箱：…&#10;密码：…&#10;2FA密钥：…（可以连着贴好几单）"></textarea>
+    <div class="mcs-acts"><button type="button" class="btn sm" data-cs-split>自动分</button></div>
+    ${CS.blocks.length ? `${blocks}<div class="mcs-acts"><button type="button" class="btn sm" data-cs-cancel>不存了</button><button type="button" class="btn sm pri" data-cs-saveall>全部保存</button></div>` : ''}</div>`;
+}
+async function csLoad() {
+  CS.bk = await api('/api/muse-backup').catch(() => false);
+  const open = csBox.open; csRender(); csBox.open = open;
+}
+const csPost = async (url, body, method = 'POST') => {
+  const r = await fetch(url, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `HTTP ${r.status}`);
+  return j;
+};
+const csRowVals = (row) => Object.fromEntries([...row.querySelectorAll('[data-f]')].map(e => [e.dataset.f, e.value.trim()]));
+function csSyncBlocks() { csBox.querySelectorAll('[data-blk]').forEach(row => Object.assign(CS.blocks[Number(row.dataset.blk)], csRowVals(row))); }
+csBox.addEventListener('toggle', () => { if (csBox.open && CS.bk == null) csLoad(); });
+csBox.addEventListener('click', async (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  try {
+    if (b.dataset.csSave) {
+      const v = csRowVals(b.closest('.mcs-row'));
+      b.disabled = true;
+      const j = await csPost('/api/muse-slot-creds', { slot: Number(b.dataset.csSave), email: v.email, password: v.password, totp_secret: v.totp_secret });
+      toast(`Muse-${b.dataset.csSave} 已存 ${j.email}${j.relogin ? '，正在自动登回去' : ''}`);
+      CS.bk = j; csRender(); csBox.open = true;
+    } else if (b.dataset.csClear) {
+      if (!confirm(`清掉 Muse-${b.dataset.csClear} 暂存的邮箱、密码和 2FA？`)) return;
+      CS.bk = await csPost('/api/muse-slot-creds', { slot: Number(b.dataset.csClear) }, 'DELETE'); csRender(); csBox.open = true;
+    } else if ('csSplit' in b.dataset) {
+      const text = csBox.querySelector('#mcs-paste').value;
+      const j = await csPost('/api/muse-parse', { text });
+      if (!j.accounts.length) return toast('没认出账号：每个号要有「邮箱：」和「密码：」');
+      // 先按邮箱对上已存的号位，对不上的依次放进还没存的号位，号位满了就当备用号
+      const slots = CS.bk?.slots || {}, used = new Set();
+      const byMail = (m) => [1, 2, 3, 4, 5].find(n => [slots[n]?.creds_email, slots[n]?.email].some(x => x && x.toLowerCase() === m.toLowerCase()));
+      CS.blocks = j.accounts.map(a => { const n = byMail(a.email); if (n) used.add(n); return { ...a, target: n || '' }; });
+      for (const blk of CS.blocks) if (!blk.target) { const n = [1, 2, 3, 4, 5].find(k => !used.has(k) && !slots[k]?.creds_has_password); if (n) used.add(n); blk.target = n || 'bk'; }
+      csRender(); csBox.open = true;
+      toast(`分出 ${CS.blocks.length} 个号，看一眼再点「全部保存」`);
+    } else if (b.dataset.csDrop) {
+      csSyncBlocks(); CS.blocks.splice(Number(b.dataset.csDrop), 1); csRender(); csBox.open = true;
+    } else if ('csCancel' in b.dataset) {
+      CS.blocks = []; csRender(); csBox.open = true;
+    } else if ('csSaveall' in b.dataset) {
+      csSyncBlocks();
+      const toSlot = CS.blocks.filter(x => x.target !== 'bk'), toBk = CS.blocks.filter(x => x.target === 'bk');
+      const dup = toSlot.map(x => x.target).find((t, i, a) => a.indexOf(t) !== i);
+      if (dup) return toast(`有两个号都选了存到 Muse-${dup}，改一下`);
+      b.disabled = true;
+      const done = [];
+      for (const x of toSlot) { await csPost('/api/muse-slot-creds', { slot: Number(x.target), email: x.email, password: x.password, totp_secret: x.totp_secret }); done.push(`Muse-${x.target}`); }
+      if (toBk.length) {
+        const text = toBk.map(x => `邮箱：${x.email}\n密码：${x.password}\n${x.totp_secret ? `2FA密钥：${x.totp_secret}\n` : ''}`).join('\n');
+        const r = await csPost('/api/muse-backup', { text });
+        done.push(`备用号 ${r.added?.length ?? toBk.length} 个${r.skipped?.length ? `（${r.skipped.length} 个已有，跳过）` : ''}`);
+      }
+      CS.blocks = []; await csLoad(); csBox.open = true;
+      toast(`已存：${done.join('、')}`, 5000);
+    }
+  } catch (err) { toast(err.message, 5000); b.disabled = false; }
+});
 function museJobsHTML(m, quota) {
   if (!m) return '';
   if (!m.ok) return `<div class="panel gw-err">${esc(m.error || '读不到 Muse 任务记录')}</div>`;
@@ -169,10 +269,10 @@ function spendCard(S, G) {
   const rs = (G.roles || []).filter(r => r.windows.length);
   const quota = rs.length ? rs.map(r => { const w = [...r.windows].sort((a, b) => a.left - b.left)[0]; return `<div class="ln">${esc(r.display)} ${esc(w.label)}剩 <b class="${w.left <= 10 ? 'low' : ''}" style="${w.left <= 10 ? 'color:var(--crit)' : ''}">${w.left}%</b>${w.resetIn ? `<small>${dur(w.resetIn)}后满</small>` : ''}</div>`; }).join('') : na('各角色的接口都不报剩余额度');
   const sv = (G.servers || []).filter(m => m.traffic);
-  const traf = sv.length ? sv.map(m => traffic(m.traffic).replace('<span>流量</span>', `<span title="${esc(m.name)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}</span>`)).join('') : na(G.servers == null ? '服务器监控没连上' : '服务器没配流量周期');
+  const traf = sv.length ? '<div class="tf">' + sv.map(m => traffic(m.traffic).replace('<span>流量</span>', `<span title="${esc(m.name)}" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.name)}</span>`)).join('') + '</div>' : na(G.servers == null ? '服务器监控没连上' : '服务器没配流量周期');
   return `<div class="panel mc"><div class="nm"><b>花了多少钱</b><small>${S?.at ? `${ago(S.at)}读的 · 十分钟一读` : ''}</small></div>
     <div class="kv2"><span>Colab 积分</span><div>${colab}</div></div>
-    <div class="kv2"><span>Flow 积分</span><div>${S?.flow ? na('未接入：没有程序接口，只在网页里看', S.flow.href) : na('未接入')}</div></div>
+    <div class="kv2 dim"><span>Flow 积分</span><div>${S?.flow ? na('未接入：没有程序接口，只在网页里看', S.flow.href) : na('未接入')}</div></div>
     <div class="kv2"><span>生图生视频</span><div>${api}</div></div>
     <div class="kv2"><span>AI 订阅额度</span><div>${quota}</div></div>
     <div class="kv2"><span>服务器流量</span><div>${traf}</div></div></div>`;
@@ -187,7 +287,7 @@ function progressCard(P, G) {
   const pend = P?.pending || [];
   const wait = pend.length ? `<div class="ln"><b>${pend.length}</b> 期还有平台没发</div>` + pend.slice(0, 3).map(e => `<div class="ln" title="${esc(e.name)}">${esc(e.name)}<small>${e.total ? `${e.left}/${e.total} 个平台没发` : '还没建发布任务'}</small></div>`).join('') : '<div class="ln">没有待发的</div>';
   return `<div class="panel mc"><div class="nm"><b>片子做到哪了</b><small><a href="/p#/traffic">内容大屏 ›</a></small></div>
-    <div class="kv2"><span>剧本 · 首帧</span><div>${na('未接入：还没有统一的进度记录')}</div></div>
+    <div class="kv2 dim"><span>剧本 · 首帧</span><div>${na('未接入：还没有统一的进度记录')}</div></div>
     <div class="kv2"><span>生视频</span><div>${gen}</div></div>
     <div class="kv2"><span>渲染</span><div>${render}</div></div>
     <div class="kv2"><span>待发</span><div>${wait}</div></div></div>`;
@@ -216,7 +316,12 @@ function render() {
 async function load() {
   try {
     const [o, g] = await Promise.all([api('/api/overview').catch(() => O), api('/api/gateway')]);
-    O = o; G = g; render();
+    O = o; G = g;
+    // 暂存框常驻：整页重画前记下光标，画完把框挪回原位再还原光标
+    const ae = csBox.contains(document.activeElement) ? document.activeElement : null, sel = ae && 'selectionStart' in ae ? [ae.selectionStart, ae.selectionEnd] : null;
+    render();
+    $('#mcs-host')?.replaceWith(csBox);
+    if (ae) { ae.focus(); if (sel) try { ae.setSelectionRange(...sel); } catch {} }
   } catch (e) { if (!G) $('#app').innerHTML = `<div class="empty" style="height:60vh">连不上 z家 服务（${esc(e.message)}）</div>`; }
 }
 document.addEventListener('click', async (e) => {
@@ -229,7 +334,7 @@ document.addEventListener('click', async (e) => {
     toast(r.ok ? (j.message || '已开始重新登录') : (j.error || '重新登录失败'), 6000);
   } catch (err) { toast(err.message); }
 });
-load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
+csRender(); csLoad(); load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
 </script>
 </body>
 </html>
