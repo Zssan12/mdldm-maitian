@@ -54,6 +54,9 @@ def _order_entry(p: Project, plan: dict, key: str, entry: dict) -> Path:
             'remake': {'original_video': read_json(p.a('breakdown.json'))['source']['video'],
                        'breakdown': str(p.a('breakdown.md'))},
             'forbidden_words': plan['forbidden_words'], 'post_overlays': [], 'shots': {}}
+        # 人物参考跟着生产单走：换了锁脸参考图（例如改用无表情双图），闸门要按新图核
+        o['character'] = {k: plan['character'][k] for k in ('face_ref', 'turnaround', 'face_anchor')}
+        o['forbidden_words'] = plan['forbidden_words']
         o['shots'][key] = entry
         write_json(path, o)
     return path
