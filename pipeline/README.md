@@ -24,7 +24,7 @@ $PY -m autoremake status projects/blackcat-1129.json         # 各环状态，�
 | breakdown.json / breakdown.md | 1 | 切点、制作方式、逐镜动作表、表情系数峰值、拍点、原片逐帧图层 |
 | production_plan.json | 2 | 逐镜路线（Muse 整镜 / Muse 出人抠像合成 / 纯贴纸）和首帧、视频提示词；可以人手改 |
 | asset_manifest.json | 3、4 | 每镜所有候选（首帧、Muse 原片、取段、合成后镜头），全部保留 |
-| qa_report.json / qa_sheet.jpg | 4 | 每镜三把尺分数、重抽记录、采用哪个候选、结论 |
+| qa_report.json / qa_sheet.jpg | 4 | 每镜四把尺分数、重抽记录、采用哪个候选、结论 |
 | edit_decisions.json | 5 | 时间线（auto-remake.timeline.v1，同 r2 §1） |
 | render_report.json / compare_sheet.jpg | 5 | 成片路径、ffprobe、解码检查、原片对成片逐镜对照 |
 | publish_plan.json | 6 | 发布工程目录 `publish-<项目名>/`（成片、3:4 封面、发布素材.md、publish.json）、Muse 写的各平台标题正文话题 |
@@ -54,7 +54,8 @@ $PY -m autoremake status projects/blackcat-1129.json         # 各环状态，�
 - 人脸：SFace 余弦中位数 < face_min → 重出首帧再出视频
 - 表情：笑/嘟嘴/张嘴镜内峰值和原片差 ≥ expr_diff_max → 沿用首帧，把峰值差写进提示词重出视频
 - 构图：rea-video compare < composition_review → 只标人工复核，不重抽
+- 动作（第三期）：MediaPipe 姿态关键点数「几只手在脸边」（手腕可见、指尖离鼻尖不到 2 个眼距），成片比原片少 → 沿用首帧，把手势写进提示词重出视频；原片这镜过半帧检不到人的不量。取窗时先按原片手在脸边的时刻对齐（`produce.pick_window`）
 - 每镜重抽到 max_rerolls 还不过 → 采用最好的候选、标 needs_human，照样出成片
 
 人脸用 OpenCV Zoo 的 YuNet + SFace（Apache-2.0 / MIT），不用只许研究用的 insightface 权重（r3 §六）。
-模型文件放在 `agents-demo/notes/autopipe-phase1-1129/models/`。
+模型文件放在 `agents-demo/notes/autopipe-phase1-1129/models/`（动作尺用其中的 `pose_landmarker_full.task`，Google MediaPipe 官方模型，Apache-2.0）。

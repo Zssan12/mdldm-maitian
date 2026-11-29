@@ -1,10 +1,11 @@
 """环 4 质检和优化：每镜三把尺打分，不过的只重抽那一镜，超过上限挂人工；结果写 qa_report.json 和质检表图。
 
-三把尺（design.md v2 第 4 条，门槛起点照 r3-qa.md §五，写在 project.json 的 qa 段，带来源）：
+四把尺（design.md v2 第 4 条，门槛起点照 r3-qa.md §五，写在 project.json 的 qa 段，带来源）：
 - 人脸：SFace 余弦（定稿脸 vs 镜内每帧最大脸，取中位数）
 - 表情：笑/嘟嘴/张嘴 三项镜内峰值和原片这镜的差
 - 构图：rea-video compare（原片这镜 vs 成片这镜），低分只转人工复核，不触发重抽（r3 §五）
-重抽分原因走（r3 §三）：脸不像 → 重出首帧；表情不对 → 沿用首帧、把峰值差写进提示词重出视频；没出成 → 重出。
+- 动作（第三期加）：MediaPipe 姿态关键点数原片和成片「几只手在脸边」，成片少了就不过（s15 原片双手点颊、成片站姿垂手，三把尺都判过）
+重抽分原因走（r3 §三）：脸不像 → 重出首帧；表情、动作不对 → 沿用首帧、把差在哪写进提示词重出视频；没出成 → 重出。
 """
 from __future__ import annotations
 
@@ -23,12 +24,14 @@ from .core import REA, Project, file_sha, read_json, sha, write_json
 from .plan import shot_spec_hash
 
 # 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v2：人脸缩到长边 320 检、合成镜量 Muse 原片那段
-SCORE_VER = 'face-id-whole-clip-v4'  # v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
+# v5：加动作尺（手在脸边）；v4 身份量整条 Muse 片；v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
+SCORE_VER = 'hands-at-face-v5'
 
 # 来源：记忆 muse-neutral-face-lock 第 5 步「全程 2fps 抽脸部帧」核脸
 ID_FPS = 2
 
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
+REUSE_KF = {'expr', 'pose_hands'}  # 这几种原因首帧没错，沿用首帧只重出视频
 # 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
 CELL, FONT_SIZE = 180, 15
 # 来源：直边判定（calib_composite.json 实测）：一条边 ≥ 画面短边 6%、被同一块填满 ≥ 90% 算直边；原片 17 镜逐帧量应为 0
@@ -96,6 +99,13 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
     o = A.frames(Path(bd['source']['video']), shot['start'], shot['dur'], (fr.shape[2], fr.shape[1]))
     n = min(len(o), len(fr))
     res['composite'] = composite_check(o[:n], fr[:n])
+    if shot['has_person']:
+        # 动作尺：原片这镜过半帧检得到人才量；成片在脸边的手比原片少就不过（多了不算，原片会漏检手）
+        want = A.hands_level(A.orig_hands(Path(bd['source']['video']), shot['start'], shot['dur']))
+        got = A.hands_level(A.hands_at_face(fr))
+        res['hands'] = {'orig': want, 'out': got}
+        if want and (got or 0) < want:
+            res['reasons'].append('pose_hands')
     res['reasons'] += composite_reasons(res['composite'], q)
     res['composition'] = composition(p, orig_segment(p, bd, shot), clip, f'{sid}_{cand["id"]}')
     if res['composition'] is not None and res['composition'] < q['composition_review']:
@@ -174,14 +184,20 @@ def rank(s: dict) -> tuple:
 
 
 def fix_note(shot: dict, s: dict, limit: float) -> str:
-    if not s.get('expr_diff') or not shot.get('expr_target'):
-        return ''
-    parts = []
-    for k, d in s['expr_diff'].items():
-        if d >= limit:
-            want, got = shot['expr_target'][k], s['expr_peaks'][k]
-            parts.append(f"{NAMES[k]}{'要更明显' if want > got else '幅度要小得多'}（原片峰值 {want:.2f}，上一版 {got:.2f}）")
-    return '表情：' + '；'.join(parts) if parts else ''
+    notes = []
+    if s.get('expr_diff') and shot.get('expr_target'):
+        parts = []
+        for k, d in s['expr_diff'].items():
+            if d >= limit:
+                want, got = shot['expr_target'][k], s['expr_peaks'][k]
+                parts.append(f"{NAMES[k]}{'要更明显' if want > got else '幅度要小得多'}（原片峰值 {want:.2f}，上一版 {got:.2f}）")
+        if parts:
+            notes.append('表情：' + '；'.join(parts))
+    h = s.get('hands') or {}
+    if 'pose_hands' in s.get('reasons', []):
+        notes.append(f"动作：{'双手' if h['orig'] == 2 else '一只手'}要抬到脸边（照原片贴脸颊或下巴），在画面里清楚看得到，"
+                     f"这个手势要占这一镜大部分时间（上一版脸边只有 {h.get('out') or 0} 只手）：{shot.get('action', '')}")
+    return '；'.join(notes)
 
 
 def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -> dict:
@@ -214,7 +230,7 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -
         last = scored[-1] if scored else None
         reasons = last[1]['reasons'] if last else ['not_generated']
         reuse, note = None, ''
-        if last and reasons == ['expr'] and last[0].get('kf'):
+        if last and set(reasons) <= REUSE_KF and last[0].get('kf'):
             reuse, note = Path(last[0]['kf']), fix_note(shot, last[1], p.cfg['qa']['expr_diff_max'])
         rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
         p.decide('qa', 'reroll', '、'.join(reasons), shot=sid, note=note, reuse_kf=bool(reuse))
@@ -252,6 +268,7 @@ def sheet(p: Project, bd: dict, plan: dict, report: dict) -> Path:
                  '表情峰值差 ' + ('、'.join(f'{NAMES[k]} {v}' for k, v in ed.items()) or '不适用') + f"（门槛 {p.cfg['qa']['expr_diff_max']}）",
                  '合成尺 ' + ('直边 {rect} 碎块 {frag} 面积突变 {jump} 猫图层重合 {sticker_iou}'.format(**s['composite']) if s.get('composite') else '无'),
                  f"构图分 {s.get('composition')}（低于 {p.cfg['qa']['composition_review']} 转人工）",
+                 '动作尺 脸边的手 ' + (f"原片 {s['hands']['orig']} 只 / 成片 {s['hands']['out']} 只" if s.get('hands') and s['hands']['orig'] is not None else '不量'),
                  '不过原因：' + ('、'.join(s.get('reasons', [])) or '无'),
                  '复核：' + ('、'.join(s.get('review', [])) or '无')]
         color = (0, 140, 0) if r.get('verdict') == 'pass' else (200, 0, 0)

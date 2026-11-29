@@ -119,21 +119,38 @@ def _muse_job(p: Project, plan: dict, kind: str, key: str, prompt: str, refs: li
         c.close()
 
 
-def pick_window(raw: Path, shot: dict) -> float:
-    """在 10 秒 Muse 片里挑和原片这镜表情最接近的一段（表情三项峰值差的最大值最小）；没有表情目标就从有脸处开始。"""
-    meta = A.frames(raw, 0, 60, (360, 640))  # 半分辨率测表情；60 秒覆盖任何 Muse 单条时长（提交单固定 10 秒）
+def hands_miss(raw_hands: list[int | None], target: list[int | None], i: int) -> float | None:
+    """从 Muse 片第 i 帧起和原片这镜逐帧对齐，原片手在脸边的帧里平均少了几只手（多了不算：漏检的原片会把多出的手误算成错）。"""
+    d = [max(0, t - (raw_hands[i + j] or 0)) for j, t in enumerate(target) if t and i + j < len(raw_hands)]
+    return sum(d) / len(d) if d else None
+
+
+def pick_window(raw: Path, shot: dict, video: Path) -> float:
+    """在 10 秒 Muse 片里挑和原片这镜最接近的一段：
+    先比动作（原片手在脸边的帧，Muse 片同一相对时刻也要有，s15 双手点颊在 Muse 片第 2–3 秒才做，从头取只取到入画），
+    再比表情（三项峰值差的最大值最小）；两样目标都没有就照旧：该有正脸的从第一次出脸处，没正脸的从头取。"""
+    # 半分辨率测表情和动作；按片子实际时长取：多取的话 frames 会拿最后一帧补齐，窗口可能落在定格的补帧上
+    meta = A.frames(raw, 0, A.ffprobe_duration(raw), (360, 640))
     n_win = max(1, round(shot['dur'] * A.SAMPLE_FPS))
     ser = A.expr_series(meta)
     starts = range(0, max(1, len(ser) - n_win + 1))
     target = shot.get('expr_target')
-    if target:
+    hands = A.orig_hands(video, shot['start'], shot['dur']) if shot.get('has_person') else []
+    want_hands = bool(A.hands_level(hands))
+    raw_hands = A.hands_at_face(meta) if want_hands else []
+    if target or want_hands:
         best, best_i = None, 0
         for i in starts:
-            pk = A.peaks(ser[i:i + n_win])
-            d = A.peak_diff(pk, target)
-            if d is None:
+            v_act = hands_miss(raw_hands, hands, i) if want_hands else 0.0
+            if v_act is None:
                 continue
-            v = max(d.values())
+            v_expr = 0.0
+            if target:
+                d = A.peak_diff(A.peaks(ser[i:i + n_win]), target)
+                if d is None:
+                    continue
+                v_expr = max(d.values())
+            v = (round(v_act, 2), v_expr)
             if best is None or v < best:
                 best, best_i = v, i
         return round(best_i / A.SAMPLE_FPS, 3)
@@ -185,7 +202,7 @@ def _paste(canvas: np.ndarray, rgba: np.ndarray, x: int, y: int) -> None:
 
 
 SEG_SIZE = 256  # 来源：selfie_multiclass_256x256 模型输入边长
-COMPOSITE_VER = 9  # v9 白衣饰隔开的人物块并回主块； v8 没正脸的镜取窗从头取，合成升级时按新规则重挑窗口；v7 只有小块才算暗角（大脸特写人物占住画面角）、抠出人物过小判失败；v6 v6 抠像认大片白底（Muse 鱼眼暗角把白底和画面边隔开）、画面角的暗角块不算碎块； v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
+COMPOSITE_VER = 11  # v11 左右/上下都被裁才铺满改按整段多数帧判；v10 取窗先对齐原片的手在脸边（s15 点颊在 Muse 片第 2–3 秒）；v9 白衣饰隔开的人物块并回主块； v8 没正脸的镜取窗从头取，合成升级时按新规则重挑窗口；v7 只有小块才算暗角（大脸特写人物占住画面角）、抠出人物过小判失败；v6 v6 抠像认大片白底（Muse 鱼眼暗角把白底和画面边隔开）、画面角的暗角块不算碎块； v5 背景直接用原片去掉原人物（猫就是原片的猫，不再按框贴 PNG）、人物按白底色键抠、掩码异常整镜判失败；v4 贴边判定留分割放大误差
 
 
 def person_track(raw: Path, offset: float, dur: float, fps: float) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -229,6 +246,15 @@ def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path
             continue
         m = track[min(i, len(track) - 1)][1]
         ks.append(float(np.sqrt(reg.sum() / m.sum())))
+    # 「两边都被 Muse 画面裁到 → 放大铺满」按整段多数帧判：这是景别（特写）的属性，不是单帧的；
+    # s15 c11 取段开头她双手挥动碰到左右边 4 帧，逐帧判会把这 4 帧放大成满屏大脸
+    def edge_cut(m):
+        ys, xs = np.where(m)
+        fh, fw = m.shape
+        return xs.min() <= 1 and xs.max() >= fw - 2, ys.min() <= 1 and ys.max() >= fh - 2
+    cuts = [edge_cut(m) for _, m in track]
+    fill_w = bool(cuts) and sum(c[0] for c in cuts) * 2 > len(cuts)
+    fill_h = bool(cuts) and sum(c[1] for c in cuts) * 2 > len(cuts)
     out_frames = []
     for i, (bg, reg) in enumerate(layers):
         canvas = bg.copy()
@@ -239,9 +265,9 @@ def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path
             ys, xs = np.where(m)
             fh, fw = m.shape
             # Muse 人物两边都被裁（特写）：放大到能贴满成片那个方向，免得断边露在画面中间
-            if xs.min() <= 1 and xs.max() >= fw - 2:
+            if fill_w and xs.min() <= 1 and xs.max() >= fw - 2:
                 k = max(k, W / (xs.max() - xs.min() + 1))
-            if ys.min() <= 1 and ys.max() >= fh - 2:
+            if fill_h and ys.min() <= 1 and ys.max() >= fh - 2:
                 k = max(k, H / (ys.max() - ys.min() + 1))
             crop = np.dstack([rgb, m.astype(np.uint8) * 255])[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
             nw, nh = max(1, int(crop.shape[1] * k)), max(1, int(crop.shape[0] * k))
@@ -254,7 +280,7 @@ def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path
                 y = H - nh
             elif ys.min() <= 1:
                 y = 0
-            if xs.min() <= 1 and xs.max() >= fw - 2:
+            if fill_w and xs.min() <= 1 and xs.max() >= fw - 2:
                 x = int((W - nw) / 2)
             elif xs.min() <= 1:
                 x = 0
@@ -302,7 +328,7 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
                                [Path(ch['face_ref']), Path(ch['turnaround'])], shot, d / 'kf.png')
             raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', shot['video_prompt'] + extra,
                             [kf, Path(ch['face_ref'])], shot, d / 'raw.mp4', first_frame=kf)
-            off = pick_window(raw, shot)
+            off = pick_window(raw, shot, Path(plan['source_video']))
             cand.update(kf=str(kf), raw=str(raw), window=off)
             if shot['route'] == 'muse_cutout_composite':
                 cand['clip'] = str(composite(plan, shot, raw, off, d / 'shot.mp4'))
@@ -327,13 +353,21 @@ def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
     shot = plan['shots'][sid]
     out = Path(cand.get('clip') or Path(cand['raw']).parent / 'shot.mp4')
     cand['clip'] = str(out)
+    prev = cand['status'], cand.get('error')
     cand['status'], cand['error'] = 'ok', None
     out.parent.mkdir(parents=True, exist_ok=True)
     try:
         if shot['route'] == 'muse_cutout_composite':
-            if (cand.get('composite_ver') or 0) < 8:
-                cand['window'] = pick_window(Path(cand['raw']), shot)
-            composite(plan, shot, Path(cand['raw']), cand['window'], out)
+            old_win = cand.get('window')
+            # v10 取窗加了动作对齐，只有原片这镜有手在脸边的才可能挑出不同的窗；没变就不重贴
+            if (cand.get('composite_ver') or 0) < 8 or (
+                    (cand.get('composite_ver') or 0) < 10 and shot.get('has_person')
+                    and A.hands_level(A.orig_hands(Path(plan['source_video']), shot['start'], shot['dur']))):
+                cand['window'] = pick_window(Path(cand['raw']), shot, Path(plan['source_video']))
+            if cand['window'] != old_win or (cand.get('composite_ver') or 0) < 11 or not out.is_file():
+                composite(plan, shot, Path(cand['raw']), cand['window'], out)
+            else:  # 窗口没变、合成方法 v11 起没变：镜头文件和上次判的结果都照旧
+                cand['status'], cand['error'] = prev
         elif shot['route'] == 'graphics':
             composite(plan, shot, None, 0.0, out)
     except CompositeReject as e:

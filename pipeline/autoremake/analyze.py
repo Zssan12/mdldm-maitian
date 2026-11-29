@@ -143,6 +143,73 @@ def peak_diff(a: dict | None, b: dict | None) -> dict | None:
     return {k: round(abs(a[k] - b[k]), 3) for k in EXPR_KEYS}
 
 
+# 动作尺：MediaPipe Pose Landmarker（Apache-2.0，Google 官方 pose_landmarker_full.task）。
+# 黑猫 17 镜实测：手部关键点模型（hand_landmarker）在原片的鱼眼/抠像画面上常检不到手（s06、s13 原片有手 0/5 帧），
+# 姿态模型的手腕可见度和指尖位置更稳，所以只用姿态模型
+POSE_MODEL = MODELS / 'pose_landmarker_full.task'
+# 来源：黑猫实测，原片 s15 双手点颊时手腕可见度 0.97–1.0、成片站姿垂手 ≤0.1；s17 手在下颌两侧 0.6–0.9。取中间 0.5
+HAND_VIS = 0.5
+# 指尖到鼻尖距离 / 两眼外角距离：原片 s15 点颊 1.2–1.9、s17 手托下颌 1.5–2.3、s14 手掌伸向镜头（不在脸边）4–5、s02 双手不入画 ≥2.6
+HAND_FACE_DIST = 2.0  # 来源：上一行黑猫实测，取点颊/托下颌和不在脸边之间的 2.0
+# 姿态关键点号（MediaPipe Pose 33 点）：鼻 0、左右眼外角 2/5，左右手腕 15/16 及其小指、食指、拇指 17–22
+_HANDS = ((15, (15, 17, 19, 21)), (16, (16, 18, 20, 22)))
+
+
+def _pose():
+    if not hasattr(_tls, 'pose'):
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+        _tls.mp = mp
+        _tls.pose = vision.PoseLandmarker.create_from_options(vision.PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(POSE_MODEL)), num_poses=1))
+    return _tls.mp, _tls.pose
+
+
+def hands_at_face(rgbs: np.ndarray) -> list[int | None]:
+    """逐帧数有几只手在脸边（0/1/2）：手腕看得见、指尖离鼻尖不到 HAND_FACE_DIST 个眼距；检不到人的帧为 None。"""
+    mp, pose = _pose()
+    out: list[int | None] = []
+    for fr in rgbs:
+        r = pose.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(fr)))
+        if not r.pose_landmarks:
+            out.append(None)
+            continue
+        h, w = fr.shape[:2]
+        L = np.array([[p.x * w, p.y * h, p.visibility] for p in r.pose_landmarks[0]])
+        eye = float(np.linalg.norm(L[2, :2] - L[5, :2])) or 1e-6
+        out.append(sum(1 for wr, tips in _HANDS if L[wr, 2] >= HAND_VIS
+                       and min(np.linalg.norm(L[t, :2] - L[0, :2]) for t in tips) / eye <= HAND_FACE_DIST))
+    return out
+
+
+# 来源：同 plan.NEED_FACE「过半帧检得到才算」：原片这镜过半帧检得到人，动作尺才量
+POSE_SEEN = 0.5
+# 原片 s15 双手点颊占检到人的帧 4/8、s17 单手在下颌 3/4；s06 原片只 1/4 帧检到手在下巴（模型漏检），不该据此要求成片
+HAND_FRAC = 0.3  # 来源：上一行黑猫实测，一个手势至少占这镜约三成时间才算这镜的动作
+
+
+def hands_level(series: list[int | None]) -> int | None:
+    """这镜「几只手在脸边」：最多的 k，使至少 HAND_FRAC 的检到人帧里有 ≥k 只手在脸边；检到人的帧不过半返回 None（不量）。"""
+    seen = [x for x in series if x is not None]
+    if not series or len(seen) < POSE_SEEN * len(series):
+        return None
+    return max((k for k in (1, 2) if sum(x >= k for x in seen) >= HAND_FRAC * len(seen)), default=0)
+
+
+_orig_hands: dict = {}
+
+
+def orig_hands(video: Path, start: float, dur: float) -> list[int | None]:
+    """原片这一镜逐帧（SAMPLE_FPS）手在脸边的只数，按原片自己的宽高比、半分辨率量（眼距归一，和成片分辨率无关）。"""
+    k = (str(video), round(start, 3), round(dur, 3))
+    if k not in _orig_hands:
+        cap = cv2.VideoCapture(str(video))
+        w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)) // 2, int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)) // 2
+        cap.release()
+        _orig_hands[k] = hands_at_face(frames(video, start, dur, (w, h)))
+    return _orig_hands[k]
+
+
 def _segmenter():
     if not hasattr(_tls, 'seg'):
         import mediapipe as mp
