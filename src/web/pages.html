@@ -132,6 +132,13 @@ function bdMd(md) {
   }
   return out.join('').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 }
+// 逐镜动作表：每行第一格配这一镜的连续帧条（点开看大图）
+function bdShots(b) {
+  const strip = (r) => { const m = /(\d+)/.exec(r[0] || ''), x = m && b.shots[+m[1] - 1];
+    return x ? `<a href="/api/benchmark/strip?id=${b.id}&f=${esc(x.strip)}" target="_blank" rel="noopener"><img class="bd-strip" src="/api/benchmark/strip?id=${b.id}&f=${esc(x.strip)}" alt="镜${+m[1]} 帧条" loading="lazy"></a>` : ''; };
+  return `<div class="bd-sec bd-shots"><b>逐镜动作表（${b.shots.length} 个镜头，每镜一条连续帧）</b><div class="tw"><table><thead><tr>${b.table.head.map((h, i) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${b.table.rows.map(r => `<tr>${r.map((c, i) => `<td>${i === 0 ? `<b>${esc(c)}</b>${strip(r)}` : esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>`;
+}
 function bdCard(b) {
   const st = b.stats || {}, run = b.state === 'running', rrun = b.remake_state === 'running';
   const topics = (BM.remakeTopics || []).map(t => `<option ${t === b.remake_topic ? 'selected' : ''}>${esc(t)}</option>`).join('');
@@ -140,11 +147,12 @@ function bdCard(b) {
       <div class="bm-meta">${esc(b.owner || '')}${st.like != null ? ` · 赞 ${bmNum(st.like)} · 藏 ${bmNum(st.collect)} · 转 ${bmNum(st.share)} · 评 ${bmNum(st.reply)}` : ''}</div>
       <div class="bm-save"><span class="bm-st ${b.state === 'failed' ? 'bad' : ''}">${run ? '⏳ ' : b.state === 'done' ? '✅ ' : '⚠ '}${esc(b.detail || '')}</span>
         ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}</div></div>
+    ${b.table ? bdShots(b) : ''}
     ${b.sections.length ? `<div class="bd-grid">${b.sections.map(x => `<div class="bd-sec"><b>${esc(x.title)}</b>${bdMd(x.body)}</div>`).join('')}</div>` : ''}
-    ${b.card ? `<div class="bd-remake"><label class="lab" for="bd-topic-${b.id}">照这条的套路，给我们哪个题材写复刻剧本+分镜</label>
+    ${b.card ? `<div class="bd-remake"><label class="lab" for="bd-topic-${b.id}">按动作表复刻：照原片逐镜复刻，或借它的套路给我们哪个题材写</label>
       <div class="bm-addrow"><select class="inp" id="bd-topic-${b.id}">${topics}</select><button type="button" class="btn pri" data-bd-remake="${b.id}" ${rrun ? 'disabled' : ''}>${rrun ? '复刻中…' : '复刻'}</button></div>
       ${b.remake_detail ? `<span class="bm-st ${b.remake_state === 'failed' ? 'bad' : ''}">${rrun ? '⏳ ' : b.remake_state === 'done' ? '✅ ' : '⚠ '}${esc(b.remake_detail)}</span>` : ''}
-      ${b.remake ? `<details class="bd-out" open><summary>「${esc(b.remake_topic)}」复刻草稿</summary><div class="bd-md">${bdMd(b.remake)}</div></details>` : ''}</div>` : ''}
+      ${b.remake ? `<details class="bd-out" open><summary>「${esc(b.remake_topic)}」复刻 · 逐镜提示词</summary><div class="bd-md">${bdMd(b.remake)}</div></details>` : ''}</div>` : ''}
   </div>`;
 }
 const bmSpark = (pts) => {
@@ -188,7 +196,7 @@ function vBench() {
     <div class="fine">抖音、小红书看别人主页要在 z家 的专用浏览器里登录网页版；没登录时账号行会提示，点「去登录」在那台电脑上扫码。下载存到云盘「素材库/仓库/对标参考」。</div>
   </form>
   <div class="panel bm-accs">${accs}</div>
-  ${sec('爆款拆解', '粘任意一条视频链接（抖音 / B站 / YouTube…），Muse 看关键帧写拆解卡；拆好后选题材点「复刻」出我们的剧本+分镜草稿')}
+  ${sec('爆款拆解', '粘任意一条视频链接（抖音 / B站 / YouTube…），按切点分镜、每镜抽连续帧条，Muse 逐镜填动作表（起止姿态、动作过程、下一镜怎么接、表情强度）；拆好后点「复刻」按表出逐镜提示词')}
   <form class="panel bm-add" id="bench-bd-form">
     <label class="lab" for="bench-bd-url">贴一条爆款视频链接（App 里「分享」复制的整段也行）</label>
     <div class="bm-addrow"><input class="inp" id="bench-bd-url" placeholder="https://v.douyin.com/… 或 B站、YouTube 视频链接" value="${esc(bdDraft)}" autocomplete="off"><button type="submit" class="btn pri">拆解</button></div>
@@ -1323,7 +1331,7 @@ document.addEventListener('click', async (e) => {
   b.disabled = true;
   try {
     if (b.dataset.bdAgain) { await postJson('/api/benchmark', { action: 'breakdown', url: b.dataset.bdAgain }); toast('开始拆解，一两分钟'); }
-    if (b.dataset.bdRemake) { await postJson('/api/benchmark', { action: 'remake', id: Number(b.dataset.bdRemake), topic: $('#bd-topic-' + b.dataset.bdRemake).value }); toast('Muse 在写复刻剧本和分镜，一两分钟'); }
+    if (b.dataset.bdRemake) { await postJson('/api/benchmark', { action: 'remake', id: Number(b.dataset.bdRemake), topic: $('#bd-topic-' + b.dataset.bdRemake).value }); toast('Muse 在按动作表写逐镜提示词，一两分钟'); }
     await loadBench(); render();
   } catch (err) { toast(err.message); b.disabled = false; }
 });

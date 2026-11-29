@@ -623,6 +623,10 @@ async function handle(req, res) {
     }
     return send(res, 200, { ok: true, ...view() });
   }
+  if (u.pathname === '/api/benchmark/strip') {   // 爆款拆解：逐镜动作表每行的连续帧条
+    const f = (await import('./breakdown.mjs')).stripFile(u.searchParams.get('id'), u.searchParams.get('f') || '');
+    return f ? send(res, 200, fs.readFileSync(f), 'image/jpeg', { 'cache-control': 'max-age=300' }) : send(res, 404, '');
+  }
   if (u.pathname === '/api/benchmark') {   // 对标账号盯梢：列表、加号、删号、立即检查、下载进云盘、打开登录页
     const B = await import('./benchmark.mjs');
     const K = await import('./breakdown.mjs');   // 对标爆款拆解 + 复刻
