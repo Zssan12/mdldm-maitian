@@ -22,7 +22,7 @@ let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
 let X = null, xhsDirty = false;
 let G = null, groupsDirty = false;
-let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false;
+let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false, MUSE_BK = null, museBkBusy = false, museBkDraft = '';
 let BREEZE = null, breezeLoading = false, breezeSwitching = '';
 let TA = null, alertDirty = false;
 let TR = null, trendAll = false, trendBusy = false;
@@ -749,6 +749,26 @@ function museSystemSectionHTML(muse) {
       </div>
     </div>
     <div class="tw"><table><thead><tr><th>账号</th><th>登录/健康</th><th>窗口/工作</th><th>节点与代理</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${museBackupHTML(MUSE_BK)}
+  </div>`;
+}
+// Muse 备用号（用户 11-29「自动上号…我多备几个 万一号真死了 就自动换」）：贴发货文本录入，只显示邮箱和状态
+const MUSE_BK_STATUS = { ready: ['备用', 'ok'], in_use: ['在用', ''], dead: ['已死', 'bad'], login_failed: ['上号失败', 'bad'] };
+function museBackupHTML(bk) {
+  const list = bk?.accounts || [];
+  const slotOf = (a) => a.slot ? ` · ${a.slot} 号` : '';
+  const rows = list.slice().reverse().map(a => {
+    const [label, cls] = MUSE_BK_STATUS[a.status] || [a.status, ''];
+    const t = a.added_at ? when(new Date(a.added_at * 1000).toISOString()) : '';
+    const nodeShort = a.node ? (String(a.node).match(/日本\d+/) || [a.node])[0] : '';
+    const nodeChip = a.status === 'ready' || a.status === 'in_use' ? (nodeShort ? `<span class="muse-stat">${esc(nodeShort)}</span>` : '<span class="muse-stat bad">没分到节点</span>') : '';
+    return `<li><span class="mbk-mail">${esc(a.email)}</span>${nodeChip}<span class="muse-stat${cls ? ' ' + cls : ''}">${esc(label)}${esc(slotOf(a))}</span><small title="${esc(a.error || '')}">${a.error && a.status !== 'in_use' ? esc(a.error.slice(0, 40)) : esc(t)}</small></li>`;
+  }).join('');
+  return `<div class="mbk">
+    <div class="mbk-top"><b>备用号</b><small>${bk ? `备用 ${fmt(bk.ready ?? 0)} 个${bk.no_node ? ` · <span class="muse-err">${fmt(bk.no_node)} 个没分到日本节点，要再买节点</span>` : ''} · 号死了自动换上（2–5 号，每个号单独一个日本节点）` : bk === null ? '读取中…' : ''}</small></div>
+    <textarea id="mbk-text" rows="3" placeholder="把发货文本整段贴进来（邮箱、密码、2FA密钥），可以一次贴几单">${esc(museBkDraft)}</textarea>
+    <div class="mbk-act"><button type="button" class="btn" data-mbk-add ${museBkBusy ? 'disabled' : ''}>${museBkBusy ? '录入中…' : '录入'}</button></div>
+    ${rows ? `<ul class="mbk-list">${rows}</ul>` : ''}
   </div>`;
 }
 const BREEZE_CHOICES = { local: 'Mac 本机', win3060: 'Win 3060 笔记本', colab: 'Colab' };   // 用户 11-28：配音可选本机、3060 或 Colab
@@ -923,6 +943,7 @@ async function load() {
     captureSiteDraft(); captureFsDraft();
     O = await api('/api/overview');
     if (O.muse) MUSE = O.muse;
+    MUSE_BK = await api('/api/muse-backup').catch(() => MUSE_BK);
     I = await api('/api/integrations').catch(() => null);
     if (!alertDirty) TA = await api('/api/traffic-alerts').catch(() => TA);
     const platRows = O.health.platforms || [];
@@ -1105,6 +1126,19 @@ document.addEventListener('click', async (e) => {
   if (pa) { pa.disabled = true; try { await postJson('/api/trends/pool', { action: 'add', ...JSON.parse(pa.dataset.poolAdd) }); toast('已收进选题池'); } catch (err) { toast(err.message); } await loadTrends(); await render(); return; }
   const pb = e.target.closest('[data-pool-act]');
   if (pb) { if (pb.dataset.poolAct === 'remove' && !confirm('从选题池移出这一条？')) return; try { await postJson('/api/trends/pool', { action: pb.dataset.poolAct, id: Number(pb.dataset.id) }); } catch (err) { toast(err.message); } await loadTrends(); await render(); return; }
+  const mbk = e.target.closest('[data-mbk-add]');
+  if (mbk) {
+    const ta = $('#mbk-text'); const text = ta?.value || '';
+    if (!text.trim()) { toast('先把发货文本贴进来'); return; }
+    museBkBusy = true; await render();
+    try {
+      const r = await postJson('/api/muse-backup', { text });
+      MUSE_BK = r; museBkDraft = '';
+      toast(r.added?.length ? `录入 ${r.added.length} 个备用号${r.skipped?.length ? `，${r.skipped.length} 个已经录过` : ''}${r.swapping_slots?.length ? `，正在给 ${r.swapping_slots.join('、')} 号换上` : ''}` : '这些号都录过了');
+    } catch (err) { toast(err.message); }
+    finally { museBkBusy = false; await render(); }
+    return;
+  }
   const mr = e.target.closest('[data-muse-refresh]');
   if (mr) {
     if (museLoading) return;
@@ -1112,6 +1146,7 @@ document.addEventListener('click', async (e) => {
     await render();
     try {
       MUSE = await api('/api/muse-accounts');
+      MUSE_BK = await api('/api/muse-backup').catch(() => MUSE_BK);
       if (O) O.muse = MUSE;
       toast('Muse 账号状态已刷新');
     } catch (err) { toast(err.message || '刷新失败'); }
@@ -1246,7 +1281,7 @@ addEventListener('hashchange', () => { if (!location.hash || location.hash === '
 addEventListener('resize', () => after());
 load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open]')) load(); }, 60000);
 // 对标页的事件放在最后注册，不打乱前面已有监听的顺序
-document.addEventListener('input', (e) => { if (e.target.id === 'bench-url') benchDraft = e.target.value; });
+document.addEventListener('input', (e) => { if (e.target.id === 'bench-url') benchDraft = e.target.value; if (e.target.id === 'bench-bd-url') bdDraft = e.target.value; if (e.target.id === 'mbk-text') museBkDraft = e.target.value; });
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'bench-add-form') return;
   e.preventDefault();
@@ -1266,9 +1301,6 @@ document.addEventListener('click', async (e) => {
     await loadBench(); render();
   } catch (err) { toast(err.message); b.disabled = false; }
 });
-</script>
-</body>
-</html>
 // 爆款拆解：粘链接拆、重新拆、复刻
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'bench-bd-form') return;
@@ -1287,3 +1319,6 @@ document.addEventListener('click', async (e) => {
     await loadBench(); render();
   } catch (err) { toast(err.message); b.disabled = false; }
 });
+</script>
+</body>
+</html>
