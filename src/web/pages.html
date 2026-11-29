@@ -115,6 +115,7 @@ function vTrafficAlerts() {
 
 // 对标账号盯梢
 let BM = null, benchDraft = '', benchTimer = null;
+let RM = null, rmTimer = null;   // 自动复刻任务
 let bdDraft = '';
 // 拆解卡、复刻草稿是 Muse 回的 Markdown：只认标题、列表、表格，其余当段落（先转义再排版）
 function bdMd(md) {
@@ -148,7 +149,7 @@ function bdCard(b) {
     <div class="bd-head"><a class="bm-title" href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title || b.url)}</a>
       <div class="bm-meta">${esc(b.owner || '')}${st.like != null ? ` · 赞 ${bmNum(st.like)} · 藏 ${bmNum(st.collect)} · 转 ${bmNum(st.share)} · 评 ${bmNum(st.reply)}` : ''}</div>
       <div class="bm-save"><span class="bm-st ${b.state === 'failed' ? 'bad' : ''}">${run ? '⏳ ' : b.state === 'done' ? '✅ ' : '⚠ '}${esc(b.detail || '')}</span>
-        ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}</div></div>
+        ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}${rmButton({ url: b.url, title: b.title, owner: b.owner, stats: b.stats })}</div></div>
     ${b.tone ? `<div class="bd-sec"><b>全片基调</b>${bdMd(b.tone.body)}</div>` : ''}
     ${b.table ? bdShots(b) : ''}
     ${b.sections.length ? `<div class="bd-grid">${b.sections.map(x => `<div class="bd-sec"><b>${esc(x.title)}</b>${bdMd(x.body)}</div>`).join('')}</div>` : ''}
@@ -185,7 +186,7 @@ function vBench() {
         <div class="bm-num"><span><b>${bmNum(p.metric)}</b> ${esc(p.metricName)}</span>${p.gain24h != null ? `<span class="bm-gain">24 小时 +${bmNum(p.gain24h)}</span>` : ''}${bmSpark(p.trend)}</div>
         <div class="bm-save">${canSave ? `<button type="button" class="btn" data-bench-save="${esc(p.platform)}|${esc(p.post_id)}">下载进素材库 + 转文字稿</button>` : ''}
           ${s ? `<span class="bm-st ${s.state === 'failed' ? 'bad' : ''}">${s.state === 'running' ? '⏳ ' : s.state === 'done' ? '✅ ' : '⚠ '}${esc(s.detail || '')}</span>` : ''}</div>
-        <div class="bm-save">${(() => { const b = (BM.breakdowns || []).find(x => x.url === p.url); return b ? `<button type="button" class="btn" data-bd-goto="${b.id}">看拆解卡</button>` : `<button type="button" class="btn" data-bd-again="${esc(p.url)}">拆解爆款</button>`; })()}</div>
+        <div class="bm-save">${(() => { const b = (BM.breakdowns || []).find(x => x.url === p.url); return b ? `<button type="button" class="btn" data-bd-goto="${b.id}">看拆解卡</button>` : `<button type="button" class="btn" data-bd-again="${esc(p.url)}">拆解爆款</button>`; })()}${rmButton({ url: p.url, title: p.title, platform: p.platform, postId: p.post_id, owner: p.account, stats: { metric: p.metric, metricName: p.metricName, gain24h: p.gain24h, hot: !!p.hot_at } })}</div>
         ${s?.drive_path ? `<div class="bm-meta">云盘：${esc(s.drive_path)}</div>` : ''}
         ${s?.transcript ? `<details class="bm-tx"><summary>看文字稿</summary><pre>${esc(s.transcript)}</pre></details>` : ''}
       </div></div>`;
@@ -208,6 +209,7 @@ function vBench() {
   ${posts.length ? sec('最近作品', '点封面看原作品') + `<div class="bm-grid">${posts.map(card).join('')}</div>` : ''}`;
 }
 async function loadBench() {
+  if (!RM) await loadRemake();
   BM = await api('/api/benchmark').catch(e => ({ accounts: [], posts: [], platforms: {}, error: e.message }));
   clearTimeout(benchTimer);
   if ((location.hash || '').startsWith('#/bench') && (BM.running || BM.accounts.some(a => !a.ok_at && !a.error) || BM.posts.some(p => p.save?.state === 'running') || (BM.breakdowns || []).some(b => b.state === 'running' || b.remake_state === 'running'))) benchTimer = setTimeout(async () => { await loadBench(); render(); }, 4000);
@@ -910,7 +912,8 @@ async function render(forceSettingsRender = false) {
     if (key === 'topics' && !document.activeElement?.closest?.('#trend-settings-form, .pool-note')) await loadTrends();
     else if (key === 'topics' && !TR) await loadTrends();
     if (key === 'bench') await loadBench();
-    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ bench: vBench, topics: vTopics, groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
+    if (key === 'remake') await loadRemake();
+    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ bench: vBench, remake: vRemake, topics: vTopics, groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
   if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form')) || (xhsDirty && $('#xhs-settings-form'))) && key === 'system' && !forceSettingsRender) return;
@@ -1298,6 +1301,69 @@ document.addEventListener('change', async (e) => {
 addEventListener('hashchange', () => { anchorShown = ''; if (!location.hash || location.hash === '#/traffic') load(); else render(); scrollTo(0, 0); });
 addEventListener('resize', () => after());
 load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open]')) load(); }, 60000);
+// ---------- 自动复刻流水线 ----------
+const RM_ST = { pending: ['未开始', ''], running: ['在跑', 'run'], awaiting_human: ['等你', 'wait'], completed: ['完成', 'ok'], failed: ['失败', 'bad'], stopped: ['停了', ''] };
+const RM_TASK = { running: ['在跑', 'run'], waiting: ['等你', 'wait'], done: ['跑完了', 'ok'], failed: ['失败', 'bad'] };
+async function loadRemake() {
+  RM = await api('/api/autoremake').catch(e => ({ error: e.message, tasks: [] }));
+  clearTimeout(rmTimer);
+  if ((location.hash || '').startsWith('#/remake') && RM.tasks.some(t => t.running)) rmTimer = setTimeout(async () => { await loadRemake(); render(); }, 5000);
+}
+function rmButton(x) {
+  const t = (RM?.tasks || []).find(k => k.url === x.url);
+  return t ? `<a class="btn" href="/p#/remake" data-rm-goto="${t.id}">看复刻任务</a>` : `<button type="button" class="btn pri" data-rm-create='${esc(JSON.stringify(x))}'>自动复刻</button>`;
+}
+const rmNum = (v, d = 3) => v == null ? '–' : (+v).toFixed(d).replace(/\.?0+$/, '');
+const RM_REASON = { face_missing: '没检到脸', face_low: '脸不像', expr: '表情不对', comp_rect: '有方块边', comp_frag: '有碎块', comp_jump: '人物忽大忽小', comp_sticker: '猫图层对不上', not_generated: '没出成' };
+const PLAT_NAME = { douyin: '抖音', xhs: '小红书', bilibili: 'B站', channels: '视频号' };
+function rmCard(t) {
+  const [tl, tc] = RM_TASK[t.state] || [t.state, ''];
+  const stepper = `<ol class="rm-steps">${t.stages.map((s, i) => { const [l, c] = RM_ST[s.status] || [s.status, '']; return `<li class="rm-step ${c}" title="${esc(s.note || l)}">
+      <span class="rm-dot">${s.status === 'completed' ? '✓' : i}</span><b>${esc(s.name)}</b><small>${esc(l)}</small>
+      ${t.running ? '' : `<button type="button" class="rm-redo" data-rm-redo="${t.id}|${s.key}" title="从「${esc(s.name)}」重做">↻</button>`}</li>`; }).join('')}</ol>`;
+  const sum = t.qaSummary, pass = sum ? sum.pass.length : 0, total = t.shots.length;
+  const qa = total ? `<div class="rm-qa"><div class="rm-qa-head"><b>质检表</b><span class="rm-bar"><i style="width:${(pass / total * 100).toFixed(1)}%"></i></span><span>${pass}/${total} 镜自动通过 · 重抽 ${sum.rerolls_total} 次${sum.needs_human.length ? ` · <em class="bad">${sum.needs_human.length} 镜待你看</em>` : ''}</span></div>
+    <div class="tw"><table class="rm-table"><thead><tr><th>镜</th><th>时间</th><th>结论</th><th>人脸</th><th>表情差</th><th>构图</th><th>重抽</th><th>不过原因</th></tr></thead><tbody>
+    ${t.shots.map(s => `<tr class="${s.verdict === 'pass' ? '' : 'bad'}"><td><b>${esc(s.id)}</b></td><td class="mono">${rmNum(s.start, 2)}–${rmNum(s.end, 2)}s</td><td><span class="rm-chip ${s.verdict === 'pass' ? 'ok' : 'wait'}">${s.verdict === 'pass' ? '通过' : '待你看'}</span></td>
+      <td class="mono">${rmNum(s.face)}</td><td class="mono">${rmNum(s.expr, 2)}</td><td class="mono">${rmNum(s.comp, 2)}</td><td class="mono">${s.rerolls}</td><td>${s.reasons.map(r => esc(RM_REASON[r] || r)).join('、') || '—'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="rm-sheets">${t.files.compare ? `<a href="/api/autoremake/file?id=${t.id}&f=compare" target="_blank" rel="noopener"><img src="/api/autoremake/file?id=${t.id}&f=compare" alt="原片对成片逐镜对照" loading="lazy"><span>原片对成片 · 逐镜</span></a>` : ''}
+      ${t.files.qa_sheet ? `<a href="/api/autoremake/file?id=${t.id}&f=qa_sheet" target="_blank" rel="noopener"><img src="/api/autoremake/file?id=${t.id}&f=qa_sheet" alt="质检表图" loading="lazy"><span>质检表图 · 每镜分数</span></a>` : ''}</div></div>` : '';
+  const pub = t.publish;
+  const copy = pub ? Object.entries(pub.copy || {}).map(([k, c]) => `<div class="rm-copy"><span class="plat-tag">${esc(PLAT_NAME[k] || k)}</span><b>${esc(c.title)}</b><p>${esc(c.body)}</p><div class="rm-topics">${c.topics.map(x => `<span>#${esc(x)}</span>`).join('')}</div></div>`).join('') : '';
+  const pubState = !pub ? '' : pub.episode ? `<div class="rm-ok">✅ 已进发布队列：<a href="/p#/ep/${encodeURIComponent(pub.episode)}">去这一期</a>，国内平台填完停在平台上等你点发布</div>`
+    : pub.confirmed ? '<div class="rm-ok">⏳ 已确认，正在登记进发布队列</div>'
+    : `<button type="button" class="btn pri rm-confirm" data-rm-confirm="${t.id}" ${t.running ? 'disabled' : ''}>确认发布</button><span class="fine">点了才登记进发布队列；没点不会往任何平台发</span>`;
+  const fb = t.feedback ? `<div class="rm-fb"><b>发布后数据</b><div class="rm-days">${['1', '3', '7'].map(d => { const x = t.feedback.days[d]; return `<div class="rm-day ${x ? '' : 'off'}"><small>第 ${d} 天</small>${x ? `<strong>${bmNum(x.total.views)}</strong><span>播放 · 赞 ${bmNum(x.total.likes)} · 评 ${bmNum(x.total.comments)} · 藏 ${bmNum(x.total.favorites)}</span>
+      <div class="rm-plats">${Object.entries(x.platforms).map(([p, m]) => `<span>${esc(PLAT_NAME[p] || p)} ${bmNum(m.views)}</span>`).join('')}</div>` : '<span>还没到</span>'}</div>`; }).join('')}</div>
+      ${t.feedback.lessons.length ? `<ul class="rm-lessons">${t.feedback.lessons.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>` : '';
+  return `<div class="panel rm-card" id="rm-${t.id}">
+    <div class="rm-head"><div><a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>
+      <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''}</div></div>
+      <div class="rm-state"><span class="rm-chip ${tc}">${t.running ? '⏳ ' : ''}${esc(tl)}</span>${t.running ? '' : `<button type="button" class="btn" data-rm-run="${t.id}">继续跑</button>`}</div></div>
+    <div class="rm-detail">${esc(t.detail || '')}</div>
+    ${stepper}
+    ${t.files.final || pub ? `<div class="rm-pub">${t.files.final ? `<video class="rm-video" src="/api/autoremake/file?id=${t.id}&f=final" controls playsinline preload="metadata" ${t.files.cover ? `poster="/api/autoremake/file?id=${t.id}&f=cover"` : ''}></video>` : ''}
+      <div class="rm-pubside"><b>发布素材</b>${pub ? copy : '<div class="fine">剪辑完成后自动写标题、正文、话题，截封面</div>'}${t.files.cover ? `<img class="rm-cover" src="/api/autoremake/file?id=${t.id}&f=cover" alt="封面">` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
+    ${qa}${fb}</div>`;
+}
+function vRemake() {
+  if (!RM) return '<div class="empty" style="height:40vh">加载中…</div>';
+  const list = RM.tasks.map(rmCard).join('') || '<div class="empty" style="height:120px">还没有复刻任务：到「对标」页，在一条作品或拆解卡上点「自动复刻」</div>';
+  return `<div class="h1">复刻</div><p class="lead">从对标的爆款一键建复刻任务：自动拆解、规划、Muse 出镜头、质检重抽、剪辑、写发布素材，停在「确认发布」等你点；发出去后第 1/3/7 天的数据回到这里。</p>
+    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${sec('复刻任务', '每条任务八个环节：点环节上的 ↻ 从那一环重做')}${list}`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest?.('[data-rm-create],[data-rm-run],[data-rm-redo],[data-rm-confirm],[data-rm-goto]'); if (!b) return;
+  if (b.dataset.rmGoto) { e.preventDefault(); location.hash = '#/remake'; setTimeout(() => document.getElementById('rm-' + b.dataset.rmGoto)?.scrollIntoView({ behavior: 'smooth' }), 300); return; }
+  b.disabled = true;
+  try {
+    if (b.dataset.rmCreate) { const x = JSON.parse(b.dataset.rmCreate); const r = await postJson('/api/autoremake', { action: 'create', ...x }); toast(r.existed ? '这条已经有复刻任务了' : '复刻任务建好了，流水线开跑（下原片、拆解、Muse 出镜头，要几十分钟）'); await loadRemake(); location.hash = '#/remake'; return; }
+    if (b.dataset.rmRun) { await postJson('/api/autoremake', { action: 'run', id: +b.dataset.rmRun }); toast('接着跑'); }
+    if (b.dataset.rmRedo) { const [id, stage] = b.dataset.rmRedo.split('|'); if (!confirm('从这一环重做？这一环和后面几环都会重跑')) { b.disabled = false; return; } await postJson('/api/autoremake', { action: 'redo', id: +id, stage }); toast('开始重做'); }
+    if (b.dataset.rmConfirm) { if (!confirm('确认发布这条？会登记进 z家 发布队列')) { b.disabled = false; return; } await postJson('/api/autoremake', { action: 'confirm', id: +b.dataset.rmConfirm }); toast('已确认，正在登记进发布队列'); }
+    await loadRemake(); render();
+  } catch (err) { toast(err.message); b.disabled = false; }
+});
 // 对标页的事件放在最后注册，不打乱前面已有监听的顺序
 document.addEventListener('input', (e) => { if (e.target.id === 'bench-url') benchDraft = e.target.value; if (e.target.id === 'bench-bd-url') bdDraft = e.target.value; if (e.target.id === 'mbk-text') museBkDraft = e.target.value; });
 document.addEventListener('change', (e) => { if (e.target.id === 'mbk-target') { museBkTarget = e.target.value; render(); } });

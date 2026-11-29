@@ -942,6 +942,8 @@ async function daemon() {
       if (!(await ensureNas()) && every('nasAlert', 60 * MIN)) await notify('⚠️ 麦田读不到 NAS，已尝试自动挂载但没成功');
       else if (every('scanPlans', 30 * MIN)) { const n = scanPlans(); if (n.length) await notify(`🗓 分发计划新增 ${n.length} 期\n${n.join('\n')}`); }
       // 对标账号：跟自家新作品加密采样同一个间隔（sampleHours），看有没有发新作品、记涨势；不挡主循环
+      // 复刻任务回流：发出去的复刻片按第 1/3/7 天把数据写回任务；跟分发计划扫描同一个间隔
+      if (every('autoremakeFeedback', 30 * MIN)) import('./autoremake.mjs').then(r => r.syncFeedback()).catch(e => console.error('复刻回流出错：' + e.message));
       if (every('benchmark', (config.sampleHours || 6) * 60 * MIN)) import('./benchmark.mjs').then(b => b.checkAccounts()).catch(e => console.error('对标账号检查出错：' + e.message));
       for (const ep of episodes()) {
         if (Date.now() - Date.parse(ep.created_at) > 14 * 86400e3) continue;
@@ -1057,6 +1059,7 @@ try {
     if (args[1] && !args[1].startsWith('--')) { const r = planDir(path.resolve(args[1])); console.log(r ? `已登记计划：${r}` : '这一期已经登记过了'); }
     else { const n = scanPlans(); console.log(`扫描完成，新登记 ${n.length} 期${n.length ? '：' + n.join('、') : ''}`); }
   }
+  else if (cmd === 'remake-adopt') { const t = (await import('./autoremake.mjs')).adoptTask(args[1] || ''); console.log(`已登记复刻任务 #${t.id}：${t.title}`); }   // 命令行跑过的复刻项目登记进 z家「复刻」页
   else if (cmd === 'adopt') {   // 把已经发过的一期登记进来（不上传），按标题去各平台取链接
     const dir = path.resolve(args[1] || ''), pj = loadProject(dir), ep = { id: pj.id, episode: pj.episode, name: pj.name, dir, schedule: pj.schedule || null };
     upsertEpisode(ep); saveSnapshot(ep.id, pj); for (const id of Object.keys(pj.platforms).filter(canPublish)) if (!getTask(ep.id, id)) setTask(ep.id, id, DISABLED.has(id) ? 'skipped' : 'pending', DISABLED.has(id) ? '已在系统里停用' : '登记的往期');

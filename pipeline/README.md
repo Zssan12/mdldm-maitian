@@ -1,7 +1,7 @@
-# 自动复刻流水线（第一期）
+# 自动复刻流水线
 
 一条命令从原片跑到成片：环 0 选源 → 1 拆解 → 2 规划 → 3 生产（Muse）→ 4 质检和重抽 → 5 剪辑 → 6 发布 → 7 回流。
-第一期 0/6/7 只留接口和空产物。设计见 `agents-demo/notes/auto-remake-pipeline-1129/design.md` v2，依据是同目录 r1–r4 四份调研。
+第二期（11-29）接上 0 选源、6 发布、7 回流，并进了 z家「复刻」页（`src/autoremake.mjs`）。设计见 `agents-demo/notes/auto-remake-pipeline-1129/design.md` v2，依据是同目录 r1–r4 四份调研。
 
 ## 跑法
 
@@ -27,10 +27,21 @@ $PY -m autoremake status projects/blackcat-1129.json         # 各环状态，�
 | qa_report.json / qa_sheet.jpg | 4 | 每镜三把尺分数、重抽记录、采用哪个候选、结论 |
 | edit_decisions.json | 5 | 时间线（auto-remake.timeline.v1，同 r2 §1） |
 | render_report.json / compare_sheet.jpg | 5 | 成片路径、ffprobe、解码检查、原片对成片逐镜对照 |
-| publish_plan.json / publish_log.json / feedback_report.json | 6、7 | 空接口 |
+| publish_plan.json | 6 | 发布工程目录 `publish-<项目名>/`（成片、3:4 封面、发布素材.md、publish.json）、Muse 写的各平台标题正文话题 |
+| publish_confirm.json | z家 | 你在 z家 点「确认发布」写的，只认当时那版成片 |
+| publish_log.json | 6 | 确认后 `hub plan` 登记进发布队列，记 z家 这一期的 id |
+| feedback_report.json | 7（z家 守护进程写） | 第 1/3/7 天各平台数据、这一期复盘的「下次怎么改」；同时写库表 autoremake_feedback |
 | state.json / events.jsonl / decision_log.jsonl | 全程 | 状态机、事件流、自动决策记录 |
 
 候选在 `<workdir>/assets/shots/<镜号>/cNN/`，Muse 提交单在 `<workdir>/assets/muse_order.json`，成片 `<workdir>/assets/render/final.mp4`。
+
+## 第二期：从 z家 一键跑
+
+- 环 0：z家 对标页的作品卡、拆解卡上点「自动复刻」→ 照 `projects/blackcat-1129.json` 当模板写一份 project.json（只换原片），source 只有链接时用 watchvid 下原片。
+- 环 1：没有人工的制作方式复核答案时，Muse 看每镜关键帧自动答（`breakdown.auto_review`）。
+- 环 6：Muse 按原片标题、全片基调和复盘经验清单最上面几期写文案；封面取人脸分最高那镜；**没确认就停在 awaiting_human，不往任何平台发**；确认后 `hub plan` 登记，国内平台照原流程停在平台上等人点发布。
+- 环 7：z家 守护进程每 30 分钟按第 1/3/7 天写回流（`autoremake.syncFeedback`），下一条的文案读复盘经验清单。
+- 重做某一环：`run <project> --redo <环>`（z家 每个环节上的 ↻）。
 
 ## 状态和续跑
 

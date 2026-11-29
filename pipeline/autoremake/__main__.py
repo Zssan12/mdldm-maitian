@@ -9,13 +9,13 @@ import argparse
 import sys
 import traceback
 
-from . import breakdown, edit, plan, produce, qa, stubs
+from . import breakdown, edit, feedback, plan, produce, publish, qa, source
 from .core import STAGES, Project, fingerprint
 from .preflight import run_preflight
 
-RUNNERS = {'source': stubs.source, 'breakdown': breakdown.run_stage, 'plan': plan.run_stage,
+RUNNERS = {'source': source.run_stage, 'breakdown': breakdown.run_stage, 'plan': plan.run_stage,
            'produce': produce.run_stage, 'qa': qa.run_stage, 'edit': edit.run_stage,
-           'publish': stubs.publish, 'feedback': stubs.feedback}
+           'publish': publish.run_stage, 'feedback': feedback.run_stage}
 
 
 def stage_view(p: Project) -> list[tuple[str, str, str]]:
@@ -52,6 +52,8 @@ def cmd_run(p: Project, until: str | None) -> int:
         p.set_stage(s, status, note=note, fingerprint=fingerprint(p, s))
         if status == 'awaiting_human':
             return 3
+        if status == 'failed':
+            return 1
         if s == until:
             break
     return 0
@@ -62,8 +64,13 @@ def main(argv=None) -> int:
     ap.add_argument('cmd', choices=['run', 'status'])
     ap.add_argument('project')
     ap.add_argument('--until', choices=STAGES)
+    ap.add_argument('--redo', choices=STAGES, help='从这一环重做（这一环及下游都重跑；生产、质检只给变了的镜出新候选）')
     a = ap.parse_args(argv)
     p = Project(a.project)
+    if a.redo:
+        for s in STAGES[STAGES.index(a.redo):]:
+            if s in p.state()['stages']:
+                p.set_stage(s, 'pending', note='人工点了重做', fingerprint=None)
     if a.cmd == 'status':
         for s, status, note in stage_view(p):
             print(f'{s:10s} {status:15s} {note}')

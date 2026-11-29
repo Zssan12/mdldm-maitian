@@ -16,6 +16,10 @@ import numpy as np
 from . import analyze as A
 from .core import MUSE_DIR, REA, Project, copy, ffprobe, read_json, run, write_json
 
+# 来源：一次交 Muse 的图片数沿用 z家 拆解每张拼图 4 镜（src/breakdown.mjs PER_SHEET）× 2 张，免得单次请求过大
+REVIEW_BATCH = 8
+REVIEW_SOURCES = ('cutout_composite', 'ai_image', 'photo', 'graphic', 'screenshot', 'unknown')
+
 # 来源：拆解技能第 1 步、maitian-hub/src/breakdown.mjs SCENE/CUT_MERGE（11-29 黑猫原片实测 0.08 切出 17 镜和人工对得上）
 SCENE, CUT_MERGE = 0.08, 0.2
 # 来源：拆解技能第 1 步帧条密度：<1 秒 4 帧，1–3 秒 6fps，>3 秒 4fps，一条最多 12 帧（同 breakdown.mjs）
@@ -111,17 +115,49 @@ def rea_methods(p: Project, video: Path) -> tuple[list[dict], dict, list[float]]
         run([REA, 'decompose', video, '-o', out, '--no-vlm', '--no-asr', '--no-stems', '--no-moments', '--no-ocr', '--lang', 'zh'])
     rb = read_json(out / 'breakdown.json')
     ans_src = (p.cfg.get('breakdown') or {}).get('rea_review_answers')
-    if not ans_src or not Path(ans_src).is_file():
-        run([REA, 'review', out])
-        return [], {'awaiting': f'rea-video 制作方式要人看图复核：看 {out}/shots/*_elements.jpg，填 {out}/review_answers.json，'
-                                f'再把路径写进 project.json 的 breakdown.rea_review_answers 后重跑'}, []
-    ans = read_json(Path(ans_src))
-    copy(Path(ans_src), out / 'review_answers.json')
+    if ans_src and Path(ans_src).is_file():
+        ans = read_json(Path(ans_src))
+        copy(Path(ans_src), out / 'review_answers.json')
+    else:
+        # 没有人工复核的答案就让 Muse 看图答（z家 一键复刻要自动跑到待发，不能停在这里等人）
+        if not (out / 'review_tasks.json').is_file():
+            run([REA, 'review', out])
+        if not (out / 'review_answers.json').is_file():
+            write_json(out / 'review_answers.json', auto_review(out))
+            p.decide('breakdown', 'auto_review', '没有人工复核答案，Muse 看每镜关键帧判制作方式', answers=str(out / 'review_answers.json'))
+        ans = read_json(out / 'review_answers.json')
     by_id = {a['id']: a for a in ans.get('shots', [])}
     shots = [{'start': s['start'], 'end': s['end'], 'image_source': by_id.get(s['id'], {}).get('image_source', ''),
               'description': by_id.get(s['id'], {}).get('description', ''), 'rea_id': s['id']} for s in rb['shots']]
     beats = (rb.get('audio') or {}).get('music', {}).get('beats') or []
     return shots, {}, beats
+
+
+def auto_review(out: Path) -> dict:
+    """rea-video 的制作方式复核交给 Muse 看图答：每镜只要 image_source 和 description（环 2 选路线只用这两项）。"""
+    tasks = read_json(out / 'review_tasks.json')
+    shots = tasks['shots']
+    answers = []
+    for i in range(0, len(shots), REVIEW_BATCH):
+        batch = shots[i:i + REVIEW_BATCH]
+        imgs = [out / s['images']['sheet'] for s in batch]
+        lines = '\n'.join(f"图{k + 1} = {s['id']}（{s['start']:.2f}–{s['end']:.2f}s，工具初判 {s['tool']['label_zh']}）" for k, s in enumerate(batch))
+        prompt = (f"下面每张图是一条短视频里一个镜头的关键帧拼图。逐镜判断底层画面是怎么做出来的。\n{lines}\n"
+                  f"image_source 只能选一个：cutout_composite（人物抠像贴在纯色底上、再叠贴纸或其他图层的拼贴，人物和贴纸各自缩放移动）、"
+                  f"ai_image（AI 生成画面）、photo（实拍一整个镜头，人和背景在同一个空间里）、graphic（文字图形动效）、screenshot（屏幕截图录屏）、unknown（看不出）。\n"
+                  f"description 一句话写主体、动作、场景、机位。只输出 JSON 数组，不要别的字："
+                  f'[{{"id":"shot_001","image_source":"...","description":"..."}}]')
+        txt = ask_muse(prompt, imgs)
+        m = re.search(r'\[.*\]', txt, re.S)
+        if not m:
+            raise RuntimeError(f'Muse 复核没回 JSON：{txt[:200]}')
+        got = {a['id']: a for a in json.loads(m.group(0)) if isinstance(a, dict) and a.get('id')}
+        for s in batch:
+            a = got.get(s['id'], {})
+            src = a.get('image_source') if a.get('image_source') in REVIEW_SOURCES else 'unknown'
+            answers.append({'id': s['id'], 'time': f"{s['start']:.2f}-{s['end']:.2f}", 'image_source': src,
+                            'description': str(a.get('description') or '')})
+    return {'by': 'muse-chat（自动）', 'shots': answers}
 
 
 def ask_muse(text: str, images: list[Path]) -> str:

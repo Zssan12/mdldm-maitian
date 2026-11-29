@@ -140,8 +140,8 @@ UPSTREAM = {
     'produce': (['production_plan.json'], ['muse']),
     'qa': (['production_plan.json', 'asset_manifest.json'], ['qa']),
     'edit': (['breakdown.json', 'qa_report.json'], ['edit']),
-    'publish': (['edit_decisions.json', 'render_report.json'], ['publish']),
-    'feedback': (['publish_log.json'], ['feedback']),
+    'publish': (['edit_decisions.json', 'render_report.json', 'publish_confirm.json'], ['publish']),
+    'feedback': (['publish_log.json', 'feedback_report.json'], ['feedback']),
 }
 
 

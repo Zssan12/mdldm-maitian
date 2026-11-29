@@ -37,7 +37,7 @@ function loginLight(h) {
 const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');
 // 顶栏：一级只留 总览 / 账号 / 素材 / 系统；视频账号相关的几页收进「账号」，在账号下才显示子页面
 function navHTML(on, salesOnly) {
-  const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/bench', '对标', 'bench'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
+  const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/bench', '对标', 'bench'], ['/p#/remake', '复刻', 'remake'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
   const inAcct = sub.some(x => x[2] === on);
   const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/p#/system', '系统', 'system']];
   const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" data-k="${k}" href="${u}">${t}</a>`;
