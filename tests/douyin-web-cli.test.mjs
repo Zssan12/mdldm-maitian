@@ -104,7 +104,7 @@ test('Web API & UI manage multi-Douyin accounts, overview health, shots, and tra
   // 6. System page renders multi-Douyin panel & per-account buttons cleanly (escaping XSS)
   const source = f => fs.readFileSync(path.join(ROOT, 'src/web', f), 'utf8');
   const pageJs = source('pages.html').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^load\(\); setInterval[^\n]*/m, '');
-  const elements = new Map([['#app', {}]]);
+  const elements = new Map([['#app', { querySelectorAll: () => [] }]]);
   const ctx = vm.createContext({
     location: { hash: '#/system', search: '' }, setInterval() {}, clearInterval() {}, setTimeout() {}, addEventListener() {},
     document: { createElement: () => ({}), querySelector: s => elements.get(s) || null, addEventListener() {}, body: { append() {} } },

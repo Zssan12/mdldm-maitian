@@ -126,25 +126,33 @@ def run_stage(p: Project) -> str:
     d = p.root / f"publish-{p.cfg['name']}"
     plan = read_json(p.a('publish_plan.json'), {}) or {}
     fsha = file_sha(final)
-    # 成片没变就沿用已经生成、你可能已经看过的文案和封面，不重写
-    if plan.get('final_sha') != fsha or plan.get('platforms') != platforms or not (d / 'publish.json').is_file():
+    # 成片没变就沿用已经生成、你可能已经看过的文案和封面，不重写；只换了分组（平台是原来的子集）也沿用，只重出发布工程
+    fresh = plan.get('final_sha') != fsha or not set(platforms) <= set(plan.get('copy') or {}) or not (d / 'publish.json').is_file()
+    if fresh or plan.get('group') != group or plan.get('platforms') != platforms:
         d.mkdir(parents=True, exist_ok=True)
-        run(['ffmpeg', '-v', 'error', '-y', '-i', final, '-c', 'copy', '-movflags', '+faststart', d / '成片.mp4'])
-        cv = cover(p, final, d / '封面' / 'cover-3x4.png')
-        copy = write_copy(p, platforms)
+        if fresh:
+            run(['ffmpeg', '-v', 'error', '-y', '-i', final, '-c', 'copy', '-movflags', '+faststart', d / '成片.mp4'])
+            cv = cover(p, final, d / '封面' / 'cover-3x4.png')
+            copy = write_copy(p, platforms)
+        else:
+            cv, copy = Path(plan['cover']), {k: plan['copy'][k] for k in platforms}
         name = copy[platforms[0]]['title'] or p.cfg.get('name')
         (d / '发布素材.md').write_text(material_md(name, copy), encoding='utf-8')
         node('src/make-publish.mjs', str(d / '发布素材.md'), str(d), *(['--group', group] if group else []))
         pj = read_json(d / 'publish.json')
         plan = {'schema': 'autoremake.publish_plan.v1', 'final': str(final), 'final_sha': fsha, 'dir': str(d),
-                'platforms': platforms, 'copy': copy, 'cover': str(cv), 'episode_id': pj.get('id'),
-                'status': 'awaiting_confirm', 'made_at': now()}
+                'platforms': platforms, 'group': group, 'copy': copy, 'cover': str(cv), 'episode_id': pj.get('id'),
+                'status': 'awaiting_confirm', 'made_at': now() if fresh else plan['made_at']}
         write_json(p.a('publish_plan.json'), plan)
-        p.decide('publish', 'copy', 'Muse 按原片标题、基调和复盘经验写文案', copy=copy)
+        if fresh:
+            p.decide('publish', 'copy', 'Muse 按原片标题、基调和复盘经验写文案', copy=copy)
     log = read_json(p.a('publish_log.json'), {'schema': 'autoremake.publish_log.v1', 'entries': []})
     confirm = read_json(p.a('publish_confirm.json'))
-    # 确认绑这一版成片和这一版文案：平台变了文案会重写，你没看过的新文案要重新确认
-    if not confirm or confirm.get('final_sha') != fsha or confirm.get('made_at') != plan.get('made_at'):
+    # 发到哪个号由人选：没选分组就不往默认号发（用户 11-30「这个复刻会发在哪个号上 怎么不显示」）
+    if not group:
+        return 'awaiting_human:成片、标题、封面都备好了，等你在 z家 选发到哪个分组再点「确认发布」'
+    # 确认绑这一版成片、这一版文案和这个分组（z家 确认时记下当时选的分组）：换了任何一样都要重新确认
+    if not confirm or confirm.get('final_sha') != fsha or confirm.get('made_at') != plan.get('made_at') or confirm.get('group') != group:
         return 'awaiting_human:成片、标题、封面都备好了，等你在 z家 点「确认发布」'
     ep = episode_by_dir(d)
     if not ep:

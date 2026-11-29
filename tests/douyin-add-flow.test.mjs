@@ -144,7 +144,7 @@ test('Groups UI includes inline add-Douyin entry in dropdown & footer and update
     },
   };
 
-  const elements = new Map([['#app', {}]]);
+  const elements = new Map([['#app', { querySelectorAll: () => [] }]]);
   const listeners = {}, calls = [];
   const appendedDialogs = [];
   const selectEl = {

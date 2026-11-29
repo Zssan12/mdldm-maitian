@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { db, getEpisode } from './db.mjs';
 import { config } from './feishu.mjs';
 import { review, LESSONS_PATH } from './review.mjs';
+import { activeGroups, resolveGroup } from './groups.mjs';
+import { getTargets } from './targets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 来源：流水线的环顺序和名字，同 pipeline/autoremake/core.py STAGES
@@ -19,6 +21,8 @@ const EXIT = { 0: ['done', '跑完了'], 1: ['failed', '有一环失败了'], 2:
 const FEEDBACK_DAYS = [1, 3, 7];
 // 来源：沿用 benchmark.mjs / traffic-alerts.mjs 的 DAY_MS，一整天的毫秒数
 const DAY_MS = 864e5;
+// 来源：流水线发布这一环只出这两家的文案（pipeline/autoremake/publish.py SECTION）
+const PUB_PLATFORMS = ['douyin', 'xhs'];
 
 const opt = () => config.autoremake || {};
 // 来源：流水线依赖 mediapipe/opencv/rea-video 的虚拟环境，同 pipeline/autoremake/core.py VENV_PY
@@ -109,14 +113,35 @@ export function start(id, extra = [], { spawnFn = spawn } = {}) {
   return { ...row, job: done };
 }
 
-// 确认发布：只认当前这版成片（成片变了要重新确认），然后续跑——环 6 登记进 z家 发布队列
+// 选发到哪个分组：只写进这条任务的 project.json（publish.group），不开跑；点「确认发布」续跑时发布这一环按这个分组出发布工程（文案沿用）
+export function setGroup(id, group) {
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  if (jobs.has(row.id)) throw new Error('流水线正在跑，等它停下再选');
+  const art = artOf(row), plan = readJ(path.join(art, 'publish_plan.json')), confirm = readJ(path.join(art, 'publish_confirm.json'));
+  if (readJ(path.join(art, 'publish_log.json'))?.episode_id || (plan?.final_sha && confirm?.final_sha === plan.final_sha && confirm?.group)) throw new Error('已经确认发布了，不能再换分组');
+  const g = resolveGroup(config, group), pj = projOf(row);
+  writeJ(row.project, { ...pj, publish: { ...(pj.publish || {}), group: g.id } });
+  return g;
+}
+
+// 确认发布：只认当前这版成片、这版文案和选好的分组（换了要重新确认），然后续跑——环 6 登记进 z家 发布队列
 export function confirmPublish(id, by = 'z家', deps = {}) {
   const row = getRow(id);
   if (!row) throw new Error('没有这条复刻任务');
   const plan = readJ(path.join(artOf(row), 'publish_plan.json'));
   if (!plan?.final_sha) throw new Error('发布素材还没备好，等流水线跑到「发布」');
-  writeJ(path.join(artOf(row), 'publish_confirm.json'), { by, at: nowIso(), final_sha: plan.final_sha, made_at: plan.made_at });
+  const group = projOf(row).publish?.group;
+  if (!group) throw new Error('先选发到哪个分组再确认');
+  resolveGroup(config, group);   // 分组被删或停用了就报错，不往别的号发
+  writeJ(path.join(artOf(row), 'publish_confirm.json'), { by, at: nowIso(), final_sha: plan.final_sha, made_at: plan.made_at, group });
   return start(row.id, [], deps);
+}
+
+// 每个分组这条片会发到哪几个号：照 groups.mjs applyGroupToPlatforms 的规则，号在账号表里关了的平台不发
+function groupTargets() {
+  const names = new Map(getTargets(config).map(t => [t.id, t.nickname && !t.name.includes(t.nickname) ? `${t.name}（${t.nickname}）` : t.name]));
+  return activeGroups(config).map(g => ({ id: g.id, name: g.name, targets: PUB_PLATFORMS.filter(b => g.accounts[b]).map(b => g.accounts[b] === 'default' ? b : `${b}@${g.accounts[b]}`).filter(t => names.has(t)).map(t => names.get(t)) }));
 }
 
 // 回流：发出去的任务按第 1/3/7 天写数据（库表 + feedback_report.json），复盘经验照常由 review.mjs 写进经验清单
@@ -169,14 +194,17 @@ function view(row) {
     return { id: sid, start: sh.start, end: sh.end, route: sh.route, verdict: r.verdict, adopted: r.adopted, rerolls: (r.rerolls || []).length,
       face: s.face_cos, comp: s.composition, expr: s.expr_diff ? Math.max(...Object.values(s.expr_diff)) : null, reasons: s.reasons || [] };
   }) : [];
-  const has = (f) => { const x = fileOf(row, f); return !!x && fs.existsSync(x); };
+  // 有这个文件就给修改时间当版本号：页面地址带上它，文件没变浏览器就用缓存，变了换地址重取
+  const has = (f) => { const x = fileOf(row, f); return !!x && fs.existsSync(x) && Math.floor(fs.statSync(x).mtimeMs); };
   return { ...row, running: jobs.has(row.id),
     stages: STAGES.map(([k, name]) => ({ key: k, name, status: st[k]?.status || 'pending', note: st[k]?.note || '', updated: st[k]?.updated || null })),
     shots, qaSummary: qa?.summary || null, tone: plan?.tone || null,
-    publish: pub?.final_sha ? { copy: pub.copy, platforms: pub.platforms, status: pub.status, episode: log?.episode_id || null, confirmed: confirm?.final_sha === pub.final_sha ? confirm : null } : null,
+    publish: pub?.final_sha ? { copy: pub.copy, platforms: pub.platforms, group: pub.group || null, status: pub.status, episode: log?.episode_id || null,
+      confirmed: confirm?.final_sha === pub.final_sha && confirm?.group && confirm.group === projOf(row).publish?.group ? confirm : null } : null,
+    group: projOf(row).publish?.group || null,
     feedback: fb?.days && Object.keys(fb.days).length ? { days: fb.days, lessons: fb.lessons || [] } : null,
     files: Object.fromEntries(Object.keys(FILES).map(f => [f, has(f)])) };
 }
 export function tasksView() {
-  return { tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(view), stages: STAGES };
+  return { tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(view), stages: STAGES, groups: groupTargets() };
 }

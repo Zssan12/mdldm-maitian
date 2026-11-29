@@ -8,7 +8,7 @@ process.env.MAITIAN_DB = path.join(dir, 'hub.db');
 process.env.MAITIAN_LESSONS = path.join(dir, 'review-lessons.md');
 const tpl = path.join(dir, 'tpl.json');
 fs.writeFileSync(tpl, JSON.stringify({ name: 'tpl', workdir: '/nope', source: { video: '/x.mp4' }, character: { face_anchor: '窄脸' }, qa: { face_min: 0.363 }, muse: { concurrency: 1 }, tone_override: '搞怪' }));
-fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ name: 'z家', autoremake: { template: tpl, root: path.join(dir, 'tasks') } }));
+fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ name: 'z家', autoremake: { template: tpl, root: path.join(dir, 'tasks') }, groups: [{ id: 'g1', name: '测试组', accounts: { douyin: 'default' } }] }));
 const { db, upsertEpisode, setTask } = await import('../src/db.mjs');
 await import('../src/followers.mjs');   // 复盘要用粉丝表，z家 里由 hub 加载时建
 const R = await import('../src/autoremake.mjs');
@@ -45,9 +45,14 @@ test('确认发布只认当前这版成片：写确认文件并续跑', async ()
   put(1, 'publish_plan.json', { final_sha: 'bbb', platforms: ['douyin'], copy: {} });
   const sp = fakeSpawn(0);
   const r = R.start(1, [], { spawnFn: sp }); await r.job;   // 先结束上一个进程
+  assert.throws(() => R.confirmPublish(1, 'z家', { spawnFn: fakeSpawn(0) }), /先选发到哪个分组/, '没选分组不许确认');
+  assert.throws(() => R.setGroup(1, 'nope'), /找不到矩阵分组/);
+  R.setGroup(1, '测试组');
+  assert.equal(R.tasksView().tasks[0].group, 'g1');
+  assert.deepEqual(R.tasksView().groups, [{ id: 'g1', name: '测试组', targets: ['抖音'] }]);
   R.confirmPublish(1, 'z家', { spawnFn: fakeSpawn(0) });
   const c = JSON.parse(fs.readFileSync(path.join(art(1), 'publish_confirm.json'), 'utf8'));
-  assert.equal(c.final_sha, 'bbb');
+  assert.equal(c.final_sha, 'bbb'); assert.equal(c.group, 'g1');
   assert.ok(R.tasksView().tasks[0].publish.confirmed);
   put(1, 'publish_plan.json', { final_sha: 'ccc', platforms: ['douyin'], copy: {} });
   assert.equal(R.tasksView().tasks[0].publish.confirmed, null, '成片变了要重新确认');

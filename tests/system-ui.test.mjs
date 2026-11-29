@@ -18,7 +18,7 @@ const settings = {
 };
 const secret = 'https://example.invalid/private-hook';
 function fixture(getSettings = true, overviewData = overview) {
-  const elements = new Map([['#app', {}]]);
+  const elements = new Map([['#app', { querySelectorAll: () => [] }]]);
   const listeners = {}, calls = [];
   const ctx = vm.createContext({
     location: { hash: '#/system', search: '' }, setInterval() {}, clearInterval() {}, setTimeout() {}, addEventListener() {},

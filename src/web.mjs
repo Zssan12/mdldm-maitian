@@ -628,12 +628,14 @@ async function handle(req, res) {
     const f = (await import('./autoremake.mjs')).taskFile(u.searchParams.get('id'), u.searchParams.get('f') || '');
     if (!f) return send(res, 404, '');
     const size = fs.statSync(f.file).size, m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+    // 页面地址带 v=文件修改时间：同一版本浏览器缓存一天（沿用主屏图标的 max-age=86400），重开、拖进度不再走公网重下；不带 v 的照旧不缓存
+    const cache = u.searchParams.get('v') ? 'private, max-age=86400' : 'no-store';
     if (m && f.type === 'video/mp4') {   // 手机 Safari 放视频要分段取
       const a = m[1] ? +m[1] : 0, b = m[2] ? Math.min(+m[2], size - 1) : size - 1;
-      res.writeHead(206, { 'content-type': f.type, 'content-range': `bytes ${a}-${b}/${size}`, 'accept-ranges': 'bytes', 'content-length': b - a + 1, 'cache-control': 'no-store' });
+      res.writeHead(206, { 'content-type': f.type, 'content-range': `bytes ${a}-${b}/${size}`, 'accept-ranges': 'bytes', 'content-length': b - a + 1, 'cache-control': cache });
       return fs.createReadStream(f.file, { start: a, end: b }).pipe(res);
     }
-    res.writeHead(200, { 'content-type': f.type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': 'no-store' });
+    res.writeHead(200, { 'content-type': f.type, 'content-length': size, 'accept-ranges': 'bytes', 'cache-control': cache });
     return fs.createReadStream(f.file).pipe(res);
   }
   if (u.pathname === '/api/autoremake') {   // 自动复刻流水线：任务列表、一键建任务、继续跑、从某环重做、确认发布
@@ -647,6 +649,7 @@ async function handle(req, res) {
       if (a.action === 'run') { R.start(Number(a.id)); return send(res, 200, { ok: true }); }
       if (a.action === 'redo' && R.STAGES.some(([k]) => k === a.stage)) { R.start(Number(a.id), ['--redo', a.stage]); return send(res, 200, { ok: true }); }
       if (a.action === 'confirm') { R.confirmPublish(Number(a.id)); return send(res, 200, { ok: true }); }
+      if (a.action === 'group') { R.setGroup(Number(a.id), a.group); return send(res, 200, { ok: true }); }
     } catch (e) { return send(res, 400, { error: e.message }); }
     return send(res, 400, { error: '不支持的操作' });
   }

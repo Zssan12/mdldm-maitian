@@ -142,7 +142,9 @@ export function applyGroupToPlatforms(cfg = {}, platforms = {}, groupSpec) {
   const open = new Set(getTargets(cfg).map(t => t.id));
   for (const base of MATRIX_CORE_PLATFORMS) {
     const accId = group.accounts?.[base];
-    if (!accId || !out[base] || out[base].skip) continue;
+    if (!out[base] || out[base].skip) continue;
+    // 这组没绑这个平台的号（例如「小商品带货」只有抖音）：这条片不发这个平台，不落到默认号（借光）上
+    if (!accId) { out[base] = { ...out[base], skip: true }; continue; }
     const tid = accId === 'default' ? base : `${base}@${accId}`;
     if (!open.has(tid)) { out[base] = { ...out[base], skip: true }; continue; }   // 这组没开这个平台（号在账号表里关了）：这条片不发到那里
     if (tid !== base && !out[tid]) {

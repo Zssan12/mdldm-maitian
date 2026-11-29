@@ -144,6 +144,8 @@ def build_command(tl_path: Path, out_path: Path, include_packaging: bool = True)
         '-c:a', output.get('audio_codec', 'aac'),
         '-b:a', output.get('audio_bitrate', '160k'),
         '-t', fmt(duration),
+        # 索引放文件头：z家 复刻页在线预览走公网入口每次请求要一两秒，索引在尾巴上要多跑一趟才能开播（11-30「预览特别卡」）
+        '-movflags', '+faststart',
         str(out_path),
     ]
     return args

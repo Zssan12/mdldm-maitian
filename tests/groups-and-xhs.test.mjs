@@ -83,6 +83,11 @@ test('groups validation, duplicate-account guard, applyGroupToPlatforms, and one
   assert.deepEqual(Object.keys(part).filter(k => !part[k].skip).sort(), ['douyin@tech', 'xhs@tech']);
   assert.equal(part.bilibili.skip, true);
   assert.deepEqual(groupTargetIds(closed, 'tech').sort(), ['douyin@tech', 'xhs@tech']);
+
+  // 这组没绑某个平台的号：那个平台跳过，不落到默认号上
+  const dyOnly = { ...nextCfg, groups: nextCfg.groups.map(g => g.id === 'tech' ? { ...g, accounts: { douyin: g.accounts.douyin } } : g) };
+  const one = applyGroupToPlatforms(dyOnly, { douyin: { title: 'a' }, xhs: { title: 'b' }, bilibili: { title: 'c' } }, 'tech');
+  assert.deepEqual(Object.keys(one).filter(k => !one[k].skip), ['douyin@tech']);
 });
 
 test('Web API & UI render matrix groups, xhs accounts, traffic filter, and /p?key redirect safely', async (t) => {
@@ -156,7 +161,7 @@ test('Web API & UI render matrix groups, xhs accounts, traffic filter, and /p?ke
   // 5. Render board.html & pages.html #/groups safely with XSS escaping
   const source = f => fs.readFileSync(path.join(ROOT, 'src/web', f), 'utf8');
   const pageJs = source('pages.html').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^load\(\); setInterval[^\n]*$/m, '');
-  const elements = new Map([['#app', {}]]);
+  const elements = new Map([['#app', { querySelectorAll: () => [] }]]);
   const gd = await (await fetch(`${base}/api/groups`, { headers: auth })).json();
   const ctx = vm.createContext({
     location: { hash: '#/groups', search: '' }, setInterval() {}, clearInterval() {}, setTimeout() {}, addEventListener() {}, scrollTo() {},
