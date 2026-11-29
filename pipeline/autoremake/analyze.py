@@ -198,20 +198,30 @@ def fg_white(rgb: np.ndarray) -> np.ndarray:
     return rgb.min(2) < WHITE_MIN
 
 
+# 来源：r2 实测 Muse 照「鱼眼」提示词出的片四角带黑色圆形暗角，把白底和画面四边隔开；白底整片占画面 30% 以上，
+# 人物内部的白（领线、袜口）单块都在 1% 以下，取 5% 区分「大片白底」和「人物身上的白」
+BG_MIN_AREA = 0.05
+
+
 def key_person(rgb: np.ndarray) -> tuple[np.ndarray, list[int]]:
-    """Muse 白底人物抠像：从画面四边连通的浅灰低饱和像素是背景，其余是人物。
-    返回 (最大前景块掩码, 其余前景块面积列表)。白领线、白袜这类人物内部的白不和四边连通，不会被抠掉。"""
+    """Muse 白底人物抠像：浅灰低饱和像素里，和画面四边连通的、或者整片够大的是背景，其余是人物。
+    返回 (最大前景块掩码, 其余前景块面积列表)；含画面角的块是镜头暗角，不算碎块。
+    白领线、白袜这类人物内部的白不和四边连通、面积也小，不会被抠掉。"""
     b = rgb.astype(np.int16)
     mn = b.min(2)
     cand = ((mn > KEY_MIN) & (b.max(2) - mn < KEY_SAT)).astype(np.uint8)
-    _, lab = cv2.connectedComponents(cand, connectivity=4)
+    k0, lab, st0, _ = cv2.connectedComponentsWithStats(cand, connectivity=4)
     border = set(np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))) - {0}
-    fg = (~np.isin(lab, list(border))).astype(np.uint8)
+    big = {j for j in range(1, k0) if st0[j][4] >= BG_MIN_AREA * cand.size}
+    fg = (~np.isin(lab, list(border | big))).astype(np.uint8)
     fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     k, lab, st, _ = cv2.connectedComponentsWithStats(fg)
     if k <= 1:
         return np.zeros(fg.shape, bool), []
+    h, w = fg.shape
+    corners = {lab[0, 0], lab[0, w - 1], lab[h - 1, 0], lab[h - 1, w - 1]} - {0}
     order = sorted(range(1, k), key=lambda j: -st[j][4])
+    order = [j for j in order if j not in corners] or order
     return lab == order[0], [int(st[j][4]) for j in order[1:]]
 
 

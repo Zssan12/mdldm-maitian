@@ -43,7 +43,10 @@
   "expr_diff_max": 0.4,
   "composition_review": 0.4,
   "max_rerolls": 2,
-  "_source": "face_min：OpenCV Zoo SFace 官方同一人余弦门槛 0.363；expr_diff_max、composition_review：r3-qa.md §五起点值；max_rerolls：r3 §三「每镜 2–3 次」起步值取下限，无实测数据，待跑片数据修正"
+  "_source": "face_min：OpenCV Zoo SFace 官方同一人余弦门槛 0.363；expr_diff_max、composition_review：r3-qa.md §五起点值；max_rerolls：r3 §三「每镜 2–3 次」起步值取下限，无实测数据，待跑片数据修正",
+  "comp_jump_max": 1.0,
+  "comp_sticker_iou_min": 0.5,
+  "_comp_source": "合成尺门槛：/Users/xinyangzhai/agents-demo/notes/autopipe-phase1-1129/scratch/r2/calib_composite.json 实测——第一期被打回的 17 镜旧成片猫图层重合 0.10–0.41、新合成干净镜 0.60–1.0，取 0.5；人物面积突变（减去原片自身变化）旧成片坏镜 4.2–12.5、新合成 ≤0.42，取 1.0；直边和碎块出现即不过"
  },
  "edit": {},
  "publish": {},
