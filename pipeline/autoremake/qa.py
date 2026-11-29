@@ -23,7 +23,7 @@ from .core import REA, Project, file_sha, read_json, sha, write_json
 from .plan import shot_spec_hash
 
 # 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v2：人脸缩到长边 320 检、合成镜量 Muse 原片那段
-SCORE_VER = 'face-on-raw-v2'
+SCORE_VER = 'face-on-raw-v3'  # v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
 
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
 # 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
@@ -66,14 +66,15 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
         # 人脸和表情只量拆解表判为「该有正脸」的镜（原片过半帧检得到脸）；背影、正顶小人不量。
         # 抠像合成镜量 Muse 原片里用到的那一段：合成为对齐原片景别会把大脸裁到画面外（s10 原片脸占满右半），
         # 人是不是同一个、表情做没做到是 Muse 出的人决定的；摆得对不对归合成尺和构图分管
+        ff = fr  # 量脸和表情的帧；合成尺下面仍量成片镜头 fr
         if shot['route'] == 'muse_cutout_composite' and cand.get('raw') and cand.get('window') is not None:
-            fr = A.frames(Path(cand['raw']), cand['window'], shot['dur'])
-        embs = [A.face_embed(f) for f in fr]
+            ff = A.frames(Path(cand['raw']), cand['window'], shot['dur'])
+        embs = [A.face_embed(f) for f in ff]
         cos = [A.face_cos(ref_emb, e) for e in embs if e is not None]
         res['face_cos'] = round(statistics.median(cos), 3) if cos else None
-        res['face_frames'] = f'{len(cos)}/{len(fr)}'
+        res['face_frames'] = f'{len(cos)}/{len(ff)}'
         target = shot.get('expr_target')
-        got = A.peaks(A.expr_series(fr))
+        got = A.peaks(A.expr_series(ff))
         res['expr_peaks'] = got
         res['expr_diff'] = A.peak_diff(got, target)
         if res['face_cos'] is None:
