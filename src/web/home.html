@@ -479,7 +479,7 @@ function render() {
   app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +
     sec('sec-quota', '额度', '环和条画的都是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
-    sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是现在的负载，条是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
+    sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是现在的 CPU 占用（Colab 是显卡），条是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
   const isRefresh = homeHydrated;
   homeHydrated = true;
   window.zjMotion?.enhance(app, { routeKey: 'home', isRefresh });
