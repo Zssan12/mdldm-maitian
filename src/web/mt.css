@@ -869,14 +869,18 @@ tr.g-off td:not(:last-child){opacity:.45}.g-offnote{font-size:12px;color:var(--t
  --dur-fast:160ms;
  --dur-mid:260ms;
  --dur-reveal:380ms;
- --glass-bg:color-mix(in srgb,var(--card) 78%,transparent);
- --glass-line:color-mix(in srgb,var(--line2) 82%,transparent);
- --glass-shadow:0 12px 34px -16px rgba(16,24,39,.22),0 0 0 1px var(--glass-line),inset 0 1px 0 rgba(255,255,255,.65);
+ --glass-bg:color-mix(in srgb,var(--card) 84%,transparent);
+ --glass-pop:color-mix(in srgb,var(--card) 95%,transparent);
+ --glass-line:color-mix(in srgb,var(--line2) 86%,transparent);
+ --glass-shadow:0 12px 34px -16px rgba(16,24,39,.22),0 0 0 1px var(--glass-line),inset 0 1px 0 rgba(255,255,255,.72);
+ --pop-shadow:0 20px 48px -18px rgba(16,24,39,.28),0 2px 6px rgba(16,24,39,.06),0 0 0 1px var(--glass-line),inset 0 1px 0 rgba(255,255,255,.8);
 }
 :root[data-theme=dark]{
- --glass-bg:rgba(23,26,33,.8);
- --glass-line:rgba(255,255,255,.11);
- --glass-shadow:0 18px 42px -18px rgba(0,0,0,.82),0 0 0 1px var(--glass-line),inset 0 1px 0 rgba(255,255,255,.06);
+ --glass-bg:rgba(23,26,33,.84);
+ --glass-pop:rgba(24,27,35,.95);
+ --glass-line:rgba(255,255,255,.12);
+ --glass-shadow:0 18px 42px -18px rgba(0,0,0,.84),0 0 0 1px var(--glass-line),inset 0 1px 0 rgba(255,255,255,.06);
+ --pop-shadow:0 24px 54px -16px rgba(0,0,0,.92),0 0 0 1px rgba(255,255,255,.14),inset 0 1px 0 rgba(255,255,255,.08);
 }
 html{scroll-behavior:smooth}
 
@@ -900,7 +904,7 @@ body.zj-scrolled .top::before{box-shadow:0 1px 0 var(--line),0 8px 24px -14px rg
 :root[data-theme=dark] body.zj-scrolled .top::before{box-shadow:0 1px 0 var(--line),0 10px 26px -14px rgba(0,0,0,.7)}
 
 .zj-sticky-bar{
- position:fixed;z-index:28;top:12px;left:calc(var(--side) + 34px);right:26px;max-width:1628px;
+ position:fixed;z-index:28;top:12px;left:calc(var(--side) + 38px);right:26px;max-width:1628px;
  display:flex;align-items:center;gap:10px;padding:7px 12px 7px 14px;border-radius:16px;
  background:var(--glass-bg);-webkit-backdrop-filter:blur(22px) saturate(1.7);backdrop-filter:blur(22px) saturate(1.7);
  box-shadow:var(--glass-shadow);
@@ -935,7 +939,8 @@ body.zj-scrolled .top::before{box-shadow:0 1px 0 var(--line),0 8px 24px -14px rg
 
 @media (max-width:1100px){
  .zj-sticky-bar{left:0;right:0;top:calc(var(--topH) + env(safe-area-inset-top));border-radius:0;padding:6px 12px;gap:8px;box-shadow:0 1px 0 var(--line),0 10px 24px -16px rgba(16,24,39,.25)}
- .zj-sb-brand span{display:none}
+ .zj-sb-brand{display:none}
+ .g6>.panel,.gw-sec{scroll-margin-top:110px}
  .assets-toolbar,.rm-viewbar{top:calc(var(--topH) + env(safe-area-inset-top) + 6px)}
 }
 
@@ -952,9 +957,9 @@ body.zj-scrolled .top::before{box-shadow:0 1px 0 var(--line),0 8px 24px -14px rg
 .zj-hmenu.is-open .zj-hmenu-btn{background:var(--accent-bg);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-line)}
 .zj-hmenu-panel{
  position:absolute;top:calc(100% + 8px);left:0;min-width:272px;max-width:min(92vw,320px);
- padding:8px;border-radius:16px;background:var(--glass-bg);
- -webkit-backdrop-filter:blur(24px) saturate(1.8);backdrop-filter:blur(24px) saturate(1.8);
- box-shadow:var(--glass-shadow);z-index:45;
+ padding:8px;border-radius:16px;background:var(--glass-pop);
+ -webkit-backdrop-filter:blur(26px) saturate(1.85);backdrop-filter:blur(26px) saturate(1.85);
+ box-shadow:var(--pop-shadow);z-index:45;
  opacity:0;visibility:hidden;pointer-events:none;
  transform:translateY(-6px) scale(.97);transform-origin:top right;
  clip-path:inset(0 0 18% 0 round 16px);
@@ -976,8 +981,8 @@ body.zj-scrolled .top::before{box-shadow:0 1px 0 var(--line),0 8px 24px -14px rg
 /* 侧栏底部状态灯悬停诊断卡 */
 .zj-lights-pop{
  position:fixed;z-index:48;width:276px;padding:12px 13px;border-radius:16px;
- background:var(--glass-bg);-webkit-backdrop-filter:blur(24px) saturate(1.75);backdrop-filter:blur(24px) saturate(1.75);
- box-shadow:var(--glass-shadow);
+ background:var(--glass-pop);-webkit-backdrop-filter:blur(26px) saturate(1.8);backdrop-filter:blur(26px) saturate(1.8);
+ box-shadow:var(--pop-shadow);
  opacity:0;visibility:hidden;pointer-events:none;
  transform:translateX(-8px) scale(.97);transform-origin:left bottom;
  clip-path:inset(0 12% 0 0 round 16px);
@@ -1041,7 +1046,7 @@ body.zj-scrolled .top::before{box-shadow:0 1px 0 var(--line),0 8px 24px -14px rg
 .group-grid.zj-rail{padding:2px 2px 4px}
 .group-grid.zj-rail>.group-card{flex:0 0 clamp(308px,31.5%,368px);min-width:0;transition:box-shadow var(--dur-mid) var(--ease-out),transform var(--dur-mid) var(--ease-out)}
 .group-grid.zj-rail>.group-card:hover{box-shadow:inset 0 0 0 1px var(--line2),0 10px 26px -18px rgba(16,24,39,.25);transform:translateY(-2px)}
-@media(max-width:760px){.group-grid.zj-rail>.group-card{flex:0 0 min(86vw,324px)}}
+@media(max-width:760px){.group-grid.zj-rail>.group-card{flex:0 0 min(81vw,298px)}}
 
 /* 大屏「Muse 5 账号」：大宽屏保持 5 列铺满，中屏/手机自动切优雅横向滑轨 */
 @media(min-width:1380px){.muse-grid.zj-rail{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));overflow:visible}}

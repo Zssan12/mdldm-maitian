@@ -65,6 +65,15 @@
       homeStickyEl.classList.toggle('is-open', shouldShow);
       if (shouldShow) updateActiveHomeSection();
     }
+    // 高速滚动兜底：视口附近未显现的渐显区块及时放行，避免快速拉滚动条出现空白
+    const vh = window.innerHeight || 900;
+    document.querySelectorAll('.zj-reveal:not(.is-in)').forEach(el => {
+      if (el.getBoundingClientRect().top < vh + 60) {
+        el.classList.add('is-in');
+        if (el.dataset.zjRevKey) revealedKeys.add(el.dataset.zjRevKey);
+        revealIO?.unobserve(el);
+      }
+    });
   }
 
   function updateActiveHomeSection() {
@@ -139,7 +148,7 @@
         if (el.dataset.zjRevKey) revealedKeys.add(el.dataset.zjRevKey);
         revealIO.unobserve(el);
       }
-    }, { threshold: 0.05, rootMargin: '0px 0px -18px 0px' });
+    }, { threshold: 0.04, rootMargin: '0px 0px 64px 0px' });
     return revealIO;
   }
 
