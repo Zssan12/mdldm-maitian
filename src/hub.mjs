@@ -23,6 +23,8 @@ import { evaluateTrafficAlerts } from './traffic-alerts.mjs';
 import { notifyDiscord } from './discord.mjs';
 import { trendRadarTick, collectTrends, pushDigest, buildDigest } from './trends.mjs';
 import { collectFollowers } from './followers.mjs';
+import { runDailyTrafficAi } from './traffic-ai.mjs';
+import { runScheduledTrafficCycle, trafficScheduleView } from './traffic-schedule.mjs';
 import * as drv from './driver.mjs';
 import { ccbagAccountOf } from './chrome-shim.mjs';
 import { activeAccount } from './ccbag.mjs';
@@ -542,7 +544,7 @@ async function accountMetricsReport() {
     if (results.some(r => r.error)) throw new Error('部分账号采集失败，请查看流量页');
   } catch (e) { throw Object.assign(e, { quiet: true }); }
 }
-async function metricsReportInner(list, { accounts = true } = {}, health = {}) {
+async function metricsReportInner(list, { accounts = true, followers = true } = {}, health = {}) {
   // 账号作品的每日采集需单独启用；失败不能阻断旧工程日报。
   if (accounts && config.accountTrafficAuto === true) {
     try { await accountMetricsReport(); }
@@ -551,11 +553,14 @@ async function metricsReportInner(list, { accounts = true } = {}, health = {}) {
   const parts = [];
   for (const ep of list) { const r = await collectMetrics(ep, health).catch((e) => `【${ep.name}】采集出错：${e.message}`); if (r) parts.push(r); }
   await evaluateTrafficAlerts().catch((e) => console.error('流量异常提醒出错：' + e.message));
-  // 粉丝：每天一次，和流量一起采
-  const fl = await collectFollowers(null, SKIP_METRICS).catch((e) => { health.followerError = e.message; return { 出错: e.message }; });   // --skip 的平台粉丝也不采
-  const flLine = Object.entries(fl).map(([p, r]) => `${NAMES[p] || p} ${r && r.total != null ? r.total.toLocaleString('en-US') : r}`).join('｜');
+  // 粉丝：手动 `hub metrics` 时一并采集；守护进程改走每日随机时间调度，不随固定 10 点日报触发
+  let flLine = '';
+  if (followers) {
+    const fl = await collectFollowers(null, SKIP_METRICS).catch((e) => { health.followerError = e.message; return { 出错: e.message }; });   // --skip 的平台粉丝也不采
+    flLine = Object.entries(fl).map(([p, r]) => `${NAMES[p] || p} ${r && r.total != null ? r.total.toLocaleString('en-US') : r}`).join('｜');
+  }
   await board();
-  if (parts.length) await notify(`📊 流量日报 ${today()}\n\n粉丝：${flLine}\n\n${parts.join('\n\n')}${config.board ? `\n\n看板：${config.board.url}` : ''}`);
+  if (parts.length) await notify(`📊 流量日报 ${today()}\n\n${flLine ? `粉丝：${flLine}\n\n` : ''}${parts.join('\n\n')}${config.board ? `\n\n看板：${config.board.url}` : ''}`);
   else console.log('没有已发布的平台可采集');
 }
 
@@ -867,14 +872,23 @@ async function daemon() {
         let pj; try { pj = loadProject(ep.dir); } catch { continue; }
         if (pj.platforms.x && pj.platforms.x.mode === 'article+quote' && articleOn()) { setMeta(`xart:${ep.id}`, Date.now()); startArticleJob(ep, pj); await notify(`🕕 ${ep.name}\nX：启动长文脚本，${new Date(sched).toLocaleTimeString('zh-CN', { hour12: false }).slice(0, 5)} 发长文，再发引用长文的视频帖`); }
       }
-      // 每天上午 10 点后采一次流量（最近 30 天的期数）
+      // 每天上午 10 点后采一次发布工程流量（最近 30 天的期数）；账号作品与粉丝采已拆出到下面每日随机时间调度
       if (new Date().getHours() >= 10 && getMeta('metricsDay') !== new Date().toLocaleDateString('zh-CN')) {
         setMeta('metricsDay', new Date().toLocaleDateString('zh-CN'));
-        await metricsReport(episodes().filter(e => Date.now() - Date.parse(e.created_at) < 30 * 86400e3)).catch((e) => console.error('流量采集出错：' + e.message));
+        await metricsReport(episodes().filter(e => Date.now() - Date.parse(e.created_at) < 30 * 86400e3), { accounts: false, followers: false }).catch((e) => console.error('流量采集出错：' + e.message));
         // 采完流量：到第 1/3/7 天的期出复盘卡片，周一出周报（每条只发一次）
         try { const R = await import('./review.mjs'); for (const t of R.due((k) => { if (getMeta(k)) return false; setMeta(k, Date.now()); return true; })) await notifyDiscord(t); }
         catch (e) { console.error('复盘出错：' + e.message); }
       }
+      // 每日一次随机时间自动采集账号作品、粉丝数并触发 Muse 每日分析（不跟固定钟点跑）
+      await runScheduledTrafficCycle({
+        cfg: config,
+        collectAccounts: () => accountMetricsReport(),
+        collectFollowersFn: () => collectFollowers(null, SKIP_METRICS),
+        evaluateAlertsFn: () => evaluateTrafficAlerts(),
+        syncBoardFn: () => board(),
+        runAiFn: () => runDailyTrafficAi({ db, cfg: config }),
+      }).catch((e) => console.error('每日随机采集调度出错：' + e.message));
       // 热点选题雷达：每 30 分钟抓一次热榜，早晚到点推一条 Discord
       await trendRadarTick().catch((e) => console.error('热点选题雷达出错：' + e.message));
       // 发布前一晚 20 点后：第二天要发、还没开跑的期，先查一遍登录，掉线的今晚就扫码
@@ -1146,6 +1160,20 @@ try {
     }
   }
   else if (cmd === 'metrics-accounts') { SKIP_METRICS = (opt('--skip') || '').split(','); await accountMetricsReport(); }
+  else if (cmd === 'traffic-analyze') {
+    const res = await runDailyTrafficAi({ db, cfg: config, force: args.includes('--force') });
+    if (args.includes('--json')) console.log(JSON.stringify(res, null, 2));
+    else if (!res.ok) throw Object.assign(new Error(res.error || 'Muse 总结失败'), { quiet: true });
+    else console.log(`${res.skipped ? '今日已有 Muse 总结' : '已生成今日 Muse 总结'}（${res.day}）：${res.report?.headline || ''}`);
+  }
+  else if (cmd === 'traffic-schedule') {
+    const view = trafficScheduleView({ cfg: config });
+    if (args.includes('--json')) console.log(JSON.stringify(view, null, 2));
+    else {
+      console.log(`账号自动采集：${view.enabled ? '已开启' : '未开启'}｜${view.frequency}｜随机窗口 ${view.window}`);
+      for (const d of view.days) console.log(`${d.day}  ${d.time}  ${d.done ? `已完成（${d.doneAt}）` : '待执行'}`);
+    }
+  }
   else if (cmd === 'metrics-login') {
     const { currentAccountTargets } = await import('./account-collect.mjs');
     const target = currentAccountTargets().find(t => t.id === args[1] && ['bilibili', 'douyin', 'xhs'].includes(t.platform));

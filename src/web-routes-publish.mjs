@@ -2,7 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, NAMES, episodes, getEpisode, getMeta } from './db.mjs';
-import { config } from './feishu.mjs';
+import { config, CFG } from './feishu.mjs';
+import { computeTrafficAnalytics } from './traffic-analytics.mjs';
+import { getTrafficAiView } from './traffic-ai.mjs';
+import { trafficScheduleView } from './traffic-schedule.mjs';
 import { SITE, matchesSiteData } from './site.mjs';
 import { learnOn, learnUrl } from './learn.mjs';
 import { buildSalesSummary, salesDateRange } from './sales.mjs';
@@ -47,6 +50,15 @@ export async function handlePublishRoutes(req, res, u, ctx) {
     const accountVideos = db.prepare('SELECT platform, views FROM account_videos WHERE active=1').all();
     const accountStatuses = db.prepare('SELECT platform AS id, synced_at AS syncedAt, count, error FROM account_traffic_state').all();
     const gv = buildGroupViews(config, { platformHealth: platHealth, followers: followerRows, accountStatuses, accountVideos });
+    let liveCfg = config;
+    try { liveCfg = JSON.parse(fs.readFileSync(CFG, 'utf8')); } catch {}
+    const ta = computeTrafficAnalytics(db, liveCfg);
+    const trafficAnalytics = {
+      summary: ta.summary,
+      insights: ta.insights,
+      ai: getTrafficAiView(db),
+      schedule: trafficScheduleView({ cfg: liveCfg }),
+    };
     const [chromeIsUp, muse] = await Promise.all([
       chromeUp(),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).catch(() => null),
@@ -58,6 +70,7 @@ export async function handlePublishRoutes(req, res, u, ctx) {
       siteLogo: !!(SITE && config.site.logo), board: config.board && config.board.url, driver: config.driver,
       episodes: episodeRows, actions: ctx.actions.slice(-8).reverse(),
       groups: gv.groups, ungroupedTargets: gv.ungrouped, accessUrls: accessUrls(ctx.W), muse,
+      trafficAnalytics,
       site: {
         days: siteDays,
         channels: readable && !salesOnly ? db.prepare('SELECT * FROM site_channels ORDER BY revenue DESC').all() : [],

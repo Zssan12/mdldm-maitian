@@ -1190,6 +1190,47 @@ details.zj-mask-pop[open]>:not(summary){animation:zjMaskDrop 240ms var(--ease-ou
  .cards.zj-rail>.pc .ft b{font-size:12.5px}
 }
 
+/* —— 账号流量分析与 Muse 每日总结 —— */
+.ta-sched{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 14px;margin-bottom:14px;border-radius:12px;background:var(--card);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px;color:var(--t2)}
+.ta-sched b{color:var(--t1);font-weight:600}
+.ta-sched-days{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
+.ta-slot{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;background:var(--bg);font-size:11.5px;color:var(--t2);white-space:nowrap}
+.ta-slot.done{color:var(--good);background:var(--good-bg)}
+.ta-ai{padding:18px 20px;margin-bottom:var(--gap)}
+.ta-ai-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.ta-ai-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ta-ai-title h3{margin:0;font-size:16px;font-weight:650}
+.ta-ai-meta{font-size:12px;color:var(--t3)}
+.ta-ai-headline{font-size:15px;font-weight:650;color:var(--t1);line-height:1.45;margin:4px 0 8px}
+.ta-ai-diag{font-size:13.5px;line-height:1.65;color:var(--t2);margin:0 0 14px}
+.ta-sugs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.ta-sug{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.ta-sug-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.ta-sug-num{width:20px;height:20px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ta-sug-top b{font-size:13.5px;font-weight:650;color:var(--t1)}
+.ta-sug-target{margin-left:auto;font-size:11px;padding:1px 7px;border-radius:999px;background:var(--fill);color:var(--t2);white-space:nowrap}
+.ta-sug-act{font-size:13px;line-height:1.55;color:var(--t1);margin:0}
+.ta-sug-rsn{font-size:12px;line-height:1.45;color:var(--t3);margin:auto 0 0}
+.ta-watch{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--t3);display:flex;gap:6px 14px;flex-wrap:wrap}
+.ta-cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
+.ta-list{display:flex;flex-direction:column;gap:8px}
+.ta-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:10px;background:var(--bg)}
+.ta-row-main{min-width:0;flex:1}
+.ta-row-title{display:block;font-size:13px;font-weight:600;color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-decoration:none}
+a.ta-row-title:hover{color:var(--accent)}
+.ta-row-sub{font-size:11.5px;color:var(--t3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ta-row-num{text-align:right;flex:none}
+.ta-row-num b{display:block;font-size:13.5px;font-weight:650;color:var(--t1)}
+.ta-ratio{display:inline-block;margin-top:2px;font-size:11px;padding:1px 6px;border-radius:999px;background:var(--good-bg);color:var(--good)}
+.ta-ratio.low{background:var(--crit-bg);color:var(--crit)}
+.ta-drops{display:flex;flex-direction:column;gap:8px}
+.ta-drop{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border-radius:10px;background:var(--bg);font-size:13px;line-height:1.5}
+.ta-drop em{font-style:normal;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;flex:none;background:var(--warn-bg);color:var(--warn)}
+.ta-drop.bad em{background:var(--crit-bg);color:var(--crit)}
+.ta-drop b{color:var(--t1);font-weight:600}
+.ta-drop span{display:block;font-size:12px;color:var(--t2)}
+@media (max-width:960px){.ta-sugs,.ta-cols{grid-template-columns:1fr}.ta-sched-days{margin-left:0}}
+
 /* 完整兼容 prefers-reduced-motion：不播入场、不平滑滚动、不裁剪动画，但所有交互与布局完整可用 */
 @media (prefers-reduced-motion:reduce){
  html{scroll-behavior:auto!important}

@@ -12,20 +12,30 @@ const MAX_ACTIONS_LOG = 32; // 来源：沿用原 web.mjs /api/account-traffic �
 export async function handleRemakeRoutes(req, res, u, ctx) {
   if (u.pathname === '/api/account-traffic') {
     const { accountTargets } = await import('./account-targets.mjs');
+    let liveCfg;
     let targets;
-    try { targets = accountTargets(JSON.parse(fs.readFileSync(CFG, 'utf8'))); }
-    catch { send(res, 400, { error: '账号配置无效' }); return true; }
-    const direct = (process.env.HUB_DRIVER || config.driver || 'direct') === 'direct';
+    try {
+      liveCfg = JSON.parse(fs.readFileSync(CFG, 'utf8'));
+      targets = accountTargets(liveCfg);
+    } catch { send(res, 400, { error: '账号配置无效' }); return true; }
+    const direct = (process.env.HUB_DRIVER || liveCfg.driver || config.driver || 'direct') === 'direct';
     if (req.method === 'GET') {
       const { accountTrafficView } = await import('./account-traffic.mjs');
-      const groups = groupsOf(config).filter(g => g.enabled && !g.removed).map(g => ({
+      const { computeTrafficAnalytics } = await import('./traffic-analytics.mjs');
+      const { getTrafficAiView } = await import('./traffic-ai.mjs');
+      const { trafficScheduleView } = await import('./traffic-schedule.mjs');
+      const groups = groupsOf(liveCfg).filter(g => g.enabled && !g.removed).map(g => ({
         id: g.id, name: g.name, topic: g.topic, targetIds: g.targetIds,
       }));
+      const groupId = u.searchParams.get('group') || 'all';
       send(res, 200, {
         ...accountTrafficView(db, targets.map(t => t.id)),
         accounts: targets.map(({ id, platform, name, accountId }) => ({ id, platform, name, accountId })),
         groups,
         direct,
+        analytics: computeTrafficAnalytics(db, liveCfg, { groupId }),
+        ai: getTrafficAiView(db),
+        schedule: trafficScheduleView({ cfg: liveCfg }),
       });
       return true;
     }
@@ -33,7 +43,14 @@ export async function handleRemakeRoutes(req, res, u, ctx) {
     if (!sameOriginOk(req)) { send(res, 403, { error: '不接受其他网站发起的操作' }); return true; }
     let a;
     try { a = await readJson(req, { strict: true }); } catch { send(res, 400, { error: '请求格式不对' }); return true; }
-    if (!a || (a.type !== 'metricsAccounts' && a.type !== 'metricsLogin')) { send(res, 400, { error: '不支持的操作' }); return true; }
+    if (!a || !['metricsAccounts', 'metricsLogin', 'trafficAnalyze'].includes(a.type)) { send(res, 400, { error: '不支持的操作' }); return true; }
+    if (a.type === 'trafficAnalyze') {
+      if (ctx.actions.some(x => !x.done && x.type === 'trafficAnalyze')) { send(res, 409, { error: 'AI 分析正在生成，请稍等' }); return true; }
+      const rec = { type: a.type, label: '生成今日 Muse 流量总结', startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
+      spawnHubAction(ctx.actions, rec, ['traffic-analyze', '--force'], { maxActions: MAX_ACTIONS_LOG });
+      send(res, 200, { ok: true });
+      return true;
+    }
     const login = a.type === 'metricsLogin';
     const target = login && targets.find(t => (t.platform === 'bilibili' || t.platform === 'douyin' || t.platform === 'xhs') && t.id === a.id);
     if (login && (!direct || !target)) { send(res, 400, { error: '请在 direct 模式选择已启用的 B站、抖音或小红书账号' }); return true; }

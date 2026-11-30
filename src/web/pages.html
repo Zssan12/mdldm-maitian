@@ -259,8 +259,86 @@ function vTraffic() {
   return sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '') + alerts;
 }
 
+function vTrafficScheduleStrip(schedule) {
+  if (!schedule) return '';
+  const slots = (schedule.days || []).slice(0, 5).map(d => `<span class="ta-slot${d.done ? ' done' : ''}" title="${esc(d.done ? `已完成于 ${when(d.doneAt)}` : `计划随机时间 ${d.time}`)}">${esc(d.day.slice(5))} · ${esc(d.time)}${d.done ? ' ✓' : ''}</span>`).join('');
+  return `<div class="ta-sched"><span>自动采集：<b>${schedule.enabled ? '已开启' : '未开启'}</b>（${esc(schedule.frequency || '每天 1 次随机时间')}，窗口 ${esc(schedule.window || '09:00–21:00')}）</span><div class="ta-sched-days">${slots}</div></div>`;
+}
+
+function vTrafficAiPanel(ai, runningAi, lastAi) {
+  const btnLabel = runningAi ? 'Muse 总结中…' : (ai?.latest ? '重新生成今日总结' : '生成今日 AI 总结');
+  const btn = `<button type="button" class="btn ${ai?.latest ? '' : 'pri'}" data-account-action='${esc(JSON.stringify({ type: 'trafficAnalyze' }))}' ${runningAi ? 'disabled' : ''}>${esc(btnLabel)}</button>`;
+  const errNote = (lastAi && !lastAi.ok && lastAi.tail) ? lastAi.tail.trim().split('\n').at(-1) : (ai?.lastError || '');
+  const r = ai?.latest;
+  if (!r) {
+    return `<div class="panel ta-ai" id="traffic-ai-panel">
+      <div class="ta-ai-head"><div class="ta-ai-title"><h3>Muse 每日总结</h3><span class="ta-ai-meta">每天采完新数据自动总结 1 次（3 条可执行建议，同时写入复盘经验清单）</span></div>${btn}</div>
+      ${errNote ? `<div class="fine" style="color:var(--crit);margin-bottom:8px" role="status">上次生成出错：${esc(errNote)}</div>` : ''}
+      <div class="empty" style="height:64px">今天还没生成 Muse 总结，点右上角按钮可立即生成。</div>
+    </div>`;
+  }
+  const sugs = (r.suggestions || []).slice(0, 3).map((s, idx) => `<div class="ta-sug">
+    <div class="ta-sug-top"><span class="ta-sug-num">${idx + 1}</span><b>${esc(s.title || `建议 ${idx + 1}`)}</b>${s.target ? `<span class="ta-sug-target">${esc(s.target)}</span>` : ''}</div>
+    <p class="ta-sug-act">${esc(s.action || '')}</p>
+    ${s.reason ? `<div class="ta-sug-rsn">依据：${esc(s.reason)}</div>` : ''}
+  </div>`).join('');
+  const watchouts = (r.watchouts || []).length ? `<div class="ta-watch"><b>需盯紧：</b>${r.watchouts.map(w => `<span>· ${esc(w)}</span>`).join('')}</div>` : '';
+  return `<div class="panel ta-ai" id="traffic-ai-panel">
+    <div class="ta-ai-head">
+      <div class="ta-ai-title"><h3>Muse 每日总结</h3><span class="ta-ai-meta">${esc(r.day)} · 生成于 ${esc(when(r.generatedAt) || r.generatedAt || '')}</span></div>
+      ${btn}
+    </div>
+    ${errNote ? `<div class="fine" style="color:var(--crit);margin-bottom:8px" role="status">最新重试出错（以下保留上次成功结论）：${esc(errNote)}</div>` : ''}
+    ${r.headline ? `<div class="ta-ai-headline">${esc(r.headline)}</div>` : ''}
+    ${r.diagnosis ? `<p class="ta-ai-diag">${esc(r.diagnosis)}</p>` : ''}
+    ${sugs ? `<div class="ta-sugs">${sugs}</div>` : ''}
+    ${watchouts}
+  </div>`;
+}
+
+function vTrafficVideoRank(list, isTop) {
+  if (!list || !list.length) return `<div class="empty" style="height:64px">${isTop ? '暂无作品播放数据' : '暂无已过冷启动期的垫底作品'}</div>`;
+  return `<div class="ta-list">${list.slice(0, 6).map(v => {
+    const ratio = v.medianRatio != null ? (v.medianRatio >= 1 ? `超中位 ${v.medianRatio.toFixed(1)}×` : `中位 ${(v.medianRatio * 100).toFixed(0)}%`) : '';
+    const titleEl = safeUrl(v.url) ? `<a class="ta-row-title" href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : `<span class="ta-row-title">${esc(v.title)}</span>`;
+    return `<div class="ta-row"><div class="ta-row-main">${titleEl}<div class="ta-row-sub">${esc(v.accountName)} · ${esc((v.publishedAt || '').slice(0, 10) || '–')} · 互动 ${(v.engagementRate * 100).toFixed(1)}%（赞 ${fmt(v.likes)} · 藏 ${fmt(v.favorites)} · 评 ${fmt(v.comments)}）</div></div><div class="ta-row-num"><b>${fmt(v.views)} 播</b>${ratio ? `<span class="ta-ratio${isTop ? '' : ' low'}">${esc(ratio)}</span>` : ''}</div></div>`;
+  }).join('')}</div>`;
+}
+
+function vAccountAnalytics(analytics) {
+  if (!analytics || !analytics.accounts || !analytics.accounts.length) return '';
+  const fmtRate = (r) => r == null ? '–' : `${(r * 100).toFixed(1)}%`;
+  const fmtGain = (v, span) => v == null ? '–' : `${v > 0 ? '+' : ''}${fmt(v)}${span && span < 7 ? `<small>${span}天</small>` : ''}`;
+  const accRows = analytics.accounts.map(a => `<tr>
+    <td>${logo(a.platform)}<b>${esc(a.name)}</b>${a.groupName ? `<small>${esc(a.groupName)}</small>` : ''}</td>
+    <td class="n">${a.followers == null ? '–' : fmt(a.followers)}</td>
+    <td class="n">${fmtGain(a.gain1d, a.gain1dSpan)}</td>
+    <td class="n">${fmtGain(a.gain7d, a.gain7dSpan)}</td>
+    <td class="n">${fmt(a.videoCount)}</td>
+    <td class="n"><b>${fmt(a.viewsTotal)}</b></td>
+    <td class="n">${a.avgViews == null ? '–' : fmt(Math.round(a.avgViews))}</td>
+    <td class="n">${a.medianViews == null ? '–' : fmt(Math.round(a.medianViews))}</td>
+    <td class="n">${fmtRate(a.engagementRate)}</td>
+    <td class="n">${fmtRate(a.favoriteRate)}</td>
+  </tr>`).join('');
+  const drops = analytics.drops || [];
+  const dropsHtml = drops.length
+    ? `<div class="ta-drops">${drops.map(d => `<div class="ta-drop ${d.severity === 'bad' ? 'bad' : ''}"><em>${d.type === 'collect_error' ? '采集' : d.type === 'recent_drop' ? '走低' : d.type === 'daily_stall' ? '放缓' : '掉量'}</em><div><b>${esc(d.title)}</b><span>${esc(d.detail)}</span></div></div>`).join('')}</div>`
+    : '<div class="fine" style="color:var(--good)">✓ 各账号与在架作品均无明显掉量或断采异常</div>';
+
+  return `
+  ${sec('代码实时统计分析', '0 token · 基于现有账号作品与粉丝历史实时算')}
+  <div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">粉丝</th><th class="n">较上日</th><th class="n">近7天/已有</th><th class="n">作品</th><th class="n">总播放</th><th class="n">条均播</th><th class="n">中位播</th><th class="n">互动率</th><th class="n">收藏率</th></tr></thead><tbody>${accRows}</tbody></table></div></div>
+  <div class="ta-cols" style="margin-top:var(--gap)">
+    <div class="panel"><div class="ph"><h3>🔥 爆款 / 高表现作品</h3><span class="note">按播放与相对本号中位数</span></div>${vTrafficVideoRank(analytics.topVideos, true)}</div>
+    <div class="panel"><div class="ph"><h3>📉 垫底 / 需复盘作品</h3><span class="note">已过 24h 冷启动期</span></div>${vTrafficVideoRank(analytics.bottomVideos, false)}</div>
+  </div>
+  ${sec('掉量与异常检查', '纯代码规则检测（低于本号中位数 30% / 近期均值腰斩 / 采集失败）')}
+  <div class="panel">${dropsHtml}</div>`;
+}
+
 function vAccountTraffic() {
-  const { accounts, videos, statuses, history, direct, groups = [] } = accountTraffic;
+  const { accounts, videos, statuses, history, direct, groups = [], analytics = null, ai = null, schedule = null } = accountTraffic;
   const activeGrp = trafficGroup !== 'all' ? groups.find(g => g.id === trafficGroup) : null;
   const allowSet = activeGrp ? new Set(activeGrp.targetIds || []) : null;
   const fAccounts = allowSet ? accounts.filter(a => allowSet.has(a.id)) : accounts;
@@ -277,16 +355,21 @@ function vAccountTraffic() {
   const button = (action, label, css = '') => `<button type="button" class="btn ${css}" data-account-action='${esc(JSON.stringify(action))}' ${action.type === 'metricsAccounts' && busy() ? 'disabled' : ''}>${esc(label)}</button>`;
   const running = O.actions.some(a => a.type === 'metricsAccounts' && !a.done);
   const last = O.actions.find(a => a.type === 'metricsAccounts' && a.done);
+  const runningAi = O.actions.some(a => a.type === 'trafficAnalyze' && !a.done);
+  const lastAi = O.actions.find(a => a.type === 'trafficAnalyze' && a.done);
   const groupBar = groups.length ? `<div class="group-pills" style="margin-bottom:14px"><button type="button" class="gp-pill${trafficGroup === 'all' ? ' on' : ''}" data-traffic-group="all">全部分组</button>${groups.map(g => `<button type="button" class="gp-pill${trafficGroup === g.id ? ' on' : ''}" data-traffic-group="${esc(g.id)}">${esc(g.name)}${g.topic ? ` · ${esc(g.topic)}` : ''}</button>`).join('')}</div>` : '';
-  return `<div class="h1">流量</div><p class="lead">已发布的账号作品，与发布工程分开。失败时保留上次成功数据。</p>
+  return `<div class="h1">流量</div><p class="lead">已发布的账号作品，与发布工程分开。代码实时算涨粉/头尾/掉量，Muse 每日一次深度总结。</p>
   ${groupBar}
+  ${vTrafficScheduleStrip(schedule)}
   <div class="btns traffic-switch">${button({type:'metricsAccounts'}, running ? '采集中…' : '采集账号流量', 'pri')}${abtn({type:'followers'}, '采集粉丝')}${last && !last.ok ? `<span role="status">${esc(last.tail.trim().split('\n').at(-1) || '采集失败')}</span>` : ''}</div>
   <div class="grid g3">${tile('作品',fmt(fVideos.length))}${tile('累计播放',fmt(total('views')))}${tile('累计点赞',fmt(total('likes')))}</div>
+  ${ai || analytics ? sec('AI 流量复盘', '每天采完自动跑 1 次，输出 3 条可执行建议') + vTrafficAiPanel(ai, runningAi, lastAi) : ''}
+  ${vAccountAnalytics(analytics)}
   ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th><th></th></tr></thead><tbody>${fStatuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td><td>${direct && ['bilibili', 'douyin', 'xhs'].includes(platform(st.id)) ? button({ type:'metricsLogin', id:st.id }, '打开登录页') : ''}</td></tr>`).join('')}</tbody></table></div></div>
   ${sec('作品')}<div class="panel"><div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div></div>
   ${pageCount > 1 ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-page="${trafficPage-1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage+1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage+1}" ${trafficPage === pageCount-1 ? 'disabled' : ''}>下一页</button></div>` : ''}
   ${lines.length ? `${sec('累计播放走势')}<div class="panel"><div class="chartbox" id="account-lines"></div></div>` : ''}
-  ${sec('粉丝', '每天采一次')}<div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th class="n">现在</th><th class="n">今日</th><th class="n">近 7 天</th><th class="n">近 30 天</th></tr></thead><tbody>${PL.map(p => { const l = latest(p); return l ? `<tr><td>${logo(p)}${esc(PN[p])}</td><td class="n"><b>${fmt(l.total)}</b></td>${[1,7,30].map(n => `<td class="n">${gainN(p,n) == null ? '–' : sgn(gainN(p,n))}</td>`).join('')}</tr>` : ''; }).join('')}</tbody></table></div></div>`;
+  ${sec('粉丝', '每天随机时间采一次')}<div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th class="n">现在</th><th class="n">今日</th><th class="n">近 7 天</th><th class="n">近 30 天</th></tr></thead><tbody>${PL.map(p => { const l = latest(p); return l ? `<tr><td>${logo(p)}${esc(PN[p])}</td><td class="n"><b>${fmt(l.total)}</b></td>${[1,7,30].map(n => `<td class="n">${gainN(p,n) == null ? '–' : sgn(gainN(p,n))}</td>`).join('')}</tr>` : ''; }).join('')}</tbody></table></div></div>`;
 }
 
 function vProjectTraffic() {
@@ -1036,7 +1119,7 @@ function vSystem() {
   <div class="sys-2col">
     <div class="panel sys-tasks">
       <div class="ph"><h3>自动任务</h3></div>
-      <div class="sys-scroll"><dl class="kv"><dt>每 5 分钟</dt><dd>检查有没有到点要取链接的期数，提醒还没点发布的平台</dd>${Object.keys(h.login || {}).length ? '<dt>每小时</dt><dd>启用账号登录保活</dd>' : ''}<dt>每天 9 点后</dt><dd>体检一次，有平台掉线才通知（上次：${esc(h.doctorDay || '还没做')}）</dd><dt>每天 10 点后</dt><dd>采流量和粉丝，发飞书日报（上次：${esc(h.metricsDay || '还没采')}）</dd><dt>新一期发布后</dt><dd>头 72 小时每 6 小时采一次流量</dd></dl></div>
+      <div class="sys-scroll"><dl class="kv"><dt>每 5 分钟</dt><dd>检查有没有到点要取链接的期数，提醒还没点发布的平台</dd>${Object.keys(h.login || {}).length ? '<dt>每小时</dt><dd>启用账号登录保活</dd>' : ''}<dt>每天 9 点后</dt><dd>体检一次，有平台掉线才通知（上次：${esc(h.doctorDay || '还没做')}）</dd><dt>每天随机时间</dt><dd>自动采账号作品（${O.trafficAnalytics?.schedule?.enabled ? '已开启' : '未开启'}）、粉丝并生成 Muse 每日总结（${(O.trafficAnalytics?.schedule?.days || []).slice(0, 3).map(d => `${esc(d.day.slice(5))} ${esc(d.time)}${d.done ? '✓' : ''}`).join(' · ') || '待排期'}）</dd><dt>每天 10 点后</dt><dd>发布工程流量与复盘（上次：${esc(h.metricsDay || '还没采')}）</dd><dt>新一期发布后</dt><dd>头 72 小时每 6 小时采一次流量</dd></dl></div>
     </div>
     <div class="panel sys-feed">
       <div class="ph"><h3>最近动态</h3></div>
@@ -1195,7 +1278,7 @@ async function load() {
 async function refreshAccountTraffic() {
   if (!O || (location.hash && location.hash !== '#/traffic')) return;
   const id = ++trafficRequest;
-  const latest = await api('/api/account-traffic').catch(e => ({ error: e.message }));
+  const latest = await api('/api/account-traffic?group=' + encodeURIComponent(trafficGroup || 'all')).catch(e => ({ error: e.message }));
   if (id !== trafficRequest || (location.hash && location.hash !== '#/traffic')) return;
   accountTraffic = latest;
   await render();
@@ -1423,7 +1506,7 @@ document.addEventListener('click', async (e) => {
         toast(j.error || '没成功');
         return;
       }
-      toast(payload.type === 'metricsLogin' ? `正在${payload.force ? '切号并' : ''}打开账号登录页…` : '已开始，跑完会自动刷新');
+      toast(payload.type === 'metricsLogin' ? `正在${payload.force ? '切号并' : ''}打开账号登录页…` : payload.type === 'trafficAnalyze' ? '已开始让 Muse 总结，跑完会自动刷新' : '已开始，跑完会自动刷新');
       await load(); poll();
     };
     try { await runAccountAct(JSON.parse(ab.dataset.accountAction)); }
@@ -1432,7 +1515,7 @@ document.addEventListener('click', async (e) => {
     return;
   }
   const jump = e.target.closest('[data-jump]'); if (jump) { document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; await render(); return; }
+  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; await refreshAccountTraffic(); return; }
   const cu = e.target.closest('[data-copy-url]'); if (cu) { try { await navigator.clipboard.writeText(cu.dataset.copyUrl); toast('已复制网址'); } catch {} return; }
   const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
   const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); return; }

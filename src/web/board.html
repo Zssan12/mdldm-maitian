@@ -284,6 +284,19 @@ function insights(cur, ref) {
     const ch = (O.site.channels || []).filter(c => ['bilibili', 'douyin', 'xiaohongshu', 'twitter', 'youtube'].includes(c.source) && c.reg >= 50).map(c => ({ ...c, r: c.vip / c.reg })).sort((a, b) => b.r - a.r);
     if (ch.length >= 2) { const a = ch[0], z = ch[ch.length - 1]; add('k4', '转化', `知识站里，来自<b>${esc(a.label)}</b>的注册有 <b>${(a.r * 100).toFixed(1)}%</b> 成了会员；${esc(z.label)} 带来 ${fmt(z.reg)} 个注册，只有 ${(z.r * 100).toFixed(1)}%。`); }
   }
+  // 7 账号作品与 Muse 每日总结（无发布工程或工程结论不足时自动接管大屏分析区）
+  const ta = O.trafficAnalytics;
+  if (ta) {
+    const ai = ta.ai?.latest;
+    if (ai?.headline && out.length < 6) {
+      const s0 = ai.suggestions?.[0];
+      add('k4', 'Muse', `<b>${esc(ai.headline)}</b>${s0?.action ? ` · 下条建议：${esc(s0.action)}` : ''}`);
+    }
+    for (const item of ta.insights || []) {
+      if (out.length >= 6) break;
+      add(item.kind || '', item.tag || '分析', item.text);
+    }
+  }
   return out.slice(0, 6).join('') || '<div class="empty">数据还不够，过两天这里会有结论</div>';
 }
 
@@ -637,7 +650,7 @@ function render() {
       <div class="ph" style="margin:8px 0 2px;flex-wrap:wrap;row-gap:2px"><h3 style="font-size:12px;color:var(--t2);font-weight:500;white-space:nowrap;flex:1 1 100%">粉丝走势 · 近 30 天（各平台堆叠）</h3><span class="note" style="flex:1 1 100%;text-align:left;font-size:9.5px;white-space:nowrap;overflow:hidden">${FANP.filter(p => gainN(p, 2) != null).map(p => `<i class="sw" style="width:7px;height:7px;margin:0 4px 0 8px;background:var(--p-${String(p).split('@')[0]})"></i>${esc(PN[p] || p)}`).join('')}</span></div>
       <div class="pb chart" id="c-fans"></div>
       <div class="cap">${esc(fanCapText)}</div></div>
-    <div class="panel"><div class="ph"><h3>数据分析</h3><span class="note">按规则自动算，每天更新</span></div><div class="pb ins">${insights(cur, ref)}</div></div>
+    <div class="panel"><div class="ph"><h3>数据分析</h3><span class="note">${O.trafficAnalytics?.ai?.latest ? `Muse ${esc(O.trafficAnalytics.ai.latest.day)} · ` : ''}<a href="/p#/traffic">完整分析 ›</a></span></div><div class="pb ins">${insights(cur, ref)}</div></div>
   </div>
 
   <section class="cards-sec" aria-label="账号粉丝卡片">

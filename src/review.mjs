@@ -159,14 +159,30 @@ export const lessonText = (l) => [`好在：${l.good.join('；') || '暂无'}`, 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const LESSONS_PATH = process.env.MAITIAN_LESSONS || path.join(process.env.MAITIAN_DB ? path.dirname(process.env.MAITIAN_DB) : path.join(ROOT, 'data'), 'review-lessons.md');
 const LESSONS_HEAD = '# z家复盘经验清单\n\n每期复盘自动写进来（发布后第 1/3/7 天和详情页「一键复盘」）。做下一期视频（选题、剧本、标题、封面、发布时间）开工前先读最上面几条，照「下次怎么改」调整。\n';
+const LESSON_SPLIT_RE = /(?=<!-- (?:ep|traffic-daily):)/;
+function upsertLessonBlock(mark, block, filePath = LESSONS_PATH) {
+  let old = '';
+  try { old = fs.readFileSync(filePath, 'utf8'); } catch {}
+  const parts = old.split(LESSON_SPLIT_RE).slice(1).filter(x => !x.startsWith(mark));
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, LESSONS_HEAD + '\n' + [block, ...parts].map(x => x.trimEnd() + '\n').join('\n'));
+}
 export function saveLesson(r, l = lesson(r)) {
   const mark = `<!-- ep:${r.ep.id} -->`;
   const block = `${mark}\n## ${l.head}\n- 好在：${l.good.join('；') || '暂无'}\n- 差在：${l.bad.join('；') || '暂无'}\n- 下次怎么改：${l.next.join('；')}\n`;
-  let old = ''; try { old = fs.readFileSync(LESSONS_PATH, 'utf8'); } catch {}
-  const parts = old.split(/(?=<!-- ep:)/).slice(1).filter(x => !x.startsWith(mark));
-  fs.mkdirSync(path.dirname(LESSONS_PATH), { recursive: true });
-  fs.writeFileSync(LESSONS_PATH, LESSONS_HEAD + '\n' + [block, ...parts].map(x => x.trimEnd() + '\n').join('\n'));
+  upsertLessonBlock(mark, block);
   return l;
+}
+export function saveTrafficLesson(report, { filePath = LESSONS_PATH } = {}) {
+  const mark = `<!-- traffic-daily:${report.day} -->`;
+  const lines = [
+    mark,
+    `## 每日流量总结（${report.day} · Muse）`,
+    report.headline ? `- 总评：${report.headline}` : '',
+    ...(report.suggestions || []).map((s, i) => `- 下次怎么改（${i + 1}）${s.target ? `[${s.target}] ` : ''}${s.title ? `${s.title}：` : ''}${s.action}${s.reason ? `（依据：${s.reason}）` : ''}`),
+  ].filter(Boolean);
+  upsertLessonBlock(mark, lines.join('\n') + '\n', filePath);
+  return lines.join('\n');
 }
 // 一期复盘：数字 + 下次怎么改，并写进经验清单。一键复盘和定时复盘都走这里
 export function reviewAndLearn(ep, ageDays) {
