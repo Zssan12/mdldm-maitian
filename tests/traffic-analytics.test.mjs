@@ -128,11 +128,22 @@ test('纯代码统计层能算出涨粉、爆款与垫底（排除刚发新片�
   assert.ok(all.insights.some(i => i.text.includes('&lt;历史&gt;')));
   assert.ok(!all.insights.some(i => i.text.includes('<历史>')));
 
+  // 图表数据集：enriched videos (含 isDrop)、followerSeries、dailySeries、thresholds
+  assert.equal(all.videos.length, 9);
+  assert.equal(all.videos.find(v => v.id === 'jg6')?.isDrop, true);
+  assert.equal(all.videos.find(v => v.id === 'jg7')?.isMature, false);
+  assert.equal(all.videos.find(v => v.id === 'jg7')?.isDrop, false);
+  assert.ok(all.followerSeries.some(s => s.id === 'douyin@jieguang' && s.pts.length === 2));
+  assert.ok(all.dailySeries.some(s => s.id === 'douyin@jieguang' && s.pts.length === 3));
+  assert.equal(all.thresholds.minRateViews, 50);
+
   // 分组筛选：小羽毛组不含 douyin@jieguang
   const hao2 = computeTrafficAnalytics(db, cfg, { groupId: 'hao2', now });
   assert.equal(hao2.accounts.length, 3);
   assert.ok(hao2.accounts.every(a => a.groupId === 'hao2'));
   assert.equal(hao2.summary.viewsTotal, 2300);
+  assert.equal(hao2.videos.length, 2);
+  assert.ok(hao2.followerSeries.every(s => s.id === 'xhs@hao2'));
 
   const aiCtx = formatAnalyticsForAi(all);
   assert.match(aiCtx, /爆款<历史>故事/);
@@ -332,4 +343,15 @@ test('Web API 与大屏/流量页前端渲染正常输出统计、Muse 3 条建�
   assert.match(trafficHtml, /垫底 \/ 需复盘作品/);
   assert.match(trafficHtml, /掉量与异常检查/);
   assert.match(trafficHtml, /自动采集：<b>已开启<\/b>/);
+  assert.match(trafficHtml, /账号横向对比/);
+  assert.match(trafficHtml, /作品播放 × 互动四象限/);
+  assert.match(trafficHtml, /作品起量与掉量走势/);
+  assert.match(trafficHtml, /粉丝与累计播放走势/);
+  assert.match(trafficHtml, /<svg class="ta-svg"/);
+  assert.match(trafficHtml, /ta-collapse/);
+  // 切换柱图维度、散点极小样本开关、全部对比、累计播放走势 tab 均可正常渲染
+  vm.runInContext("taBarMetric='engagementRate'; taScatterHideTiny=false; taTrendAccount='all'; taGrowthTab='views';", pSandbox);
+  const switchedHtml = vm.runInContext('vTraffic()', pSandbox);
+  assert.match(switchedHtml, /各号中位数 100%/);
+  assert.match(switchedHtml, /已含 &lt;50 播样本/);
 });

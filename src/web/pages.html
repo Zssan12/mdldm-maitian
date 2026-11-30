@@ -30,6 +30,10 @@ let BREEZE = null, breezeLoading = false, breezeSwitching = '';
 let TA = null, alertDirty = false;
 let TR = null, trendAll = false, trendBusy = false;
 let trafficGroup = 'all';
+let taBarMetric = 'viewsTotal';
+let taScatterHideTiny = true;
+let taTrendAccount = 'auto';
+let taGrowthTab = 'followers';
 let OFF = new Set(); // 系统页停用的平台（config.disabled，load() 从 health 读）
 const toasted = new Set();
 let doctorPrimed = false;
@@ -259,6 +263,469 @@ function vTraffic() {
   return sources + vProjectTraffic() + (accountTraffic?.error ? `<p class="note" role="status">账号流量暂不可用：${esc(accountTraffic.error)}</p>` : '') + alerts;
 }
 
+const TA_PALETTE = ['#2563eb', '#f43f5e', '#10b981', '#f59e0b', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16'];
+function taBuildColors(allAccounts = []) {
+  const map = new Map();
+  allAccounts.forEach((a, idx) => map.set(a.id, TA_PALETTE[idx % TA_PALETTE.length]));
+  return map;
+}
+const taSgn = (n) => n == null ? '–' : `${n > 0 ? '+' : ''}${fmt(n)}`;
+function taShortNum(n) {
+  if (n == null || !Number.isFinite(n)) return '–';
+  const abs = Math.abs(n);
+  if (abs >= 1e4) return (n / 1e4).toFixed(abs >= 1e5 ? 0 : 1) + '万';
+  return fmt(n);
+}
+function taMedian(xs) {
+  if (!xs.length) return null;
+  const a = [...xs].sort((x, y) => x - y);
+  const mid = Math.floor(a.length / 2);
+  return a.length % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+}
+function taNiceTop(v) {
+  const safe = Math.max(Number(v) || 0, 1);
+  const p = Math.pow(10, Math.floor(Math.log10(safe)));
+  const m = safe / p;
+  const step = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 7.5, 10].find(s => m <= s) || 10;
+  return step * p;
+}
+function taClampLabel(s, max = 10) {
+  const str = String(s || '');
+  return str.length > max ? str.slice(0, max - 1) + '…' : str;
+}
+
+function vTaCompareChart(accounts, colors, thresholds) {
+  const minRateViews = thresholds?.minRateViews ?? 50;
+  const dims = [
+    ['viewsTotal', '总播放'],
+    ['avgViews', '条均播'],
+    ['engagementRate', '互动率'],
+    ['gain7d', '近7天涨粉'],
+  ];
+  const tabs = `<div class="ta-seg" role="tablist" aria-label="账号对比维度">${dims.map(([k, lab]) => `<button type="button" class="ta-seg-btn${taBarMetric === k ? ' on' : ''}" data-ta-bar="${k}" aria-pressed="${taBarMetric === k}">${lab}</button>`).join('')}</div>`;
+  const valOf = (a) => {
+    if (taBarMetric === 'viewsTotal') return a.viewsTotal;
+    if (taBarMetric === 'avgViews') return a.avgViews;
+    if (taBarMetric === 'engagementRate') return a.engagementRate != null ? a.engagementRate * 100 : null;
+    return a.gain7d;
+  };
+  const fmtVal = (a, v) => {
+    if (v == null) return '暂无';
+    if (taBarMetric === 'engagementRate') {
+      const tiny = (a.viewsTotal ?? 0) < minRateViews;
+      return `${v.toFixed(1)}%${tiny ? ` (${fmt(a.viewsTotal)}播样本)` : ''}`;
+    }
+    if (taBarMetric === 'gain7d') return `${v > 0 ? '+' : ''}${fmt(v)}${a.gain7dSpan && a.gain7dSpan < 7 ? ` (${a.gain7dSpan}天)` : ''}`;
+    return fmt(v);
+  };
+  const rows = [...accounts].map(a => ({ a, v: valOf(a) })).sort((x, y) => {
+    if (x.v == null && y.v == null) return 0;
+    if (x.v == null) return 1;
+    if (y.v == null) return -1;
+    return y.v - x.v;
+  });
+  let body = '';
+  if (!rows.length || rows.every(r => r.v == null)) {
+    body = '<div class="empty" style="height:210px">当前分组暂无可对比的账号指标</div>';
+  } else {
+    const W = 480, rowH = 38, T = 10, B = 18, L = 116, R = 92;
+    const H = Math.max(185, T + B + rows.length * rowH);
+    const pw = W - L - R;
+    const nums = rows.map(r => r.v).filter(v => v != null);
+    const minV = Math.min(0, ...nums), maxV = Math.max(0, ...nums);
+    const topPos = taNiceTop(Math.max(maxV, Math.abs(minV), taBarMetric === 'engagementRate' ? 2 : 10));
+    const hasNeg = minV < 0;
+    const scaleMax = hasNeg ? Math.max(maxV, Math.abs(minV), 1) : topPos;
+    const zeroX = hasNeg ? L + (Math.abs(minV) / (maxV + Math.abs(minV) || 1)) * pw : L;
+    const xOf = (v) => hasNeg ? zeroX + (v / (scaleMax * 1.15)) * (pw * 0.5) : L + (v / scaleMax) * pw;
+    let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="账号横向对比柱状图">`;
+    if (hasNeg) {
+      svg += `<line x1="${zeroX.toFixed(1)}" x2="${zeroX.toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--line2)"/>`;
+    } else {
+      for (const frac of [0, 0.5, 1]) {
+        const tickV = scaleMax * frac;
+        const gx = L + pw * frac;
+        svg += `<line x1="${gx.toFixed(1)}" x2="${gx.toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="${frac ? '3 3' : '0'}"/>`;
+        svg += `<text x="${gx.toFixed(1)}" y="${H - 4}" text-anchor="${frac === 1 ? 'end' : frac === 0 ? 'start' : 'middle'}" class="ta-ax">${taBarMetric === 'engagementRate' ? `${tickV.toFixed(0)}%` : taShortNum(tickV)}</text>`;
+      }
+    }
+    rows.forEach(({ a, v }, i) => {
+      const cy = T + i * rowH + rowH / 2;
+      const barH = 18;
+      const col = colors.get(a.id) || 'var(--accent)';
+      const isTinyEng = taBarMetric === 'engagementRate' && (a.viewsTotal ?? 0) < minRateViews;
+      const tipText = `${a.name}${a.groupName ? `（${a.groupName}）` : ''}\n总播放 ${fmt(a.viewsTotal)} · 作品 ${fmt(a.videoCount)} 条\n条均 ${a.avgViews != null ? fmt(Math.round(a.avgViews)) : '–'} · 中位 ${a.medianViews != null ? fmt(Math.round(a.medianViews)) : '–'} · 互动 ${a.engagementRate != null ? (a.engagementRate * 100).toFixed(1) + '%' : '–'}\n粉丝 ${a.followers == null ? '–' : fmt(a.followers)}${a.gain7d != null ? `（近${a.gain7dSpan || 7}天 ${taSgn(a.gain7d)}）` : ''}`;
+      svg += `<g class="ta-bar-row" data-tip="${esc(tipText)}">`;
+      svg += `<circle cx="10" cy="${cy}" r="4.5" fill="${col}"/>`;
+      svg += `<text x="20" y="${cy + 4}" class="ta-ylabel">${esc(taClampLabel(a.name, 9))}</text>`;
+      if (v != null) {
+        const x1 = v >= 0 ? zeroX : xOf(v);
+        const x2 = v >= 0 ? xOf(v) : zeroX;
+        const bw = Math.max(v === 0 ? 2 : 5, Math.abs(x2 - x1));
+        const bx = v >= 0 ? zeroX : zeroX - bw;
+        const barCol = taBarMetric === 'gain7d' && v < 0 ? 'var(--crit)' : col;
+        svg += `<rect class="ta-hbar" style="animation-delay:${i * 35}ms" x="${bx.toFixed(1)}" y="${(cy - barH / 2).toFixed(1)}" width="${bw.toFixed(1)}" height="${barH}" rx="5" fill="${barCol}" fill-opacity="${isTinyEng ? '.38' : '.86'}"/>`;
+        svg += `<text x="${(bx + bw + 6).toFixed(1)}" y="${cy + 4}" class="ta-vlabel${isTinyEng ? ' muted' : ''}">${esc(fmtVal(a, v))}</text>`;
+      } else {
+        svg += `<text x="${(zeroX + 6).toFixed(1)}" y="${cy + 4}" class="ta-vlabel muted">暂无</text>`;
+      }
+      svg += `<rect x="0" y="${(T + i * rowH).toFixed(1)}" width="${W}" height="${rowH}" fill="transparent"/></g>`;
+    });
+    svg += '</svg>';
+    body = svg;
+  }
+  return `<div class="panel ta-chart-card">
+    <div class="ta-card-head"><div><h3>账号横向对比</h3><span class="ta-card-sub">悬停看各号播放、互动与粉丝明细</span></div>${tabs}</div>
+    <div class="ta-chart-body">${body}</div>
+  </div>`;
+}
+
+function vTaScatterChart(videos, accounts, colors, thresholds) {
+  const minViews = thresholds?.minRateViews ?? 50;
+  const hitRatio = thresholds?.hitMedianRatio ?? 1.5;
+  const withViews = (videos || []).filter(v => v.views != null);
+  const tinyCount = withViews.filter(v => v.views < minViews).length;
+  const plotted = taScatterHideTiny ? withViews.filter(v => v.views >= minViews) : withViews;
+  const toggleBtn = tinyCount
+    ? `<button type="button" class="ta-chip-btn${taScatterHideTiny ? ' on' : ''}" data-ta-scatter-tiny="1" title="点击切换是否显示 <${minViews} 播的极小样本">${taScatterHideTiny ? `已过滤 &lt;${minViews} 播 (${tinyCount}条)` : `已含 &lt;${minViews} 播样本 (${tinyCount}条)`}</button>`
+    : '';
+  let body = '';
+  let legend = '';
+  if (!plotted.length) {
+    body = `<div class="empty" style="height:240px;flex-direction:column;gap:8px"><span>${withViews.length ? `当前分组暂无 ≥${minViews} 播的作品样本` : '暂无作品播放与互动数据'}</span>${tinyCount && taScatterHideTiny ? `<button type="button" class="btn" data-ta-scatter-tiny="1">显示全部 ${withViews.length} 条小样本</button>` : ''}</div>`;
+  } else {
+    const W = 480, H = 272, L = 46, R = 16, T = 18, B = 40;
+    const pw = W - L - R, ph = H - T - B;
+    const viewsArr = plotted.map(v => v.views);
+    const engArr = plotted.map(v => (v.engagementRate || 0) * 100);
+    const maxV = Math.max(...viewsArr, 100);
+    const maxE = Math.max(...engArr, 5);
+    const medV = taMedian(viewsArr) ?? maxV / 2;
+    const medE = taMedian(engArr) ?? 5;
+    const useSqrtX = maxV > Math.max(medV, 1) * 2.5;
+    const useSqrtY = maxE > Math.max(medE, 0.5) * 2.5;
+    const tx = (v) => useSqrtX ? Math.sqrt(Math.max(0, v)) : v;
+    const ty = (e) => useSqrtY ? Math.sqrt(Math.max(0, e)) : e;
+    const xMaxRaw = taNiceTop(maxV * 1.06);
+    const xMinRaw = taScatterHideTiny ? Math.min(minViews * 0.6, Math.min(...viewsArr) * 0.8) : 0;
+    const xLo = tx(xMinRaw), xHi = tx(xMaxRaw);
+    const yMaxRaw = taNiceTop(Math.max(maxE * 1.08, medE * 1.4, 5));
+    const yHi = ty(yMaxRaw);
+    const X = (v) => L + ((tx(v) - xLo) / (xHi - xLo || 1)) * pw;
+    const Y = (ePct) => T + ph - (ty(Math.min(ePct, yMaxRaw)) / (yHi || 1)) * ph;
+    const qx = X(medV), qy = Y(medE);
+
+    let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="作品播放量与互动率四象限散点图">`;
+    // 四象限背景分区
+    svg += `<rect x="${qx.toFixed(1)}" y="${T}" width="${Math.max(0, L + pw - qx).toFixed(1)}" height="${Math.max(0, qy - T).toFixed(1)}" fill="var(--good)" fill-opacity=".06"/>`;
+    svg += `<rect x="${L}" y="${T}" width="${Math.max(0, qx - L).toFixed(1)}" height="${Math.max(0, qy - T).toFixed(1)}" fill="var(--accent)" fill-opacity=".055"/>`;
+    svg += `<rect x="${qx.toFixed(1)}" y="${qy.toFixed(1)}" width="${Math.max(0, L + pw - qx).toFixed(1)}" height="${Math.max(0, T + ph - qy).toFixed(1)}" fill="var(--warn)" fill-opacity=".05"/>`;
+    svg += `<rect x="${L}" y="${qy.toFixed(1)}" width="${Math.max(0, qx - L).toFixed(1)}" height="${Math.max(0, T + ph - qy).toFixed(1)}" fill="var(--crit)" fill-opacity=".045"/>`;
+    // 网格与坐标轴
+    const yTicks = useSqrtY
+      ? [0, +(medE).toFixed(1), +(Math.round((medE + yMaxRaw) * 0.35)).toFixed(0), yMaxRaw].filter((v, i, arr) => i === 0 || (v > arr[i - 1] * 1.35 && v <= yMaxRaw))
+      : [0, yMaxRaw * 0.5, yMaxRaw];
+    if (yTicks[yTicks.length - 1] !== yMaxRaw) yTicks.push(yMaxRaw);
+    yTicks.forEach((yv) => {
+      const yy = Y(yv);
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)"/>`;
+      svg += `<text x="${L - 6}" y="${(yy + 4).toFixed(1)}" text-anchor="end" class="ta-ax">${yv >= 10 || yv === 0 ? Math.round(yv) : yv.toFixed(1)}%</text>`;
+    });
+    const xTicks = useSqrtX
+      ? [Math.round(xMinRaw || 0), Math.round(medV), Math.round((medV + xMaxRaw) / 2), xMaxRaw].filter((v, i, arr) => i === 0 || v > arr[i - 1] * 1.18)
+      : [0, Math.round(xMaxRaw * 0.5), xMaxRaw];
+    xTicks.forEach((tv, idx) => {
+      const xx = X(tv);
+      if (xx < L - 2 || xx > W - R + 2) return;
+      svg += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${T + ph}" stroke="var(--line)"/>`;
+      svg += `<text x="${xx.toFixed(1)}" y="${T + ph + 14}" text-anchor="${idx === 0 ? 'start' : idx === xTicks.length - 1 ? 'end' : 'middle'}" class="ta-ax">${taShortNum(tv)}</text>`;
+    });
+    // 象限基准虚线与角落标签
+    svg += `<line x1="${qx.toFixed(1)}" x2="${qx.toFixed(1)}" y1="${T}" y2="${T + ph}" stroke="var(--t3)" stroke-opacity=".55" stroke-dasharray="4 4"/>`;
+    svg += `<line x1="${L}" x2="${W - R}" y1="${qy.toFixed(1)}" y2="${qy.toFixed(1)}" stroke="var(--t3)" stroke-opacity=".55" stroke-dasharray="4 4"/>`;
+    svg += `<text x="${W - R - 6}" y="${T + 14}" text-anchor="end" class="ta-qtag good">🔥 爆款区</text>`;
+    svg += `<text x="${L + 6}" y="${T + 14}" text-anchor="start" class="ta-qtag info">💎 高互动待加热</text>`;
+    svg += `<text x="${W - R - 6}" y="${T + ph - 6}" text-anchor="end" class="ta-qtag warn">泛流量曝光</text>`;
+    svg += `<text x="${L + 6}" y="${T + ph - 6}" text-anchor="start" class="ta-qtag bad">📉 垫底区</text>`;
+    svg += `<text x="${W - R}" y="${H - 3}" text-anchor="end" class="ta-ax-note">播放${useSqrtX ? '(√)' : ''} × 互动${useSqrtY ? '(√)' : ''} · 基准 ${fmt(Math.round(medV))} 播 / ${medE.toFixed(1)}% 互动</text>`;
+
+    // 散点（小点先画，高光/掉量后画避免遮挡）
+    const ordered = [...plotted].sort((a, b) => (a.isDrop || (a.medianRatio || 0) >= hitRatio ? 1 : 0) - (b.isDrop || (b.medianRatio || 0) >= hitRatio ? 1 : 0));
+    ordered.forEach(v => {
+      const ePct = (v.engagementRate || 0) * 100;
+      const cx = X(v.views), cy = Y(ePct);
+      const col = colors.get(v.platform) || 'var(--accent)';
+      const isHit = v.medianRatio != null && v.medianRatio >= hitRatio;
+      const quad = v.views >= medV ? (ePct >= medE ? '🔥 爆款区' : '泛流量曝光') : (ePct >= medE ? '💎 高互动待加热' : '📉 垫底区');
+      const ratioNote = v.medianRatio != null ? ` · 本号中位 ${v.medianRatio.toFixed(1)}×` : '';
+      const tipText = `[${v.accountName}] ${v.title}\n播放 ${fmt(v.views)} · 互动率 ${ePct.toFixed(1)}%（赞 ${fmt(v.likes)} · 藏 ${fmt(v.favorites)} · 评 ${fmt(v.comments)} · 转 ${fmt(v.shares)}）\n${(v.publishedAt || '').slice(0, 10) || '日期未知'}${ratioNote} · ${quad}${v.isDrop ? ' ⚠ 掉量' : ''}`;
+      const r = isHit ? 6.5 : 5;
+      const url = safeUrl(v.url);
+      const dot = `${v.isDrop ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="8.5" fill="none" stroke="var(--crit)" stroke-width="1.3" stroke-dasharray="2.5 2"/>` : ''}<circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${col}" fill-opacity=".88" stroke="var(--card)" stroke-width="1.5" data-tip="${esc(tipText)}"/>`;
+      svg += url ? `<a href="${url}" target="_blank" rel="noopener">${dot}</a>` : dot;
+    });
+    svg += '</svg>';
+    body = svg;
+    const activeAccts = accounts.filter(a => plotted.some(v => v.platform === a.id));
+    legend = activeAccts.length ? `<div class="ta-legend">${activeAccts.map(a => `<span class="ta-leg-item"><i style="background:${colors.get(a.id) || 'var(--accent)'}"></i>${esc(a.name)}</span>`).join('')}</div>` : '';
+  }
+  return `<div class="panel ta-chart-card">
+    <div class="ta-card-head"><div><h3>作品播放 × 互动四象限</h3><span class="ta-card-sub">按账号着色，点圆点可打开原作品</span></div>${toggleBtn}</div>
+    <div class="ta-chart-body">${body}${legend}</div>
+  </div>`;
+}
+
+function vTaTrajectoryChart(videos, accounts, colors, thresholds) {
+  const lowRatio = thresholds?.lowVideoRatio ?? 0.3;
+  const hitRatio = thresholds?.hitMedianRatio ?? 1.5;
+  const acctWithVideos = accounts.filter(a => (videos || []).some(v => v.platform === a.id && v.views != null));
+  const dropCounts = new Map();
+  for (const v of videos || []) if (v.isDrop) dropCounts.set(v.platform, (dropCounts.get(v.platform) || 0) + 1);
+
+  let selected = taTrendAccount;
+  if (selected !== 'all' && !acctWithVideos.some(a => a.id === selected)) selected = 'auto';
+  if (selected === 'auto') {
+    const sortedPref = [...acctWithVideos].sort((a, b) => ((dropCounts.get(b.id) || 0) - (dropCounts.get(a.id) || 0)) || (b.videoCount - a.videoCount));
+    selected = sortedPref[0]?.id || 'all';
+  }
+
+  const acctChips = acctWithVideos.length
+    ? `<div class="ta-acct-pills" role="tablist" aria-label="切换起量走势账号">
+        <button type="button" class="ta-chip-btn${selected === 'all' ? ' on' : ''}" data-ta-trend-acct="all">全部 (${acctWithVideos.length})</button>
+        ${acctWithVideos.map(a => {
+          const dc = dropCounts.get(a.id) || 0;
+          return `<button type="button" class="ta-chip-btn${selected === a.id ? ' on' : ''}" data-ta-trend-acct="${esc(a.id)}"><i class="ta-dot-sw" style="background:${colors.get(a.id) || 'var(--accent)'}"></i>${esc(a.name)}${dc ? ` <em class="ta-warn-cnt">${dc}掉</em>` : ''}</button>`;
+        }).join('')}
+      </div>`
+    : '';
+
+  let body = '';
+  let subNote = '按发布时间展示作品起量走势，红点标出掉量作品';
+  if (!acctWithVideos.length) {
+    body = '<div class="empty" style="height:230px">暂无已采集作品的发布时序数据</div>';
+  } else if (selected === 'all') {
+    // 全部账号模式：以「相对本号中位数倍率 (%)」对齐不同量级账号
+    const W = 480, H = 250, L = 46, R = 16, T = 22, B = 28;
+    const pw = W - L - R, ph = H - T - B;
+    const series = acctWithVideos.map(a => {
+      const med = a.matureMedianViews ?? a.medianViews ?? 1;
+      const pts = (videos || [])
+        .filter(v => v.platform === a.id && v.views != null)
+        .sort((x, y) => String(x.publishedAt || '').localeCompare(String(y.publishedAt || '')))
+        .map(v => ({ v, pctVal: med > 0 ? (v.views / med) * 100 : 100 }));
+      return { a, med, pts };
+    }).filter(s => s.pts.length);
+    const maxPct = Math.min(400, taNiceTop(Math.max(150, ...series.flatMap(s => s.pts.map(p => p.pctVal)))));
+    const maxLen = Math.max(2, ...series.map(s => s.pts.length));
+    const Y = (p) => T + ph - (Math.min(p, maxPct) / maxPct) * ph;
+    let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="全部账号作品起量与掉量对比">`;
+    for (const tick of [0, 50, 100, maxPct].filter((v, i, arr) => i === 0 || (v <= maxPct && v > arr[i - 1]))) {
+      const yy = Y(tick);
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)"/>`;
+      svg += `<text x="${L - 6}" y="${(yy + 4).toFixed(1)}" text-anchor="end" class="ta-ax">${tick}%</text>`;
+    }
+    svg += `<line x1="${L}" x2="${W - R}" y1="${Y(100).toFixed(1)}" y2="${Y(100).toFixed(1)}" stroke="var(--accent)" stroke-dasharray="5 4" stroke-opacity=".8"/>`;
+    svg += `<text x="${W - R}" y="${(Y(100) - 5).toFixed(1)}" text-anchor="end" class="ta-ax-tag acc">各号中位数 100%</text>`;
+    const lowPct = Math.round(lowRatio * 100);
+    svg += `<line x1="${L}" x2="${W - R}" y1="${Y(lowPct).toFixed(1)}" y2="${Y(lowPct).toFixed(1)}" stroke="var(--crit)" stroke-dasharray="3 3" stroke-opacity=".6"/>`;
+    svg += `<text x="${W - R}" y="${(Y(lowPct) - 4).toFixed(1)}" text-anchor="end" class="ta-ax-tag crit">${lowPct}% 掉量线</text>`;
+    series.forEach(s => {
+      const col = colors.get(s.a.id) || 'var(--accent)';
+      const n = s.pts.length;
+      const X = (idx) => L + (n < 2 ? pw / 2 : (idx / (n - 1)) * pw);
+      if (n >= 2) {
+        svg += `<polyline points="${s.pts.map((p, i) => `${X(i).toFixed(1)},${Y(p.pctVal).toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="1.8" stroke-opacity=".82" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      s.pts.forEach((p, i) => {
+        const cx = X(i), cy = Y(p.pctVal), v = p.v;
+        const tipText = `[${s.a.name}] ${v.title}\n发布 ${(v.publishedAt || '').slice(0, 10) || '未知'} · 播放 ${fmt(v.views)}（本号中位 ${Math.round(p.pctVal)}%）${v.isDrop ? '\n⚠ 掉量异常' : ''}`;
+        const url = safeUrl(v.url);
+        const dot = `${v.isDrop ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="7.5" fill="var(--crit)" fill-opacity=".2"/>` : ''}<circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${v.isDrop ? 4.8 : 3.6}" fill="${v.isDrop ? 'var(--crit)' : col}" stroke="var(--card)" stroke-width="1.4" data-tip="${esc(tipText)}"/>`;
+        svg += url ? `<a href="${url}" target="_blank" rel="noopener">${dot}</a>` : dot;
+      });
+    });
+    svg += `<text x="${L}" y="${H - 6}" class="ta-ax">早期作品</text><text x="${W - R}" y="${H - 6}" text-anchor="end" class="ta-ax">最新作品 (${maxLen}条内)</text></svg>`;
+    body = svg;
+    subNote = '按相对各号中位数倍率（%）对齐对比，虚线 100% 为各号中位基准';
+  } else {
+    const acc = acctWithVideos.find(a => a.id === selected);
+    const pts = (videos || [])
+      .filter(v => v.platform === acc.id && v.views != null)
+      .sort((x, y) => String(x.publishedAt || '').localeCompare(String(y.publishedAt || '')));
+    const med = acc.matureMedianViews ?? acc.medianViews;
+    const W = 480, H = 250, L = 48, R = 18, T = 22, B = 28;
+    const pw = W - L - R, ph = H - T - B;
+    const topV = taNiceTop(Math.max(...pts.map(p => p.views), med || 100) * 1.12);
+    const n = pts.length;
+    const X = (i) => L + (n < 2 ? pw / 2 : (i / (n - 1)) * pw);
+    const Y = (v) => T + ph - (v / (topV || 1)) * ph;
+    const col = colors.get(acc.id) || 'var(--accent)';
+    const gid = 'tg-' + acc.id.replace(/[^a-zA-Z0-9_-]/g, '_');
+    let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(acc.name)}作品起量与掉量走势">`;
+    svg += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".22"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>`;
+    for (const tv of [0, topV * 0.5, topV]) {
+      const yy = Y(tv);
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)"/>`;
+      svg += `<text x="${L - 6}" y="${(yy + 4).toFixed(1)}" text-anchor="end" class="ta-ax">${taShortNum(tv)}</text>`;
+    }
+    if (med != null) {
+      const ym = Y(med);
+      svg += `<line x1="${L}" x2="${W - R}" y1="${ym.toFixed(1)}" y2="${ym.toFixed(1)}" stroke="var(--accent)" stroke-dasharray="5 4" stroke-opacity=".85"/>`;
+      svg += `<text x="${W - R}" y="${(ym - 5).toFixed(1)}" text-anchor="end" class="ta-ax-tag acc">中位基准 ${fmt(Math.round(med))}</text>`;
+      if (med >= 20) {
+        const yDrop = Y(med * lowRatio);
+        svg += `<line x1="${L}" x2="${W - R}" y1="${yDrop.toFixed(1)}" y2="${yDrop.toFixed(1)}" stroke="var(--crit)" stroke-dasharray="3 3" stroke-opacity=".6"/>`;
+        svg += `<text x="${L + 4}" y="${(yDrop - 4).toFixed(1)}" class="ta-ax-tag crit">30% 掉量线 ${fmt(Math.round(med * lowRatio))}</text>`;
+      }
+    }
+    if (n >= 2) {
+      const linePts = pts.map((v, i) => `${X(i).toFixed(1)},${Y(v.views).toFixed(1)}`).join(' ');
+      svg += `<polygon points="${X(0).toFixed(1)},${(T + ph).toFixed(1)} ${linePts} ${X(n - 1).toFixed(1)},${(T + ph).toFixed(1)}" fill="url(#${gid})"/>`;
+      svg += `<polyline points="${linePts}" fill="none" stroke="${col}" stroke-width="2.1" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    pts.forEach((v, i) => {
+      const cx = X(i), cy = Y(v.views);
+      const isHit = v.medianRatio != null && v.medianRatio >= hitRatio;
+      const dStr = (v.publishedAt || '').slice(5, 10) || `#${i + 1}`;
+      const ratioText = v.medianRatio != null ? `（本号中位 ${(v.medianRatio * 100).toFixed(0)}%）` : '';
+      const stateTag = v.isDrop ? '⚠ 低于中位数 30% 掉量' : !v.isMature ? '🌱 不满24h冷启动中' : isHit ? '🔥 超中位 1.5× 爆款' : '正常';
+      const tipText = `${v.title}\n发布：${(v.publishedAt || '').slice(0, 10) || '未知'} · 播放 ${fmt(v.views)} ${ratioText}\n互动率 ${(v.engagementRate * 100).toFixed(1)}% · 状态：${stateTag}`;
+      const url = safeUrl(v.url);
+      let dot = '';
+      if (v.isDrop) {
+        dot = `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="9" fill="var(--crit)" fill-opacity=".22"/><circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.5" fill="var(--crit)" stroke="var(--card)" stroke-width="1.8" data-tip="${esc(tipText)}"/>`;
+      } else if (!v.isMature) {
+        dot = `<circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="var(--card)" stroke="var(--warn)" stroke-width="2" data-tip="${esc(tipText)}"/>`;
+      } else {
+        dot = `<circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${isHit ? 5.8 : 4.2}" fill="${isHit ? 'var(--good)' : col}" stroke="var(--card)" stroke-width="1.6" data-tip="${esc(tipText)}"/>`;
+      }
+      svg += url ? `<a href="${url}" target="_blank" rel="noopener">${dot}</a>` : dot;
+      if (i === 0 || i === n - 1 || (n >= 6 && i === Math.floor(n / 2))) {
+        svg += `<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === n - 1 ? 'end' : 'middle'}" class="ta-ax">${esc(dStr)}</text>`;
+      }
+    });
+    svg += '</svg>';
+    body = svg;
+    const dropCnt = dropCounts.get(acc.id) || 0;
+    if (acc.trendRatio != null && acc.trendRatio < 0.5) {
+      subNote = `⚠ 近期均播 ${fmt(Math.round(acc.recentAvgViews))} 较前期中位 ${fmt(Math.round(acc.earlierMedianViews))} 降 ${Math.round((1 - acc.trendRatio) * 100)}%`;
+    } else if (dropCnt) {
+      subNote = `共 ${n} 条作品 · 检出 ${dropCnt} 条低于中位数 30%（红点高亮）`;
+    } else {
+      subNote = `共 ${n} 条作品 · 虚线为本号中位数基准（${med != null ? fmt(Math.round(med)) + ' 播' : '–'}）`;
+    }
+  }
+  const legend = acctWithVideos.length ? `<div class="ta-legend">
+    <span class="ta-leg-item"><i style="background:var(--good)"></i>爆款 (≥${hitRatio}×中位)</span>
+    <span class="ta-leg-item"><i style="background:var(--crit)"></i>掉量 (&lt;${Math.round(lowRatio * 100)}%中位)</span>
+    <span class="ta-leg-item"><i style="background:var(--card);box-shadow:inset 0 0 0 2px var(--warn)"></i>&lt;24h冷启动</span>
+  </div>` : '';
+  return `<div class="panel ta-chart-card">
+    <div class="ta-card-head"><div><h3>作品起量与掉量走势</h3><span class="ta-card-sub">${esc(subNote)}</span></div></div>
+    ${acctChips}
+    <div class="ta-chart-body">${body}${legend}</div>
+  </div>`;
+}
+
+function vTaGrowthChart(analytics, fAccounts, history, colors) {
+  const tabs = `<div class="ta-seg" role="tablist" aria-label="增长趋势切换">
+    <button type="button" class="ta-seg-btn${taGrowthTab === 'followers' ? ' on' : ''}" data-ta-growth-tab="followers" aria-pressed="${taGrowthTab === 'followers'}">粉丝增长</button>
+    <button type="button" class="ta-seg-btn${taGrowthTab === 'views' ? ' on' : ''}" data-ta-growth-tab="views" aria-pressed="${taGrowthTab === 'views'}">累计播放</button>
+  </div>`;
+  let series = [];
+  if (taGrowthTab === 'followers') {
+    if (analytics?.followerSeries?.length) {
+      series = analytics.followerSeries;
+    } else {
+      const fMap = new Map();
+      for (const a of fAccounts) {
+        const rec = F[a.id] || {};
+        const pts = Object.keys(rec).sort().map(d => [d, rec[d]]);
+        if (pts.length) fMap.set(a.id, { id: a.id, platform: a.platform, name: a.name, pts });
+      }
+      series = [...fMap.values()];
+    }
+  } else {
+    if (analytics?.dailySeries?.length) {
+      series = analytics.dailySeries;
+    } else {
+      series = fAccounts.map(a => ({
+        id: a.id, platform: a.platform, name: a.name,
+        pts: (history || []).filter(h => h.platform === a.id && h.views != null).sort((x, y) => x.day.localeCompare(y.day)).map(h => [h.day, h.views]),
+      })).filter(s => s.pts.length);
+    }
+  }
+  const allDays = [...new Set(series.flatMap(s => s.pts.map(p => p[0])))].sort().slice(-30);
+  let body = '';
+  let legend = '';
+  let subNote = taGrowthTab === 'followers' ? '按账号追踪近 30 天粉丝走势' : '每日定时采集后的各号累计播放走势';
+  if (!series.length || !allDays.length) {
+    body = `<div class="empty" style="height:220px">${taGrowthTab === 'followers' ? '当前分组暂无粉丝历史记录，点「采集粉丝」或等待自动采集' : '当前分组暂无每日累计播放快照'}</div>`;
+  } else {
+    const W = 480, H = 250, L = 48, R = 20, T = 18, B = 28;
+    const pw = W - L - R, ph = H - T - B;
+    const allVals = series.flatMap(s => s.pts.map(p => p[1]));
+    const topV = taNiceTop(Math.max(...allVals, 10));
+    const n = allDays.length;
+    const X = (i) => L + (n < 2 ? pw / 2 : (i / (n - 1)) * pw);
+    const Y = (v) => T + ph - (v / (topV || 1)) * ph;
+    const dayIdx = new Map(allDays.map((d, i) => [d, i]));
+    let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${taGrowthTab === 'followers' ? '粉丝增长走势图' : '累计播放走势图'}">`;
+    for (const tv of [0, topV * 0.5, topV]) {
+      const yy = Y(tv);
+      svg += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)"/>`;
+      svg += `<text x="${L - 6}" y="${(yy + 4).toFixed(1)}" text-anchor="end" class="ta-ax">${taShortNum(tv)}</text>`;
+    }
+    const maxPts = Math.max(...series.map(s => s.pts.length));
+    const sparse = maxPts < 2 || series.some(s => s.pts.length < 3);
+    if (sparse) subNote = taGrowthTab === 'followers' ? '部分账号刚建档 1–3 天，每日采完后自动连成折线' : '累计播放快照刚起步，持续每天采完后连成连续趋势';
+
+    series.forEach(s => {
+      const col = colors.get(s.id) || 'var(--accent)';
+      const mapped = s.pts.filter(p => dayIdx.has(p[0])).map(p => ({ day: p[0], val: p[1], x: X(dayIdx.get(p[0])), y: Y(p[1]) }));
+      if (mapped.length >= 2) {
+        svg += `<polyline points="${mapped.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      }
+      mapped.forEach((p, idx) => {
+        const prevVal = idx > 0 ? mapped[idx - 1].val : null;
+        const diff = prevVal != null ? p.val - prevVal : null;
+        const isLast = idx === mapped.length - 1;
+        svg += `<circle class="ta-dot" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isLast ? 4.8 : 3}" fill="${col}" stroke="var(--card)" stroke-width="1.4" data-tip="${esc(`${s.name} · ${p.day.slice(5)}\n${taGrowthTab === 'followers' ? '粉丝' : '累计播放'} ${fmt(p.val)}${diff != null ? `（${taSgn(diff)}）` : ''}`)}"/>`;
+      });
+    });
+    // 按天透明悬浮条：一次看全当日所有账号数据
+    const band = n > 1 ? pw / (n - 1) : pw;
+    allDays.forEach((d, i) => {
+      const dayLines = series.map(s => {
+        const idx = s.pts.findIndex(p => p[0] === d);
+        if (idx < 0) return null;
+        const val = s.pts[idx][1], prev = idx > 0 ? s.pts[idx - 1][1] : null;
+        return `${s.name}: ${fmt(val)}${prev != null ? ` (${taSgn(val - prev)})` : ''}`;
+      }).filter(Boolean);
+      if (dayLines.length) {
+        const rx = Math.max(L, X(i) - band / 2);
+        const rw = Math.min(W - R - rx, n > 1 ? band : pw);
+        svg += `<rect x="${rx.toFixed(1)}" y="${T}" width="${Math.max(6, rw).toFixed(1)}" height="${ph}" fill="transparent" data-tip="${esc(`${d}\n${dayLines.join('\n')}`)}"/>`;
+      }
+      if (i === 0 || i === n - 1 || (n >= 8 && i === Math.floor(n / 2))) {
+        svg += `<text x="${X(i).toFixed(1)}" y="${H - 6}" text-anchor="${i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle'}" class="ta-ax">${esc(d.slice(5))}</text>`;
+      }
+    });
+    svg += '</svg>';
+    body = svg;
+    legend = `<div class="ta-legend">${series.map(s => {
+      const last = s.pts[s.pts.length - 1];
+      const first = s.pts[0];
+      const deltaSpan = s.pts.length >= 2 ? last[1] - first[1] : null;
+      return `<span class="ta-leg-item"><i style="background:${colors.get(s.id) || 'var(--accent)'}"></i>${esc(s.name)} <b>${fmt(last[1])}</b>${deltaSpan != null && deltaSpan !== 0 ? `<small class="${deltaSpan > 0 ? 'up' : 'dn'}">${taSgn(deltaSpan)}</small>` : ''}</span>`;
+    }).join('')}</div>`;
+  }
+  return `<div class="panel ta-chart-card">
+    <div class="ta-card-head"><div><h3>粉丝与累计播放走势</h3><span class="ta-card-sub">${esc(subNote)}</span></div>${tabs}</div>
+    <div class="ta-chart-body">${body}${legend}</div>
+  </div>`;
+}
+
 function vTrafficScheduleStrip(schedule) {
   if (!schedule) return '';
   const slots = (schedule.days || []).slice(0, 5).map(d => `<span class="ta-slot${d.done ? ' done' : ''}" title="${esc(d.done ? `已完成于 ${when(d.doneAt)}` : `计划随机时间 ${d.time}`)}">${esc(d.day.slice(5))} · ${esc(d.time)}${d.done ? ' ✓' : ''}</span>`).join('');
@@ -305,40 +772,23 @@ function vTrafficVideoRank(list, isTop) {
   }).join('')}</div>`;
 }
 
-function vAccountAnalytics(analytics) {
+function vAccountAnalytics(analytics, fAccounts, history, colors) {
   if (!analytics || !analytics.accounts || !analytics.accounts.length) return '';
-  const fmtRate = (r) => r == null ? '–' : `${(r * 100).toFixed(1)}%`;
-  const fmtGain = (v, span) => v == null ? '–' : `${v > 0 ? '+' : ''}${fmt(v)}${span && span < 7 ? `<small>${span}天</small>` : ''}`;
-  const accRows = analytics.accounts.map(a => `<tr>
-    <td>${logo(a.platform)}<b>${esc(a.name)}</b>${a.groupName ? `<small>${esc(a.groupName)}</small>` : ''}</td>
-    <td class="n">${a.followers == null ? '–' : fmt(a.followers)}</td>
-    <td class="n">${fmtGain(a.gain1d, a.gain1dSpan)}</td>
-    <td class="n">${fmtGain(a.gain7d, a.gain7dSpan)}</td>
-    <td class="n">${fmt(a.videoCount)}</td>
-    <td class="n"><b>${fmt(a.viewsTotal)}</b></td>
-    <td class="n">${a.avgViews == null ? '–' : fmt(Math.round(a.avgViews))}</td>
-    <td class="n">${a.medianViews == null ? '–' : fmt(Math.round(a.medianViews))}</td>
-    <td class="n">${fmtRate(a.engagementRate)}</td>
-    <td class="n">${fmtRate(a.favoriteRate)}</td>
-  </tr>`).join('');
-  const drops = analytics.drops || [];
-  const dropsHtml = drops.length
-    ? `<div class="ta-drops">${drops.map(d => `<div class="ta-drop ${d.severity === 'bad' ? 'bad' : ''}"><em>${d.type === 'collect_error' ? '采集' : d.type === 'recent_drop' ? '走低' : d.type === 'daily_stall' ? '放缓' : '掉量'}</em><div><b>${esc(d.title)}</b><span>${esc(d.detail)}</span></div></div>`).join('')}</div>`
-    : '<div class="fine" style="color:var(--good)">✓ 各账号与在架作品均无明显掉量或断采异常</div>';
-
+  const chartVideos = analytics.videos || [];
+  const thresholds = analytics.thresholds || {};
   return `
-  ${sec('代码实时统计分析', '0 token · 基于现有账号作品与粉丝历史实时算')}
-  <div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">粉丝</th><th class="n">较上日</th><th class="n">近7天/已有</th><th class="n">作品</th><th class="n">总播放</th><th class="n">条均播</th><th class="n">中位播</th><th class="n">互动率</th><th class="n">收藏率</th></tr></thead><tbody>${accRows}</tbody></table></div></div>
-  <div class="ta-cols" style="margin-top:var(--gap)">
-    <div class="panel"><div class="ph"><h3>🔥 爆款 / 高表现作品</h3><span class="note">按播放与相对本号中位数</span></div>${vTrafficVideoRank(analytics.topVideos, true)}</div>
-    <div class="panel"><div class="ph"><h3>📉 垫底 / 需复盘作品</h3><span class="note">已过 24h 冷启动期</span></div>${vTrafficVideoRank(analytics.bottomVideos, false)}</div>
-  </div>
-  ${sec('掉量与异常检查', '纯代码规则检测（低于本号中位数 30% / 近期均值腰斩 / 采集失败）')}
-  <div class="panel">${dropsHtml}</div>`;
+  ${sec('可视化流量看板', '0 token · 联动顶部矩阵分组筛选，悬停可查作品与账号明细')}
+  <div class="ta-charts-grid" id="ta-charts-grid">
+    ${vTaCompareChart(analytics.accounts, colors, thresholds)}
+    ${vTaScatterChart(chartVideos, analytics.accounts, colors, thresholds)}
+    ${vTaTrajectoryChart(chartVideos, analytics.accounts, colors, thresholds)}
+    ${vTaGrowthChart(analytics, fAccounts, history, colors)}
+  </div>`;
 }
 
 function vAccountTraffic() {
-  const { accounts, videos, statuses, history, direct, groups = [], analytics = null, ai = null, schedule = null } = accountTraffic;
+  const { accounts, videos, statuses, history = [], direct, groups = [], analytics = null, ai = null, schedule = null } = accountTraffic;
+  const colors = taBuildColors(accounts);
   const activeGrp = trafficGroup !== 'all' ? groups.find(g => g.id === trafficGroup) : null;
   const allowSet = activeGrp ? new Set(activeGrp.targetIds || []) : null;
   const fAccounts = allowSet ? accounts.filter(a => allowSet.has(a.id)) : accounts;
@@ -350,26 +800,86 @@ function vAccountTraffic() {
   trafficPage = Math.min(trafficPage, pageCount - 1);
   const rows = fVideos.slice(trafficPage * 50, (trafficPage + 1) * 50);
   const total = key => fStatuses.every(r => r.syncedAt) && fVideos.every(v => v[key] != null) ? sum(fVideos, key) : null;
-  const lines = fAccounts.map(({ id, platform, name }) => ({ platform, name, pts: history.filter(h => h.platform === id && h.views != null).map(h => [Date.parse(h.day + 'T12:00:00+08:00'), h.views]) })).filter(s => s.pts.length > 1);
-  after = () => { const el = $('#account-lines'); if (el) drawLines(el, lines); };
   const button = (action, label, css = '') => `<button type="button" class="btn ${css}" data-account-action='${esc(JSON.stringify(action))}' ${action.type === 'metricsAccounts' && busy() ? 'disabled' : ''}>${esc(label)}</button>`;
   const running = O.actions.some(a => a.type === 'metricsAccounts' && !a.done);
   const last = O.actions.find(a => a.type === 'metricsAccounts' && a.done);
   const runningAi = O.actions.some(a => a.type === 'trafficAnalyze' && !a.done);
   const lastAi = O.actions.find(a => a.type === 'trafficAnalyze' && a.done);
   const groupBar = groups.length ? `<div class="group-pills" style="margin-bottom:14px"><button type="button" class="gp-pill${trafficGroup === 'all' ? ' on' : ''}" data-traffic-group="all">全部分组</button>${groups.map(g => `<button type="button" class="gp-pill${trafficGroup === g.id ? ' on' : ''}" data-traffic-group="${esc(g.id)}">${esc(g.name)}${g.topic ? ` · ${esc(g.topic)}` : ''}</button>`).join('')}</div>` : '';
-  return `<div class="h1">流量</div><p class="lead">已发布的账号作品，与发布工程分开。代码实时算涨粉/头尾/掉量，Muse 每日一次深度总结。</p>
+
+  const s = analytics?.summary;
+  const kpiViews = s ? s.viewsTotal : total('views');
+  const kpiLikes = s ? s.likesTotal : total('likes');
+  const kpiEng = s?.engagementRate != null ? `${(s.engagementRate * 100).toFixed(1)}%` : '–';
+  const kpiFollowers = s ? s.followersTotal : null;
+  const kpiSubFollowers = s?.followersGainTotal != null ? `近 ${s.followersGainSpan || 7} 天 ${taSgn(s.followersGainTotal)}` : `${fAccounts.length} 个账号`;
+  const kpiGrid = s
+    ? `<div class="grid g4">${tile('在架作品', fmt(fVideos.length), `${fAccounts.length} 个启用账号`)}${tile('累计播放', fmt(kpiViews), `赞 ${fmt(kpiLikes)}`)}${tile('整体互动率', kpiEng, `总互动 ${fmt(s.interactionsTotal)}`)}${tile('合计粉丝', kpiFollowers == null ? '–' : fmt(kpiFollowers), kpiSubFollowers)}</div>`
+    : `<div class="grid g3">${tile('作品', fmt(fVideos.length))}${tile('累计播放', fmt(total('views')))}${tile('累计点赞', fmt(total('likes')))}</div>`;
+
+  // 紧凑可折叠明细视图：保持关键数据和操作可达，同时减少大段文字堆砌
+  const fmtRate = (r) => r == null ? '–' : `${(r * 100).toFixed(1)}%`;
+  const fmtGain = (v, span) => v == null ? '–' : `${v > 0 ? '+' : ''}${fmt(v)}${span && span < 7 ? `<small>${span}天</small>` : ''}`;
+  const errCount = fStatuses.filter(st => st.error).length;
+  const accStatsMap = new Map((analytics?.accounts || []).map(a => [a.id, a]));
+  const unifiedAccRows = fStatuses.map(st => {
+    const a = accStatsMap.get(st.id);
+    return `<tr>
+      <td><span class="ta-acc-cell"><i class="ta-dot-sw" style="background:${colors.get(st.id) || 'var(--accent)'}"></i>${logo(platform(st.id))}<b>${esc(name(st.id))}</b>${a?.groupName ? `<small>${esc(a.groupName)}</small>` : ''}</span></td>
+      <td class="n">${a?.followers == null ? '–' : fmt(a.followers)}</td>
+      <td class="n">${a ? fmtGain(a.gain7d, a.gain7dSpan) : '–'}</td>
+      <td class="n">${fmt(st.count)}</td>
+      <td class="n"><b>${a ? fmt(a.viewsTotal) : '–'}</b></td>
+      <td class="n">${a?.avgViews == null ? '–' : fmt(Math.round(a.avgViews))}</td>
+      <td class="n">${a?.medianViews == null ? '–' : fmt(Math.round(a.medianViews))}</td>
+      <td class="n">${a ? fmtRate(a.engagementRate) : '–'}</td>
+      <td>${when(st.syncedAt) || '未采集'}</td>
+      <td role="status" class="${st.error ? 'ta-err-txt' : ''}">${esc(st.error || (st.syncedAt ? '正常' : '未采集'))}</td>
+      <td>${direct && ['bilibili', 'douyin', 'xhs'].includes(platform(st.id)) ? button({ type: 'metricsLogin', id: st.id }, '打开登录页') : ''}</td>
+    </tr>`;
+  }).join('');
+
+  const drops = analytics?.drops || [];
+  const dropsSummary = drops.length ? `命中 ${drops.length} 项提醒` : '各号表现正常';
+  const dropsHtml = drops.length
+    ? `<div class="ta-drops">${drops.map(d => `<div class="ta-drop ${d.severity === 'bad' ? 'bad' : ''}"><em>${d.type === 'collect_error' ? '采集' : d.type === 'recent_drop' ? '走低' : d.type === 'daily_stall' ? '放缓' : '掉量'}</em><div><b>${esc(d.title)}</b><span>${esc(d.detail)}</span></div></div>`).join('')}</div>`
+    : '<div class="fine" style="color:var(--good)">✓ 各账号与在架作品均无明显掉量或断采异常</div>';
+
+  const rankCollapse = analytics ? `<details class="panel ta-collapse zj-mask-pop" id="ta-det-rank">
+    <summary><b>🔥 爆款 / 高表现作品 &amp; 📉 垫底 / 需复盘作品</b><span>头部 ${analytics.topVideos?.length || 0} 条 · 垫底 ${analytics.bottomVideos?.length || 0} 条 · 点击展开榜单</span></summary>
+    <div class="ta-collapse-body"><div class="ta-cols">
+      <div><div class="ph"><h3>🔥 爆款 / 高表现作品</h3><span class="note">按播放与相对本号中位数</span></div>${vTrafficVideoRank(analytics.topVideos, true)}</div>
+      <div><div class="ph"><h3>📉 垫底 / 需复盘作品</h3><span class="note">已过 24h 冷启动期</span></div>${vTrafficVideoRank(analytics.bottomVideos, false)}</div>
+    </div></div>
+  </details>` : '';
+
+  const dropsCollapse = analytics ? `<details class="panel ta-collapse zj-mask-pop" id="ta-det-drops">
+    <summary><b>掉量与异常检查</b><span>${esc(dropsSummary)} · 点击查看逐条诊断</span></summary>
+    <div class="ta-collapse-body">${dropsHtml}</div>
+  </details>` : '';
+
+  const accCollapse = `<details class="panel ta-collapse zj-mask-pop" id="ta-det-accounts"${errCount ? ' open' : ''}>
+    <summary><b>账号表现与采集状态明细</b><span>${fStatuses.length} 个账号${errCount ? ` · <em>${errCount} 个采集异常</em>` : ' · 含粉丝/播放汇总与登录入口'}</span></summary>
+    <div class="ta-collapse-body"><div class="tw"><table><thead><tr><th>账号</th><th class="n">粉丝</th><th class="n">近7天</th><th class="n">作品</th><th class="n">总播放</th><th class="n">条均播</th><th class="n">中位播</th><th class="n">互动率</th><th>上次采集</th><th>状态</th><th></th></tr></thead><tbody>${unifiedAccRows}</tbody></table></div></div>
+  </details>`;
+
+  const videosCollapse = `<details class="panel ta-collapse zj-mask-pop" id="ta-det-videos">
+    <summary><b>全部作品明细表</b><span>共 ${fmt(fVideos.length)} 条${pageCount > 1 ? ` · 第 ${trafficPage + 1} / ${pageCount} 页` : ''} · 点击展开</span></summary>
+    <div class="ta-collapse-body">
+      <div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div>
+      ${pageCount > 1 ? `<div class="btns traffic-switch" style="margin-bottom:0"><button type="button" class="btn" data-traffic-page="${trafficPage - 1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage + 1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage + 1}" ${trafficPage === pageCount - 1 ? 'disabled' : ''}>下一页</button></div>` : ''}
+    </div>
+  </details>`;
+
+  return `<div class="h1">流量</div><p class="lead">已发布的账号作品，与发布工程分开。可视化看板直观对比各号表现，Muse 每日一次深度总结。</p>
   ${groupBar}
   ${vTrafficScheduleStrip(schedule)}
   <div class="btns traffic-switch">${button({type:'metricsAccounts'}, running ? '采集中…' : '采集账号流量', 'pri')}${abtn({type:'followers'}, '采集粉丝')}${last && !last.ok ? `<span role="status">${esc(last.tail.trim().split('\n').at(-1) || '采集失败')}</span>` : ''}</div>
-  <div class="grid g3">${tile('作品',fmt(fVideos.length))}${tile('累计播放',fmt(total('views')))}${tile('累计点赞',fmt(total('likes')))}</div>
+  ${kpiGrid}
   ${ai || analytics ? sec('AI 流量复盘', '每天采完自动跑 1 次，输出 3 条可执行建议') + vTrafficAiPanel(ai, runningAi, lastAi) : ''}
-  ${vAccountAnalytics(analytics)}
-  ${sec('账号')}<div class="panel"><div class="tw"><table><thead><tr><th>账号</th><th class="n">作品</th><th>上次成功</th><th>采集结果</th><th></th></tr></thead><tbody>${fStatuses.map(st => `<tr><td>${logo(platform(st.id))}${esc(name(st.id))}</td><td class="n">${fmt(st.count)}</td><td>${when(st.syncedAt) || '未采集'}</td><td role="status">${esc(st.error || (st.syncedAt ? '已采集' : '未采集'))}</td><td>${direct && ['bilibili', 'douyin', 'xhs'].includes(platform(st.id)) ? button({ type:'metricsLogin', id:st.id }, '打开登录页') : ''}</td></tr>`).join('')}</tbody></table></div></div>
-  ${sec('作品')}<div class="panel"><div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div></div>
-  ${pageCount > 1 ? `<div class="btns traffic-switch"><button type="button" class="btn" data-traffic-page="${trafficPage-1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage+1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage+1}" ${trafficPage === pageCount-1 ? 'disabled' : ''}>下一页</button></div>` : ''}
-  ${lines.length ? `${sec('累计播放走势')}<div class="panel"><div class="chartbox" id="account-lines"></div></div>` : ''}
-  ${sec('粉丝', '每天随机时间采一次')}<div class="panel"><div class="tw"><table><thead><tr><th>平台</th><th class="n">现在</th><th class="n">今日</th><th class="n">近 7 天</th><th class="n">近 30 天</th></tr></thead><tbody>${PL.map(p => { const l = latest(p); return l ? `<tr><td>${logo(p)}${esc(PN[p])}</td><td class="n"><b>${fmt(l.total)}</b></td>${[1,7,30].map(n => `<td class="n">${gainN(p,n) == null ? '–' : sgn(gainN(p,n))}</td>`).join('')}</tr>` : ''; }).join('')}</tbody></table></div></div>`;
+  ${vAccountAnalytics(analytics, fAccounts, history, colors)}
+  ${sec('明细与异常清单', '已收拢为紧凑折叠视图，需要查单条或扫码登录时展开')}
+  <div class="ta-details-stack">${rankCollapse}${dropsCollapse}${accCollapse}${videosCollapse}</div>`;
 }
 
 function vProjectTraffic() {
@@ -1223,6 +1733,7 @@ async function render(forceSettingsRender = false) {
   const accountSettingsOpen = key === 'system' && $('#account-settings')?.open;
   const douyinSettingsOpen = key === 'system' && $('#douyin-account-settings')?.open;
   const xhsSettingsOpen = key === 'system' && $('#xhs-account-settings')?.open;
+  const taOpenIds = key === 'traffic' ? [...app.querySelectorAll('.ta-collapse[open]')].map(d => d.id).filter(Boolean) : [];
   // 整页重画时把同一个地址的视频节点原样搬回去：不然每次刷新（60 秒一次，后台有动作时 4 秒一次）播放器被拆掉重建，正在看的预览从头重下（11-30「预览特别卡」）
   const playing = new Map([...app.querySelectorAll('video[src]')].map(v => [v.getAttribute('src'), v]));
   globalThis.zjMotion?.snapshotRails(app);
@@ -1232,6 +1743,7 @@ async function render(forceSettingsRender = false) {
   if (accountSettingsOpen && $('#account-settings')) $('#account-settings').open = true;
   if (douyinSettingsOpen && $('#douyin-account-settings')) $('#douyin-account-settings').open = true;
   if (xhsSettingsOpen && $('#xhs-account-settings')) $('#xhs-account-settings').open = true;
+  for (const id of taOpenIds) { const d = document.getElementById(id); if (d) d.open = true; }
   after();
   const pageRouteKey = 'p:' + (h.startsWith('#/ep/') ? h : key);
   const isRefresh = render._lastRoute === pageRouteKey;
@@ -1515,10 +2027,14 @@ document.addEventListener('click', async (e) => {
     return;
   }
   const jump = e.target.closest('[data-jump]'); if (jump) { document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; await refreshAccountTraffic(); return; }
+  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; taTrendAccount = 'auto'; await refreshAccountTraffic(); return; }
+  const taBar = e.target.closest('[data-ta-bar]'); if (taBar) { taBarMetric = taBar.dataset.taBar; await render(true); return; }
+  const taSc = e.target.closest('[data-ta-scatter-tiny]'); if (taSc) { taScatterHideTiny = !taScatterHideTiny; await render(true); return; }
+  const taTr = e.target.closest('[data-ta-trend-acct]'); if (taTr) { taTrendAccount = taTr.dataset.taTrendAcct; await render(true); return; }
+  const taGr = e.target.closest('[data-ta-growth-tab]'); if (taGr) { taGrowthTab = taGr.dataset.taGrowthTab; await render(true); return; }
   const cu = e.target.closest('[data-copy-url]'); if (cu) { try { await navigator.clipboard.writeText(cu.dataset.copyUrl); toast('已复制网址'); } catch {} return; }
   const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
-  const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); return; }
+  const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); const dv = $('#ta-det-videos'); if (dv) dv.open = true; return; }
   const pk = e.target.closest('[data-pick]'); if (pk) { e.preventDefault(); pick = pk.dataset.pick; render(); return; }
   const form = $('#settings-form');
   if (form && e.target.closest('[data-add-account]')) { S = { ...S, ...readSettings(form) }; S.bilibiliAccounts.push({ id: '', name: '', uid: '', enabled: true }); settingsDirty = true; await render(true); $('#settings-form [data-account]:last-child [name="accountName"]')?.focus(); return; }

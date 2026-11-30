@@ -21,6 +21,8 @@ const MIN_TREND_VIDEOS = 4;
 const HIT_MEDIAN_RATIO = 1.5;
 // 来源：排除 1-10 次极小样本导致的 100% 虚高互动率，沿用 board.html ref.views > 50 口径
 const MIN_RATE_VIEWS = 50;
+// 来源：沿用 detectDrops 既有最小中位数基线，避免低播放账号误报掉量
+const MIN_DROP_MEDIAN_VIEWS = 20;
 // 来源：沿用 account-traffic.mjs 每日历史 30 天窗口
 const HISTORY_DAYS = 30;
 // 来源：页面和 AI 提示词展示头尾各 8 条代表样本，信息够全且页面紧凑
@@ -178,6 +180,8 @@ function enrichVideo(v, accountMap, now) {
   const medianRatio = baseMedian && baseMedian > 0 ? views / baseMedian : null;
   const pubMs = v.publishedAt ? Date.parse(v.publishedAt) : NaN;
   const ageHours = Number.isFinite(pubMs) ? (now - pubMs) / 3600e3 : null;
+  const isMature = ageHours == null || ageHours >= MATURE_HOURS;
+  const isDrop = Boolean(isMature && baseMedian != null && baseMedian >= MIN_DROP_MEDIAN_VIEWS && views < baseMedian * LOW_VIDEO_RATIO);
   return {
     ...v,
     accountName: acc?.name || v.platform,
@@ -188,7 +192,8 @@ function enrichVideo(v, accountMap, now) {
     accountMedian: baseMedian,
     medianRatio,
     ageHours,
-    isMature: ageHours == null || ageHours >= MATURE_HOURS,
+    isMature,
+    isDrop,
   };
 }
 
@@ -235,19 +240,17 @@ function detectDrops(accounts, enrichedVideos, dailyByPlatform) {
     }
   }
   for (const v of enrichedVideos) {
-    if (!v.isMature || !v.accountMedian || v.accountMedian < 20) continue;
-    if (v.views < v.accountMedian * LOW_VIDEO_RATIO) {
-      drops.push({
-        type: 'low_video',
-        severity: 'warn',
-        targetId: v.platform,
-        videoId: v.id,
-        url: v.url,
-        accountName: v.accountName,
-        title: `单条掉量：${v.title}`,
-        detail: `${v.accountName} 仅 ${v.views} 播放，只有本号中位数（${Math.round(v.accountMedian)}）的 ${Math.round((v.views / v.accountMedian) * 100)}%`,
-      });
-    }
+    if (!v.isDrop) continue;
+    drops.push({
+      type: 'low_video',
+      severity: 'warn',
+      targetId: v.platform,
+      videoId: v.id,
+      url: v.url,
+      accountName: v.accountName,
+      title: `单条掉量：${v.title}`,
+      detail: `${v.accountName} 仅 ${v.views} 播放，只有本号中位数（${Math.round(v.accountMedian)}）的 ${Math.round((v.views / v.accountMedian) * 100)}%`,
+    });
   }
   return drops;
 }
@@ -366,6 +369,15 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
       bottomVideos: [],
       drops: [],
       insights: [],
+      videos: [],
+      followerSeries: [],
+      dailySeries: [],
+      thresholds: {
+        minRateViews: MIN_RATE_VIEWS,
+        lowVideoRatio: LOW_VIDEO_RATIO,
+        hitMedianRatio: HIT_MEDIAN_RATIO,
+        matureHours: MATURE_HOURS,
+      },
     };
   }
 
@@ -476,6 +488,30 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
 
   const insights = buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, summary });
 
+  const followerSeries = accounts
+    .map(a => ({
+      id: a.id,
+      platform: a.platform,
+      name: a.name,
+      pts: (followersByPlat.get(a.id) || [])
+        .filter(r => num(r.total) != null)
+        .sort((x, y) => x.day.localeCompare(y.day))
+        .map(r => [r.day, r.total]),
+    }))
+    .filter(s => s.pts.length > 0);
+
+  const dailySeries = accounts
+    .map(a => ({
+      id: a.id,
+      platform: a.platform,
+      name: a.name,
+      pts: (dailyByPlat.get(a.id) || [])
+        .filter(r => num(r.views) != null)
+        .sort((x, y) => x.day.localeCompare(y.day))
+        .map(r => [r.day, r.views, r.videos ?? 0]),
+    }))
+    .filter(s => s.pts.length > 0);
+
   return {
     groupId: activeGrp ? activeGrp.id : 'all',
     computedAt: new Date(now).toISOString(),
@@ -486,6 +522,15 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
     bottomVideos,
     drops,
     insights,
+    videos: enrichedVideos,
+    followerSeries,
+    dailySeries,
+    thresholds: {
+      minRateViews: MIN_RATE_VIEWS,
+      lowVideoRatio: LOW_VIDEO_RATIO,
+      hitMedianRatio: HIT_MEDIAN_RATIO,
+      matureHours: MATURE_HOURS,
+    },
   };
 }
 

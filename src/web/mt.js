@@ -101,7 +101,20 @@ function drawLines(el, series) {
 }
 (() => {
   const tip = document.createElement('div'); tip.id = 'tip'; document.addEventListener('DOMContentLoaded', () => document.body.append(tip));
-  document.addEventListener('mousemove', (e) => { const t = e.target.closest && e.target.closest('[data-tip]'); if (!t) { tip.style.display = 'none'; return; } tip.textContent = t.dataset.tip; tip.style.display = 'block'; tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 14) + 'px'; tip.style.top = Math.max(8, e.clientY - 34) + 'px'; });
+  const showTip = (t, x, y) => {
+    if (!t) { tip.style.display = 'none'; return; }
+    tip.textContent = t.dataset.tip;
+    tip.style.display = 'block';
+    const left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, x + 14));
+    const preferTop = y - tip.offsetHeight - 12;
+    const top = preferTop >= 8 ? preferTop : Math.min(innerHeight - tip.offsetHeight - 8, y + 18);
+    tip.style.left = left + 'px';
+    tip.style.top = Math.max(8, top) + 'px';
+  };
+  document.addEventListener('mousemove', (e) => showTip(e.target.closest?.('[data-tip]'), e.clientX, e.clientY));
+  document.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') showTip(e.target.closest?.('[data-tip]'), e.clientX, e.clientY);
+  });
 })();
 
 const salesUpdated = value => value && Number.isFinite(Date.parse(value)) ? new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value)) : '未同步';
