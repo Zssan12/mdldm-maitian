@@ -160,7 +160,52 @@ function cmpHTML(cur, prev) {
 const latest = (p) => { const d = Object.keys(F[p] || {}).sort(); return d.length ? F[p][d[d.length - 1]] : null; };
 const gainN = (p, n) => { const t = dayStr(new Date()), b = dayStr(new Date(Date.now() - n * 864e5)); return F[p] && F[p][t] != null && F[p][b] != null ? F[p][t] - F[p][b] : null; };
 const netOn = (p, d) => { const prev = dayStr(new Date(new Date(d + 'T12:00').getTime() - 864e5)); return F[p] && F[p][d] != null && F[p][prev] != null ? F[p][d] - F[p][prev] : null; };
-const gp = (label, v) => v == null ? '' : `<span class="gpill">${label}<b class="${v < 0 ? 'neg' : ''}">${sgn(v)}</b></span>`;
+const gp = (label, v, key = false) => v == null ? '' : `<span class="gpill${key ? ' is-key' : ''}">${label}<b class="${v < 0 ? 'neg' : ''}">${sgn(v)}</b></span>`;
+const CARD_SORT_KEY = 'zjia.board.cardSort';
+const readCardSort = () => {
+  try {
+    const v = typeof localStorage !== 'undefined' ? localStorage.getItem(CARD_SORT_KEY) : null;
+    return v === 'gain' ? 'gain' : 'fans';
+  } catch { return 'fans'; }
+};
+let CARD_SORT = readCardSort();
+const saveCardSort = (mode) => {
+  CARD_SORT = mode === 'gain' ? 'gain' : 'fans';
+  try { if (typeof localStorage !== 'undefined') localStorage.setItem(CARD_SORT_KEY, CARD_SORT); } catch {}
+};
+const cmpDescNullLast = (a, b) => {
+  if (a == null && b == null) return 0;
+  if (a == null) return 1;
+  if (b == null) return -1;
+  return b - a;
+};
+function sortCardPlats(plats, mode = CARD_SORT) {
+  const rows = plats.map((p, idx) => ({ p, idx, fans: latest(p), g7: gainN(p, 7), g1: gainN(p, 1) }));
+  const withFans = rows.filter(r => r.fans != null).length;
+  const has7 = rows.filter(r => r.g7 != null).length;
+  const has1 = rows.filter(r => r.g1 != null).length;
+  let basis = 'fans';
+  let hint = '按最新粉丝数降序（无数据置后）';
+  if (mode === 'gain') {
+    // 沿用既有 7 天/今日涨粉口径：半数以上有数据账号具备 7 天历史时优先按近 7 天排，否则回退今日涨粉、再按粉丝量兜底
+    if (has7 > 0 && (has7 * 2 >= withFans || has1 === 0)) {
+      basis = '7d';
+      hint = '口径：近 7 天涨粉';
+    } else if (has1 > 0) {
+      basis = '1d';
+      hint = '口径：今日涨粉（暂无 7 天历史）';
+    } else {
+      basis = 'fallback';
+      hint = '暂无涨粉历史，暂按粉丝量降序';
+    }
+  }
+  rows.sort((a, b) => {
+    if (basis === '7d') return cmpDescNullLast(a.g7, b.g7) || cmpDescNullLast(a.g1, b.g1) || cmpDescNullLast(a.fans, b.fans) || (a.idx - b.idx);
+    if (basis === '1d') return cmpDescNullLast(a.g1, b.g1) || cmpDescNullLast(a.g7, b.g7) || cmpDescNullLast(a.fans, b.fans) || (a.idx - b.idx);
+    return cmpDescNullLast(a.fans, b.fans) || cmpDescNullLast(a.g7, b.g7) || cmpDescNullLast(a.g1, b.g1) || (a.idx - b.idx);
+  });
+  return { plats: rows.map(r => r.p), basis, hint };
+}
 
 function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1)))); const m = v / p; return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 7.5 ? 7.5 : 10) * p; }
 // 每日净增：按平台堆叠的柱，发布日打标记
@@ -285,12 +330,7 @@ function mqOne(h) {
 }
 function fitH() {
   const h2 = document.querySelector('.hero h2');
-  const mq = [];
-  if (h2) mq.push(h2);
-  document.querySelectorAll('.fans .cap').forEach(c => mq.push(c));
-  let busy = false;
-  for (const el of mq) if (mqOne(el)) busy = true;
-  return busy;
+  return h2 ? mqOne(h2) : false;
 }
 setInterval(() => { if (SL.length > 1 && Date.now() > PAUSE && !document.hidden && !($('#hero') && $('#hero').matches(':hover'))) show(HI + 1); }, 1500);
 document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('.ct'); if (b) { e.preventDefault(); show(+b.dataset.i, true); } });
@@ -555,11 +595,20 @@ function render() {
   const l7 = days.slice(-7);
   let hero = '<div class="empty">还没有登记的期数</div>';
   if (cur) hero = heroHTML(cur, prevOf(cur));
-  const card = (p) => {
+  const sortRes = sortCardPlats(cardPlats, CARD_SORT);
+  const sortedCardPlats = sortRes.plats;
+  const fanCapText = !noHist.length
+    ? '全部平台都有历史记录'
+    : noHist.length === FANP.length
+      ? '各平台刚接入记录，后台不给历史，从今天开始累计涨跌'
+      : `${noHist.map(p => PN[p] || p).join('、')}后台不给历史，从今天开始记；涨跌只统计${cover7.map(p => PN[p] || p).join('、') || '有历史的平台'}`;
+  const card = (p, idx) => {
     const tot = latest(p), a = gainN(p, 1), b = gainN(p, 7), tc = task(cur, p), mc = M(cur, p), mr = M(prev || ref, p), on = tc && tc.state === 'published';
     const sp = sparkLine(p);
-    return `<div class="panel pc" style="--c:${pColor(p)}"><div class="nm">${logo(p)}<span class="pn" title="${esc(PN[p] || p)}">${esc(PN[p] || p)}</span><small>${FAN_WORD[String(p).split('@')[0]] || '粉丝'}</small></div>
-      <div class="val">${kfmt(tot)}</div><div class="gl">${gp('今日', a)}${gp('7 天', b)}${a == null && b == null ? '<span class="gpill">今天开始记录</span>' : ''}</div>
+    const isEmpty = tot == null, isZero = tot === 0;
+    const isLead = idx === 0 && sortedCardPlats.length > 1 && (sortRes.basis === '7d' ? (b != null && b > 0) : sortRes.basis === '1d' ? (a != null && a > 0) : (tot != null && tot > 0));
+    return `<div class="panel pc${isEmpty ? ' is-empty' : isZero ? ' is-zero' : ''}${isLead ? ' is-lead' : ''}" data-plat="${esc(p)}" style="--c:${pColor(p)}"><div class="nm">${logo(p)}<span class="pn" title="${esc(PN[p] || p)}">${esc(PN[p] || p)}</span><small>${FAN_WORD[String(p).split('@')[0]] || '粉丝'}</small></div>
+      <div class="val">${kfmt(tot)}</div><div class="gl">${gp('今日', a, sortRes.basis === '1d')}${gp('7 天', b, sortRes.basis === '7d')}${a == null && b == null ? '<span class="gpill">今天开始记录</span>' : ''}</div>
       <div class="sp">${sp}</div>
       <div class="ft"><div><span title="${cur ? esc(cur.name) : ''}">${cur ? esc(cur.nick) : '本期'}</span><b>${on && mc ? fmt(mc.views) : tc ? esc(tc.stateCn) : '–'}</b></div><div>${prev || ref ? `<span title="${esc((prev || ref).name)}">${esc((prev || ref).nick)}</span>` : '上期'}<b>${mr ? fmt(mr.views) : '–'}${mr && mr.views >= 50 ? `<span style="display:block;font-weight:400;font-size:11.5px;color:var(--t3)">互动率 ${pct(inter(mr), mr.views, 1)}</span>` : ''}</b></div></div></div>`;
   };
@@ -581,11 +630,26 @@ function render() {
       <div class="fans-comp"><div class="comp-bar">${compSegs || '<i></i>'}</div><div class="comp-legend">${compLegend}</div></div>
       <div class="ph" style="margin:8px 0 2px;flex-wrap:wrap;row-gap:2px"><h3 style="font-size:12px;color:var(--t2);font-weight:500;white-space:nowrap;flex:1 1 100%">粉丝走势 · 近 30 天（各平台堆叠）</h3><span class="note" style="flex:1 1 100%;text-align:left;font-size:9.5px;white-space:nowrap;overflow:hidden">${FANP.filter(p => gainN(p, 2) != null).map(p => `<i class="sw" style="width:7px;height:7px;margin:0 4px 0 8px;background:var(--p-${String(p).split('@')[0]})"></i>${esc(PN[p] || p)}`).join('')}</span></div>
       <div class="pb chart" id="c-fans"></div>
-      <div class="cap"><span class="ht">${noHist.length ? `${noHist.map(p => PN[p]).join('、')}后台不给历史，从今天开始记；涨跌只统计${cover7.map(p => PN[p]).join('、') || '有历史的平台'}` : '全部平台都有记录'}</span></div></div>
+      <div class="cap">${esc(fanCapText)}</div></div>
     <div class="panel"><div class="ph"><h3>数据分析</h3><span class="note">按规则自动算，每天更新</span></div><div class="pb ins">${insights(cur, ref)}</div></div>
   </div>
 
-  <div class="cards" style="--n:${cardPlats.length}">${cardPlats.map(card).join('')}</div>
+  <section class="cards-sec" aria-label="账号粉丝卡片">
+    <div class="cards-bar">
+      <div class="cards-bar-title">
+        <h3>账号卡片</h3>
+        <span class="cards-count">${activeGroupObj ? `${esc(activeGroupObj.name)} · ` : ''}${sortedCardPlats.length} 个账号</span>
+      </div>
+      <div class="cards-bar-ctrl">
+        <span class="cards-sort-hint">${esc(sortRes.hint)}</span>
+        <div class="cards-sort-seg" role="group" aria-label="账号卡片排序方式">
+          <button type="button" class="cards-sort-btn${CARD_SORT === 'fans' ? ' on' : ''}" data-card-sort="fans" aria-pressed="${CARD_SORT === 'fans' ? 'true' : 'false'}">按粉丝量</button>
+          <button type="button" class="cards-sort-btn${CARD_SORT === 'gain' ? ' on' : ''}" data-card-sort="gain" aria-pressed="${CARD_SORT === 'gain' ? 'true' : 'false'}">按涨粉量</button>
+        </div>
+      </div>
+    </div>
+    <div class="cards" style="--n:${sortedCardPlats.length}">${sortedCardPlats.map(card).join('')}</div>
+  </section>
 
   ${O.siteOn && O.siteSalesOnly ? salesDashboard() : ''}
   ${O.siteOn && !O.siteSalesOnly ? `  <a class="panel strip" href="/p#/convert"><h3>${esc(PN.zsz)} · 近 7 天</h3><span>新注册<b>${fmt(sum(l7, 'reg'))}</b></span><span>新会员<b>${fmt(sum(l7, 'vip'))}</b></span><span>订单<b>${fmt(sum(l7, 'orders'))}</b></span><span>收入<b>¥${fmt(sum(l7, 'revenue'))}</b></span>
@@ -654,6 +718,8 @@ document.addEventListener('click', async (e) => {
   if (mr) { await refreshMuse(false); return; }
   const gf = e.target.closest && e.target.closest('[data-group-filter]');
   if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; render(); return; }
+  const cs = e.target.closest && e.target.closest('[data-card-sort]');
+  if (cs && cs.dataset.cardSort !== CARD_SORT) { saveCardSort(cs.dataset.cardSort); if (O) render(); return; }
   const cu = e.target.closest && e.target.closest('[data-copy-url]');
   if (cu) {
     const u = cu.dataset.copyUrl, old = cu.textContent;
