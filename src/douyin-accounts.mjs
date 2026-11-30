@@ -418,7 +418,7 @@ export async function readDouyinPageIdentity(drv) {
       return { url: location.href, text, api, domNickname: nick };
     })()`);
     return assessDouyinIdentityPage(facts);
-  }, { wait: 6000 });
+  }, { wait: 4000, interactive: true }); // 来源：wait 沿用 11-30 traffic-browser 修复实测，4000ms 足够 interactive 后读身份
 }
 
 // 将单批平台列表拆分成「非抖音并发批 + 每个抖音账号各自独立串行批」

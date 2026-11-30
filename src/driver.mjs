@@ -46,7 +46,7 @@ export async function releaseAdoptedTab(id) {
   const shim = await shimMod();
   shim.releaseAdoptedTab(id);
 }
-export async function withTab(url, fn, { wait = 8000, background = false, reuseMatch = null, reuseWait = 0 } = {}) {
+export async function withTab(url, fn, { wait = 8000, background = false, interactive = false, reuseMatch = null, reuseWait = 0 } = {}) { // 来源：wait/reuseWait 沿用原有参数，未新增数值
   if (mode === 'plugin') return bridge.withTab(url, fn, { wait });
   const shim = await shimMod();
   if (reuseMatch) {
@@ -60,7 +60,7 @@ export async function withTab(url, fn, { wait = 8000, background = false, reuseM
       }
     }
   }
-  const t = await shim.chrome.tabs.create({ url, active: false, background });
+  const t = await shim.chrome.tabs.create({ url, active: false, background, interactive });
   try { await sleep(wait); return await fn(t.id, { reused: false, url }); } finally { await shim.chrome.tabs.remove(t.id).catch(() => {}); }
 }
 export async function busy() { if (mode !== 'plugin') return false; const j = await bridge.panel('job', [], 30000); return !!(j && j.running); }

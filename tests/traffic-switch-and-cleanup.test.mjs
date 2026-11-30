@@ -6,7 +6,7 @@ import path from 'node:path';
 
 // 模拟真实 Chrome DevTools MCP 行为：最后一页关不掉，且 new_page 超时时页面已建出。
 const FAKE_MCP = String.raw`
-import json, sys, os
+import json, sys, os, re
 root = os.path.dirname(os.path.abspath(__file__))
 state_f = os.path.join(root, 'pages.json')
 def load():
@@ -34,6 +34,18 @@ for line in sys.stdin:
                 res = {'isError': True, 'content': [{'type': 'text', 'text': 'Error: Navigation timeout of 30000 ms exceeded'}]}
             else:
                 res = {'content': [{'type': 'text', 'text': listing(s, pid)}]}
+        elif name == 'evaluate_script':
+            page = next((p for p in s['pages'] if p['id'] == a.get('pageId')), None)
+            fn = a.get('function') or ''
+            out = {'__undef': 1}
+            if page is not None and 'location.replace' in fn:
+                murl = re.search(r'location\.replace\((?:\\?")([^"\\]+)(?:\\?")\)', fn)
+                if murl:
+                    page['url'] = murl.group(1)
+                    save(s)
+            elif page is not None and 'document.readyState' in fn:
+                out = {'href': page['url'], 'rs': 'interactive' if page['url'].startswith('http') else 'complete'}
+            res = {'content': [{'type': 'text', 'text': json.dumps(out)}]}
         elif name == 'close_page':
             if len(s['pages']) <= 1:
                 res = {'isError': True, 'content': [{'type': 'text', 'text': 'The last open page cannot be closed.'}]}
@@ -110,6 +122,14 @@ test('last-tab cleanup, new_page timeout orphan cleanup, browser grouping, and d
   const pagesAfterLeak = JSON.parse(await readFile(path.join(dir, 'pages.json'), 'utf8')).pages;
   assert.equal(pagesAfterLeak.length, 1);
   assert.equal(pagesAfterLeak[0].url, 'about:blank');
+
+  // 2b. interactive:true 直接走 about:blank + location.replace，跳过整页 onload 阻塞
+  const directInteractiveTab = await shim.chrome.tabs.create({ url: 'https://creator.douyin.com/timeout-ready', interactive: true });
+  assert.ok(directInteractiveTab.id);
+  await shim.chrome.tabs.remove(directInteractiveTab.id);
+  const pagesAfterInteractive = JSON.parse(await readFile(path.join(dir, 'pages.json'), 'utf8')).pages;
+  assert.equal(pagesAfterInteractive.length, 1);
+  assert.equal(pagesAfterInteractive[0].url, 'about:blank');
 
   // 3. runByBrowser 按账号合并，先跑当前激活号(号2)，号间直接切，默认平台(channels)归属借光，最后仅切回一次
   const seen = [];

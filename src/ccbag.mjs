@@ -124,10 +124,31 @@ export class CCBagClient {
     const { text } = await this.call('list_pages');
     return parsePages(text);
   }
-  async newPage(url, { forHuman = false, background = false } = {}) {
+  async #openInteractive(targetUrl, { background = false } = {}) {
+    const DOM_WAIT_MS = 10000; // 来源：11-30 实测 creator.douyin.com 2 秒内达 readyState=interactive，10 秒足够重型 SPA 挂载 DOM/Cookie
+    const DOM_POLL_MS = 400; // 来源：本地 loopback 状态检查间隔，沿用 11-30 traffic-browser 修复
+    const pid = await this.newPage('about:blank', { background });
+    try {
+      await this.evaluate(pid, `location.replace(${JSON.stringify(targetUrl)})`).catch(() => {});
+      const deadline = Date.now() + DOM_WAIT_MS;
+      while (Date.now() < deadline) {
+        await new Promise(r => setTimeout(r, DOM_POLL_MS));
+        const state = await this.evaluate(pid, '({href:location.href,rs:document.readyState})').catch(() => null);
+        if (state && /^https?:/i.test(state.href) && state.rs !== 'loading') return pid;
+      }
+      throw new Error(`CCBagB 页面未进入可用状态：${targetUrl}`);
+    } catch (err) {
+      try { await this.closePage(pid); }
+      catch { await this.navigate(pid, 'about:blank').catch(() => {}); }
+      throw err;
+    }
+  }
+  async newPage(url, { forHuman = false, background = false, interactive = false } = {}) {
     // 默认 background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点；
     // 后台登录探针与只读采集可传 background:true 避免在已打开窗口里切走用户正在看的标签；
     // 仅人主动点「去登录」时传 forHuman:true：由 CCBagB 单开主屏窗口并置前（沿用 11-30 #1536）。
+    const targetUrl = url || 'about:blank';
+    if (interactive && !forHuman && /^https?:/i.test(targetUrl)) return this.#openInteractive(targetUrl, { background });
     let beforeIds = null;
     try { beforeIds = new Set((await this.pages()).map(p => p.id)); } catch {}
     const args = { url: url || 'about:blank', background: forHuman ? false : Boolean(background), timeout: NEW_PAGE_TIMEOUT, ...(forHuman ? { forHuman: true } : {}) };

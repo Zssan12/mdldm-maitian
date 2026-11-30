@@ -126,5 +126,5 @@ export async function collectDouyinVideos() {
       await sleep(1000);
     }
     throw new Error('抖音作品超过 500 页，未保存不完整采集');
-  }, { wait: 3500 });
+  }, { wait: 3500, interactive: true });
 }

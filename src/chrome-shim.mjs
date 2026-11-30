@@ -295,8 +295,8 @@ export const chrome = {
   runtime: { id: 'publish-hub' },
   scripting: { executeScript: async () => { throw new Error('CCBagB 里不支持 scripting'); } },
   tabs: {
-    async create({ url, forHuman = false, background = false } = {}) {
-      const pageId = await client.newPage(url, { forHuman, background });
+    async create({ url, forHuman = false, background = false, interactive = false } = {}) {
+      const pageId = await client.newPage(url, { forHuman, background, interactive });
       const id = nextTab++; tabs.set(id, { pageId });
       return { id, url, windowId: 1 };
     },
