@@ -70,13 +70,20 @@ test('home page renders the service health section and jump links', () => {
   assert.match(html, /打开 ›/);
 });
 
-test('inspiration box card only shows when configured, goes bad when unreachable and carries the mention', async () => {
+test('inspiration box is checked hourly and goes bad only after two failed checks in a row', async () => {
   const base = { muse: { enabled: false } };
   const without = await serviceHealth(base, okProbes);
   assert.ok(!without.some(r => r.id === 'inspiration'));
   const cfg = { ...base, inspiration: { api: 'https://laptop.example:3300', mention: '42', where: 'Win 笔记本' }, gateway: { inspirationUrl: 'https://k.example' } };
-  const ok = (await serviceHealth(cfg, { ...okProbes, inspiration: { status: 'ok' } })).find(r => r.id === 'inspiration');
+  const t0 = Date.now(), H = 3600e3;
+  let calls = 0;
+  const at = async (now, up) => (await serviceHealth(cfg, { ...okProbes, inspiration: () => { calls++; if (!up) throw new Error('fetch failed'); return {}; } }, now)).find(r => r.id === 'inspiration');
+  const ok = await at(t0, true);
   assert.equal(ok.state, 'ok'); assert.equal(ok.mention, '42'); assert.equal(ok.href, 'https://k.example'); assert.ok(ok.lastSuccessAt);
-  const bad = (await serviceHealth(cfg, { ...okProbes, inspiration: () => { throw new Error('fetch failed'); } })).find(r => r.id === 'inspiration');
-  assert.equal(bad.state, 'bad'); assert.match(bad.error, /收藏箱连不上：fetch failed/); assert.equal(bad.lastSuccessAt, ok.lastSuccessAt);
+  assert.equal((await at(t0 + 5 * 60e3, false)).state, 'ok'); assert.equal(calls, 1);
+  const first = await at(t0 + H, false);
+  assert.equal(first.state, 'warn'); assert.equal(first.error, ''); assert.equal(calls, 2);
+  const second = await at(t0 + 2 * H, false);
+  assert.equal(second.state, 'bad'); assert.match(second.error, /收藏箱连不上：fetch failed/); assert.equal(second.lastSuccessAt, ok.lastSuccessAt);
+  assert.equal((await at(t0 + 3 * H, true)).state, 'ok');
 });

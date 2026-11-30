@@ -111,24 +111,36 @@ function museHealth(config) {
 
 // 灵感收藏箱（11-29 起在 Win 笔记本上跑 Karakeep）：打它自带的健康接口，连不上就算坏。
 // 配了 config.inspiration.api 才查；mention 填真人的 Discord id，坏了和恢复时推送带上 @（用户 11-29「要是win出问题了@我就行」）
+// 一小时查一次，连着两次不通才算坏：用户 11-30「检测的太频繁了 我一般很少存东西」；笔记本睡一会儿就醒（实测 11-30 两次各约 5 分钟）不值得叫人
+const INSPIRATION_EVERY_MS = 60 * 60e3;   // 来源：同上，用户要求降频
+const INSPIRATION_BAD_AFTER = 2;   // 来源：同上，隔一小时复查仍不通才报
 const INSPIRATION_TIMEOUT_MS = 8000;   // 来源：沿用本文件本机命令 8 秒超时；收藏箱走 Tailscale 到笔记本，比回环慢
 async function inspirationHealth(config, probe, now = Date.now()) {
   const c = config.inspiration || {};
   const api = String(c.api || '').replace(/\/$/, '');
   const href = config.gateway?.inspirationUrl || api;
-  const prevOk = getMeta('inspirationOkAt') || '';
-  try {
-    await probeValue(probe, async () => {
-      const r = await fetch(`${api}/api/health`, { signal: AbortSignal.timeout(INSPIRATION_TIMEOUT_MS) });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
-    });
-    const at = new Date(now).toISOString();
-    setMeta('inspirationOkAt', at);
-    return { ...card('inspiration', '灵感收藏箱', 'ok', at, c.where || 'Karakeep', '', href), mention: c.mention || '' };
-  } catch (e) {
-    return { ...card('inspiration', '灵感收藏箱', 'bad', prevOk, c.where || 'Karakeep', '收藏箱连不上：' + e.message, href), mention: c.mention || '' };
+  const prevOk = () => getMeta('inspirationOkAt') || '';
+  let st = {};
+  try { st = JSON.parse(getMeta('inspirationCheck') || '{}'); } catch {}
+  if (!(st.api === api && now - st.at < INSPIRATION_EVERY_MS)) {
+    const fails = st.api === api ? st.fails || 0 : 0;
+    try {
+      await probeValue(probe, async () => {
+        const r = await fetch(`${api}/api/health`, { signal: AbortSignal.timeout(INSPIRATION_TIMEOUT_MS) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      });
+      setMeta('inspirationOkAt', new Date(now).toISOString());
+      st = { api, at: now, fails: 0 };
+    } catch (e) {
+      st = { api, at: now, fails: fails + 1, error: e.message };
+    }
+    setMeta('inspirationCheck', JSON.stringify(st));
   }
+  const bad = st.fails >= INSPIRATION_BAD_AFTER;
+  const where = c.where || 'Karakeep';
+  const detail = st.fails && !bad ? `${where}，${hm(new Date(st.at).toISOString())} 查时没连上，一小时后复查` : where;
+  return { ...card('inspiration', '灵感收藏箱', bad ? 'bad' : st.fails ? 'warn' : 'ok', prevOk(), detail, bad ? '收藏箱连不上：' + st.error : '', href), mention: c.mention || '' };
 }
 
 export async function serviceHealth(config, probes = {}, now = Date.now()) {
