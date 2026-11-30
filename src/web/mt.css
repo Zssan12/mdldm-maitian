@@ -237,11 +237,15 @@ summary .lg{--s:24px}summary b{width:70px;font-weight:600;flex:none}summary span
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 18px;font-size:13.5px}.kv dt{color:var(--t3)}.kv dd{margin:0}
 .ephero{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px;padding:24px;align-items:center}.ephero img{width:100%;border-radius:14px;box-shadow:0 20px 40px -18px rgba(0,0,0,.35),0 0 0 1px rgba(0,0,0,.05)}
 .prow{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:13.5px}
-.prow.pl-row{flex-wrap:wrap}
-.pl-name{flex:1 1 170px;min-width:0;overflow-wrap:anywhere}
+.prow.pl-row{flex-wrap:wrap;gap:8px 10px}
+.pl-logos{display:inline-flex;align-items:center;flex:none}
+.pl-logos .lg{--s:20px;box-shadow:0 0 0 2px var(--card),0 1px 2px rgba(0,0,0,.12)}
+.pl-logos .lg+.lg{margin-left:-7px}
+.pl-name{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.pl-ctrl{display:inline-flex;align-items:center;justify-content:flex-end;gap:8px;margin-left:auto;flex-wrap:wrap;max-width:100%}
 .system-actions{margin-top:var(--gap)}
 .page :is(.pl-row,.sys-itg,.settings-panel) :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-@media(max-width:640px){.pl-name{flex-basis:calc(100% - 50px)}.pl-name .pl-sub{display:block;margin-left:0}}
+@media(max-width:640px){.pl-name{flex:1 1 calc(100% - 64px);min-width:140px}.pl-name .pl-sub{display:block;margin-left:0;margin-top:2px}.pl-ctrl{flex:1 0 100%;margin-left:0;justify-content:flex-start}}
 .pl-sub{display:inline-block;margin-left:10px;color:var(--t3);font-size:12px;font-weight:400}
 .btn.pl-login{width:85px;padding-left:0;padding-right:0;text-align:center;box-sizing:border-box}.prow:first-child{border-top:0}.prow .d{flex:1;color:var(--t3);font-size:12px}.prow .n{display:flex;align-items:center}
 .fd{display:grid;grid-template-columns:46px minmax(0,150px) 66px minmax(0,1fr);gap:8px;font-size:12.5px;padding:6px 0;color:var(--t2)}
@@ -533,8 +537,8 @@ input,select,textarea{color-scheme:inherit}
 .ring>b{grid-area:1/1;font-size:13.5px;font-weight:700;letter-spacing:-.03em;color:var(--t1);line-height:1}.ring>b i{font-style:normal;font-size:.68em;font-weight:500;color:var(--t3);margin-left:1px;letter-spacing:0}
 .ring.u{color:var(--t2)}.ring.mid{color:var(--busy)}.ring.low{color:var(--bad)}.ring.low>b{color:var(--crit)}.ring.off{color:var(--idle)}.ring.off>b{color:var(--t3);font-weight:500}
 .ring.dash .rt{stroke:var(--line2);stroke-dasharray:2.2 3.2;stroke-linecap:round}.ring.sm{--s:44px}.ring.sm>b{font-size:12px}
-/* 对齐（用户 11-29「方块之类的记得对齐」）：系统页平台行的状态和按钮各占固定宽度，没有「停用」的行留一个空位；选题行的来源和题材标签等宽；大屏平台小卡名字不换行 */
-.pl-row .st-chip{flex:0 0 78px;box-sizing:border-box}.pl-row .pl-fix{flex:0 0 58px;width:58px;padding-left:0;padding-right:0;text-align:center;box-sizing:border-box}
+/* 对齐（用户 11-29「方块之类的记得对齐」）：系统页平台行的状态和按钮各占最小/自适应宽度，没有「停用」的行留一个空位；选题行的来源和题材标签等宽；大屏平台小卡名字不换行 */
+.pl-row .st-chip{flex:0 0 auto;min-width:78px;box-sizing:border-box}.pl-row .pl-fix{flex:0 0 auto;min-width:58px;width:auto;padding-left:12px;padding-right:12px;text-align:center;box-sizing:border-box}.pl-row .pl-fix.pl-gap{flex:0 0 58px;width:58px;padding:0}.pl-row .pl-go{flex:0 0 auto;padding:7px 14px;white-space:nowrap;box-sizing:border-box}
 @media(max-width:640px){.pl-gap{display:none}}
 .trend-row>.plat-tag{flex:0 0 70px;box-sizing:border-box;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.trend-row>.topic-tag{flex-basis:80px}
 .pc .nm .pn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

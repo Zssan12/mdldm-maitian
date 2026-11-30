@@ -810,6 +810,29 @@ async function saveSite(fields) {
   await load();
 }
 
+const MATRIX_PLATFORMS = new Set(['bilibili', 'douyin', 'xhs']);
+function matrixSummaryRow(groups, matrixRows) {
+  const active = matrixRows.filter(p => !p.disabled);
+  const offCount = matrixRows.length - active.length;
+  const okCount = active.filter(p => p.state === 'ok').length;
+  const outCount = active.filter(p => p.state === 'out').length;
+  const uncheckedCount = active.length - okCount - outCount;
+  const [style, icon, state] = outCount
+    ? ['not_logged_in', '✕', `${outCount} 家掉线`]
+    : !active.length
+      ? ['off', '–', '未启用']
+      : uncheckedCount
+        ? ['idle', '?', `${uncheckedCount} 个待确认`]
+        : ['published', '✓', '全部已登'];
+  const details = [];
+  if (active.length) details.push(`已启用 ${active.length} 个（已登录 ${okCount}${outCount ? ` · ${outCount} 掉线` : ''}${uncheckedCount ? ` · ${uncheckedCount} 待确认` : ''}）`);
+  if (offCount) details.push(`${offCount} 个未启用`);
+  const note = `${groups.length} 个分组${details.length ? ' · ' + details.join(' · ') : ''} · 单组检查、登录与启停在「分组」页管理`;
+  return `<div class="prow pl-row pl-matrix-row"><span class="pl-logos" aria-hidden="true">${['douyin', 'xhs', 'bilibili'].map(logo).join('')}</span><span class="pl-name">矩阵账号（B站 / 抖音 / 小红书）<small class="pl-sub">${esc(note)}</small></span>
+    <span class="pl-ctrl"><span class="st-chip ${style}"><i>${icon}</i>${state}</span>
+    <a class="btn pl-go" href="#/groups">去分组管理</a></span></div>`;
+}
+
 function platformRow(p) {
   const name = p.name || PN[p.id] || p.id;
   const [style, icon, state] = p.disabled ? ['off', '–', p.disabledByGroup ? '未启用' : '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : p.state === 'unknown' ? ['idle', '?', '未确认'] : ['idle', '?', '未检查'];
@@ -819,10 +842,15 @@ function platformRow(p) {
   // Base platforms and explicitly actionable multi-Douyin accounts can run doctor/login.
   const canAct = p.canAct === true || !p.id.includes('@');
   const canToggle = !p.id.includes('@') && !p.disabledByGroup;
+  const rightBtn = canToggle
+    ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, 'pl-fix', p.disabled ? '' : `停用${name}？`, toggle + name)
+    : p.disabledByGroup
+      ? '<a class="btn pl-go" href="#/groups">去分组启用</a>'
+      : '<i class="pl-fix pl-gap"></i>';
   return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
-    <span class="st-chip ${style}"><i>${icon}</i>${state}</span>
+    <span class="pl-ctrl"><span class="st-chip ${style}"><i>${icon}</i>${state}</span>
     ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', 'pl-fix', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
-    ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, 'pl-fix', p.disabled ? '' : `停用${name}？`, toggle + name) : p.disabledByGroup ? '<a class="btn pl-fix" href="#/groups">去分组启用</a>' : '<i class="pl-fix pl-gap"></i>'}</div>`;
+    ${rightBtn}</span></div>`;
 }
 
 function museSysChip(kind, state, label) {
@@ -946,11 +974,17 @@ function vSystem() {
   const h = O.health, today = new Date().toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }), cur = O.episodes?.[0], ps = h.platforms || [];
   const dates = ps.filter(p => !p.disabled && p.day).map(p => p.day);
   const lastCheck = dates.sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true })).at(-1);
+  const groups = O.groups || [];
+  const groupedIds = new Set(groups.flatMap(g => (g.slots || []).map(s => s.targetId)));
+  const isGroupedMatrix = (p) => groups.length > 0 && MATRIX_PLATFORMS.has(p.basePlatform || String(p.id || '').split('@')[0]) && (groupedIds.has(p.id) || p.disabledByGroup);
+  const matrixRows = ps.filter(isGroupedMatrix);
+  const otherRows = ps.filter(p => !isGroupedMatrix(p));
+  const platRowsHtml = (matrixRows.length ? matrixSummaryRow(groups, matrixRows) : '') + otherRows.map(platformRow).join('');
   return `<div class="h1">系统</div><p class="lead">z家的运行情况与账号设置。</p>
   <div class="grid g4">${tile('守护进程', '运行中', '开机自启，崩溃自动拉起', 'good')}${tile('发布工程目录', h.nas ? '可读' : '读不到', h.nas ? '工程目录可读' : '取链接和封面会失败', h.nas ? 'good' : 'bad')}${tile('专用浏览器', h.chrome ? '在线' : '没开', '各平台的登录都在这里', h.chrome ? 'good' : 'bad')}${tile('平台登录', platformSummary(h), lastCheck ? `最近检查 ${esc(lastCheck)}${lastCheck === today ? '（今天）' : ''}` : '点击「检查」可查看账号登录状态', /掉线/.test(platformSummary(h)) ? 'bad' : '')}</div>
   ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
   <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
-    ${ps.map(platformRow).join('') || '<div class="empty">没有平台</div>'}</div>
+    ${platRowsHtml || '<div class="empty">没有平台</div>'}</div>
   ${D ? `<details id="douyin-account-settings" class="panel settings-panel" ${douyinDirty ? 'open' : ''}><summary>抖音多账号设置（${(D.douyinAccounts || []).length} 个）</summary>${douyinSettingsHTML(D)}</details>` : ''}
   ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
@@ -1081,7 +1115,7 @@ async function render(forceSettingsRender = false) {
   const xhsSettingsOpen = key === 'system' && $('#xhs-account-settings')?.open;
   // 整页重画时把同一个地址的视频节点原样搬回去：不然每次刷新（60 秒一次，后台有动作时 4 秒一次）播放器被拆掉重建，正在看的预览从头重下（11-30「预览特别卡」）
   const playing = new Map([...app.querySelectorAll('video[src]')].map(v => [v.getAttribute('src'), v]));
-  window.zjMotion?.snapshotRails(app);
+  globalThis.zjMotion?.snapshotRails(app);
   app.innerHTML = topbar(O, key) + body;
   for (const v of app.querySelectorAll('video[src]')) { const old = playing.get(v.getAttribute('src')); if (old) { v.replaceWith(old); playing.delete(v.getAttribute('src')); } }
   if (trendSettingsOpen && $('#trend-settings')) $('#trend-settings').open = true;
@@ -1092,7 +1126,7 @@ async function render(forceSettingsRender = false) {
   const pageRouteKey = 'p:' + (h.startsWith('#/ep/') ? h : key);
   const isRefresh = render._lastRoute === pageRouteKey;
   render._lastRoute = pageRouteKey;
-  window.zjMotion?.enhance(app, { routeKey: pageRouteKey, isRefresh });
+  globalThis.zjMotion?.enhance(app, { routeKey: pageRouteKey, isRefresh });
   if (fsDraft != null) { const wh = $('#fs-webhook'); if (wh) wh.value = fsDraft; }
   const anchor = h.startsWith('#/ep/') ? '' : h.slice(2).split('#')[1];
   if (anchor && anchorShown !== h) { const el = document.getElementById(anchor); if (el) { anchorShown = h; el.scrollIntoView({ block: 'start' }); } }
@@ -1530,10 +1564,10 @@ function rmRedraw() {
   if (!(location.hash || '').startsWith('#/remake') || !RM) return;
   const app = $('#app');
   const playing = new Map([...app.querySelectorAll('video[src]')].map(v => [v.getAttribute('src'), v]));
-  window.zjMotion?.snapshotRails(app);
+  globalThis.zjMotion?.snapshotRails(app);
   app.innerHTML = topbar(O, 'remake') + vRemake();
   for (const v of app.querySelectorAll('video[src]')) { const old = playing.get(v.getAttribute('src')); if (old) { v.replaceWith(old); playing.delete(v.getAttribute('src')); } }
-  window.zjMotion?.enhance(app, { routeKey: 'p:remake', isRefresh: true });
+  globalThis.zjMotion?.enhance(app, { routeKey: 'p:remake', isRefresh: true });
 }
 async function loadRemake() {
   const seq = ++rmReqSeq;

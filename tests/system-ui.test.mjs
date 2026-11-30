@@ -146,3 +146,41 @@ test('account edits use one atomic replacement request and no publisher platform
   assert.ok(!calls.some(([url]) => url === '/api/platform-toggle'));
   assert.equal(button.disabled, false);
 });
+
+test('System collapses grouped matrix accounts into one #/groups summary row and keeps single-account platforms', async () => {
+  const groupedOverview = {
+    health: {
+      nas: true, chrome: true, login: {},
+      platforms: [
+        { id: 'bilibili', basePlatform: 'bilibili', name: 'B站 · 借光', disabled: true, disabledByGroup: true },
+        { id: 'bilibili@hao2', basePlatform: 'bilibili', name: 'B站 · 号2', state: 'ok', day: '2026/11/30', canAct: true },
+        { id: 'douyin@jieguang', basePlatform: 'douyin', name: '抖音 · 借光', state: 'ok', day: '2026/11/30', canAct: true },
+        { id: 'douyin@extra', basePlatform: 'douyin', name: '抖音 · 未分组号', state: 'out', day: '2026/11/30', canAct: true },
+        { id: 'xhs', basePlatform: 'xhs', name: '小红书 · 借光', disabled: true, disabledByGroup: true },
+        { id: 'channels', name: '视频号', state: 'out', reason: '登录过期', day: '2026/11/30' },
+        { id: 'youtube', name: 'YouTube', disabled: true },
+      ],
+    },
+    groups: [
+      { id: 'jieguang', name: '借光组', slots: [{ targetId: 'douyin@jieguang' }, { targetId: 'xhs' }, { targetId: 'bilibili' }] },
+      { id: 'hao2', name: '小羽毛', slots: [{ targetId: 'bilibili@hao2' }] },
+    ],
+    siteOn: false, episodes: [], followers: [], actions: [], feed: [],
+  };
+  const { elements, run } = fixture(true, groupedOverview);
+  await run('load()');
+  const html = elements.get('#app').innerHTML;
+  assert.match(html, /2 家掉线/);
+  assert.match(html, /全部检查/);
+  assert.match(html, /矩阵账号（B站 \/ 抖音 \/ 小红书）/);
+  assert.match(html, /2 个分组 · 已启用 2 个（已登录 2） · 2 个未启用/);
+  assert.match(html, /<a class="btn pl-go" href="#\/groups">去分组管理<\/a>/);
+  assert.doesNotMatch(html, /aria-label="检查B站 · 号2"/);
+  assert.doesNotMatch(html, /aria-label="检查抖音 · 借光"/);
+  assert.match(html, /aria-label="检查抖音 · 未分组号"/);
+  assert.match(html, /aria-label="检查视频号"/);
+  assert.match(html, /aria-label="启用YouTube"/);
+  const css = source('mt.css');
+  assert.match(css, /\.pl-row \.pl-fix\{[^}]*width:auto/);
+  assert.match(css, /\.pl-row \.pl-go\{/);
+});
