@@ -1546,6 +1546,8 @@ const RM_ST = { pending: ['未开始', ''], running: ['在跑', 'run'], awaiting
 const RM_TASK = { pending: ['未开始', ''], running: ['在跑', 'run'], waiting: ['等你', 'wait'], done: ['跑完了', 'ok'], failed: ['失败', 'bad'] };
 const RM_REV_ST = { dispatching: ['转交中', 'run'], dispatched: ['已转交', 'run'], in_progress: ['处理中', 'run'], done: ['已完成', 'ok'], dispatch_failed: ['转交失败', 'bad'], failed: ['失败', 'bad'] };
 const rmDrafts = {};
+const rmVerSel = {};      // 同原片多版本卡片当前选中的版本 task.id
+const rmVideoQuality = {}; // 各版本当前播放器清晰度：'final' | 'hq'
 let rmReqSeq = 0;
 let rmGroupBy = 'group'; // 默认按发布账号分组；一键可切 'channel'（按来源频道）
 const rmCollapsed = {};
@@ -1553,6 +1555,32 @@ let rmMovedId = 0, rmMovedTimer = null;
 const RM_UNASSIGNED = '__unassigned__';
 const RM_NO_CHANNEL = '__nochannel__';
 const rmNormChKey = (s) => String(s || '').trim().replace(/^#+/, '').toLowerCase();
+function rmSourceKey(t) {
+  if (t?.sourceGroupKey) return t.sourceGroupKey;
+  const raw = String(t?.url || '').trim();
+  if (/^https?:\/\//i.test(raw)) return 'url:' + raw.replace(/#.*$/, '').replace(/\/+$/, '');
+  if (raw) return 'url:' + raw;
+  return 'task:' + (t?.id || '');
+}
+function rmGroupTasksBySource(tasks, sectionKey) {
+  const bySource = new Map();
+  for (const t of tasks) {
+    const sk = rmSourceKey(t);
+    let bucket = bySource.get(sk);
+    if (!bucket) {
+      bucket = { cardKey: `${sectionKey}::${sk}`, sourceKey: sk, versions: [] };
+      bySource.set(sk, bucket);
+    }
+    bucket.versions.push(t);
+  }
+  const cards = [];
+  for (const bucket of bySource.values()) {
+    const pickedId = rmVerSel[bucket.cardKey];
+    const active = bucket.versions.find(v => v.id === pickedId) || bucket.versions[0];
+    cards.push({ ...bucket, active });
+  }
+  return cards;
+}
 function rmDraftOf(t) {
   let d = rmDrafts[t.id];
   if (!d) {
@@ -1673,29 +1701,57 @@ function rmRevisionsHtml(t) {
   }).join('');
   return `<div class="rm-rev-box"><div class="rm-rev-head"><b>修改记录</b><span class="rm-pill">${list.length} 条</span></div><ol class="rm-timeline">${items}</ol></div>`;
 }
-function rmCard(t) {
+function rmCard(cardGroup) {
+  const versions = Array.isArray(cardGroup?.versions) ? cardGroup.versions : [cardGroup];
+  const cardKey = cardGroup?.cardKey || `single::${versions[0]?.id}`;
+  const t = cardGroup?.active || versions[0];
+  const isMulti = versions.length > 1;
   const [tl, tc] = RM_TASK[t.state] || [t.state, ''];
   const owner = t.owner || { display: 'AI', short: 'A', model: '', channel: '' };
   const cur = t.currentStage;
   const curSt = cur ? (RM_ST[cur.status] || [cur.status])[0] : '';
   const d = rmDraftOf(t);
-  const stepper = `<ol class="rm-steps">${t.stages.map((s, i) => {
-    const [l, c] = RM_ST[s.status] || [s.status, ''];
-    const targetCls = d.open && d.stage === s.key ? ' is-target' : '';
-    const tip = `${s.name}：${l}${s.actor ? ` · ${s.actor}` : ''}${s.model ? ` (${s.model})` : ''}${s.note ? `\n${s.note}` : ''}`;
-    return `<li class="rm-step ${c}${targetCls}" title="${esc(tip)}">
-      <span class="rm-dot">${s.status === 'completed' ? '✓' : i}</span><b>${esc(s.name)}</b><small>${esc(l)}</small>
-      <span class="rm-step-actor" title="${esc((s.actor || '') + (s.model ? ' · ' + s.model : ''))}">${esc(s.actor || owner.display)}</span>
-      <button type="button" class="rm-redo" data-rm-redo="${t.id}|${s.key}" title="就「${esc(s.name)}」提意见或重做">↻</button></li>`;
-  }).join('')}</ol>`;
+  const completedStagesCount = (t.stages || []).filter(s => s.status === 'completed' || s.status === 'awaiting_human' || s.status === 'running').length;
+  const showManualStrip = t.mode === 'manual' && completedStagesCount <= 3 && !(t.shots || []).length;
+  const stepper = showManualStrip
+    ? `<div class="rm-manual-bar"><span class="rm-manual-badge">非流水线复刻</span><span>成片已直接登记到复刻页，可播放预览；当前停在发布前，不自动发布</span></div>`
+    : `<ol class="rm-steps">${t.stages.map((s, i) => {
+      const [l, c] = RM_ST[s.status] || [s.status, ''];
+      const targetCls = d.open && d.stage === s.key ? ' is-target' : '';
+      const tip = `${s.name}：${l}${s.actor ? ` · ${s.actor}` : ''}${s.model ? ` (${s.model})` : ''}${s.note ? `\n${s.note}` : ''}`;
+      return `<li class="rm-step ${c}${targetCls}" title="${esc(tip)}">
+        <span class="rm-dot">${s.status === 'completed' ? '✓' : i}</span><b>${esc(s.name)}</b><small>${esc(l)}</small>
+        <span class="rm-step-actor" title="${esc((s.actor || '') + (s.model ? ' · ' + s.model : ''))}">${esc(s.actor || owner.display)}</span>
+        <button type="button" class="rm-redo" data-rm-redo="${t.id}|${s.key}" title="就「${esc(s.name)}」提意见或重做">↻</button></li>`;
+    }).join('')}</ol>`;
+  const verBar = isMulti ? `<div class="rm-ver-bar" role="tablist" aria-label="同一原片的复刻版本">
+    <div class="rm-ver-head">
+      <span class="rm-ver-title">同原片 · 共 <b>${versions.length}</b> 个版本</span>
+      <span class="rm-ver-hint">点版本切换查看并直接播对应成片</span>
+    </div>
+    <div class="rm-ver-tabs zj-rail" data-zj-rail="rm-ver-${t.id}">${versions.map(v => {
+      const [, vtc] = RM_TASK[v.state] || [v.state, ''];
+      const isOn = v.id === t.id;
+      const canPlay = !!(v.files?.final || v.files?.hq);
+      const vLabel = v.versionLabel || v.projectName || `#${v.id}`;
+      return `<button type="button" class="rm-ver-tab${isOn ? ' on' : ''}" role="tab" aria-selected="${isOn ? 'true' : 'false'}" data-rm-ver="${esc(cardKey)}|${v.id}" title="${esc(`${vLabel}（#${v.id} · ${when(v.updated_at || v.created_at)}）`)}">
+        <i class="rm-ver-dot ${vtc || ''}" aria-hidden="true"></i>
+        <span class="rm-ver-lbl">${esc(vLabel)}</span>
+        ${canPlay ? '<span class="rm-ver-play" title="有成片可播">▶</span>' : ''}
+        ${v.files?.hq ? '<span class="rm-ver-hd">1080p</span>' : ''}
+        ${v.mode === 'manual' ? '<span class="rm-ver-mode">手工</span>' : ''}
+      </button>`;
+    }).join('')}</div>
+  </div>` : '';
   const sum = t.qaSummary, pass = sum ? sum.pass.length : 0, total = t.shots.length;
+  const sheetsHtml = (t.files.compare || t.files.qa_sheet) ? `<div class="rm-sheets">${t.files.compare ? `<a href="${rmFile(t, 'compare')}" target="_blank" rel="noopener"><img src="${rmFile(t, 'compare')}" alt="原片对成片逐镜对照" loading="lazy"><span>原片对成片 · 逐镜</span></a>` : ''}
+      ${t.files.qa_sheet ? `<a href="${rmFile(t, 'qa_sheet')}" target="_blank" rel="noopener"><img src="${rmFile(t, 'qa_sheet')}" alt="质检表图" loading="lazy"><span>质检表图 · 每镜分数</span></a>` : ''}</div>` : '';
   const qa = total ? `<div class="rm-qa"><div class="rm-qa-head"><b>质检表</b><span class="rm-bar"><i style="width:${(pass / total * 100).toFixed(1)}%"></i></span><span>${pass}/${total} 镜自动通过 · 重抽 ${sum.rerolls_total} 次${sum.needs_human.length ? ` · <em class="bad">${sum.needs_human.length} 镜待你看</em>` : ''}</span></div>
     <div class="tw"><table class="rm-table"><thead><tr><th>镜</th><th>时间</th><th>结论</th><th>人脸</th><th>表情差</th><th>构图</th><th>重抽</th><th>不过原因</th><th>操作</th></tr></thead><tbody>
     ${t.shots.map(s => `<tr class="${s.verdict === 'pass' ? '' : 'bad'}"><td><b>${esc(s.id)}</b></td><td class="mono">${rmNum(s.start, 2)}–${rmNum(s.end, 2)}s</td><td><span class="rm-chip ${s.verdict === 'pass' ? 'ok' : 'wait'}">${s.verdict === 'pass' ? '通过' : '待你看'}</span></td>
       <td class="mono">${rmNum(s.face)}</td><td class="mono">${rmNum(s.expr, 2)}</td><td class="mono">${rmNum(s.comp, 2)}</td><td class="mono">${s.rerolls}</td><td>${s.reasons.map(r => esc(RM_REASON[r] || r)).join('、') || '—'}</td>
       <td><button type="button" class="rm-shot-edit" data-rm-editshot="${t.id}|${esc(s.id)}">提意见</button></td></tr>`).join('')}</tbody></table></div>
-    <div class="rm-sheets">${t.files.compare ? `<a href="${rmFile(t, 'compare')}" target="_blank" rel="noopener"><img src="${rmFile(t, 'compare')}" alt="原片对成片逐镜对照" loading="lazy"><span>原片对成片 · 逐镜</span></a>` : ''}
-      ${t.files.qa_sheet ? `<a href="${rmFile(t, 'qa_sheet')}" target="_blank" rel="noopener"><img src="${rmFile(t, 'qa_sheet')}" alt="质检表图" loading="lazy"><span>质检表图 · 每镜分数</span></a>` : ''}</div></div>` : '';
+    ${sheetsHtml}</div>` : (sheetsHtml ? `<div class="rm-qa">${sheetsHtml}</div>` : '');
   const pub = t.publish;
   const copy = pub ? Object.entries(pub.copy || {}).map(([k, c]) => `<div class="rm-copy"><span class="plat-tag">${esc(PLAT_NAME[k] || k)}</span><b>${esc(c.title)}</b><p>${esc(c.body)}</p><div class="rm-topics">${c.topics.map(x => `<span>#${esc(x)}</span>`).join('')}</div></div>`).join('') : '';
   const pubState = !pub ? '' : pub.episode ? `<div class="rm-ok">✅ 已进发布队列：<a href="/p#/ep/${encodeURIComponent(pub.episode)}">去这一期</a>，国内平台填完停在平台上等你点发布</div>`
@@ -1736,11 +1792,32 @@ function rmCard(t) {
   const fb = t.feedback ? `<div class="rm-fb"><b>发布后数据</b><div class="rm-days">${['1', '3', '7'].map(d => { const x = t.feedback.days[d]; return `<div class="rm-day ${x ? '' : 'off'}"><small>第 ${d} 天</small>${x ? `<strong>${bmNum(x.total.views)}</strong><span>播放 · 赞 ${bmNum(x.total.likes)} · 评 ${bmNum(x.total.comments)} · 藏 ${bmNum(x.total.favorites)}</span>
       <div class="rm-plats">${Object.entries(x.platforms).map(([p, m]) => `<span>${esc(PLAT_NAME[p] || p)} ${bmNum(m.views)}</span>`).join('')}</div>` : '<span>还没到</span>'}</div>`; }).join('')}</div>
       ${t.feedback.lessons.length ? `<ul class="rm-lessons">${t.feedback.lessons.map(l => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}</div>` : '';
-  return `<div class="panel rm-card${rmMovedId === t.id ? ' rm-just-moved' : ''}" id="rm-${t.id}">
+  const hasVideo = !!(t.files?.final || t.files?.hq);
+  const activeQuality = (rmVideoQuality[t.id] === 'hq' && t.files?.hq) ? 'hq' : (t.files?.final ? 'final' : 'hq');
+  const videoHtml = hasVideo ? `<div class="rm-video-wrap">
+    <video class="rm-video" src="${rmFile(t, activeQuality)}" controls playsinline preload="metadata" ${t.files.cover ? `poster="${rmFile(t, 'cover')}"` : ''}></video>
+    <div class="rm-video-bar">
+      <span class="rm-video-lbl">${esc(t.versionLabel || t.projectName || `#${t.id}`)}</span>
+      ${t.hasDistinctHq ? `<div class="rm-vq-seg" role="group" aria-label="清晰度切换">
+        <button type="button" class="rm-vq-btn${activeQuality === 'final' ? ' on' : ''}" data-rm-vq="${t.id}|final">预览版</button>
+        <button type="button" class="rm-vq-btn${activeQuality === 'hq' ? ' on' : ''}" data-rm-vq="${t.id}|hq">1080p 高清</button>
+      </div>` : (t.files.hq ? '<span class="rm-ver-hd">1080p</span>' : '')}
+    </div>
+  </div>` : '';
+  const titleHtml = (!t.isLocalSource && /^https?:\/\//i.test(t.url || ''))
+    ? `<a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>`
+    : `<span class="bm-title">${esc(t.title || t.projectName || `复刻任务 #${t.id}`)}</span>`;
+  return `<div class="panel rm-card${versions.some(v => v.id === rmMovedId) ? ' rm-just-moved' : ''}" id="rm-${t.id}" data-rm-card="${esc(cardKey)}">
     <div class="rm-head">
       <div class="rm-head-main">
-        <a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>
-        <div class="bm-meta">复刻任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''}</div>
+        <div class="rm-title-row">
+          ${titleHtml}
+          ${isMulti ? `<span class="rm-ver-cnt">共 ${versions.length} 版</span>` : ''}
+          ${t.isLocalSource ? '<span class="rm-pill">本机原片</span>' : ''}
+          ${t.mode === 'manual' ? '<span class="rm-pill">非流水线</span>' : ''}
+        </div>
+        <div class="bm-meta">版本「${esc(t.versionLabel || t.projectName)}」· 任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''}</div>
+        ${verBar}
         ${routeBar}
         <div class="rm-owner-bar">
           ${rmAvatar(owner)}
@@ -1760,9 +1837,9 @@ function rmCard(t) {
     <div class="rm-detail">${esc(t.running && t.stages.find(s => s.status === 'running')?.note ? `流水线在跑：${t.stages.find(s => s.status === 'running').note}` : t.detail || '')}</div>
     ${stepper}
     ${rmComposerHtml(t, d)}
+    ${hasVideo || pub ? `<div class="rm-pub${hasVideo ? '' : ' no-video'}">${videoHtml}
+      <div class="rm-pubside">${t.versionNote ? `<div class="rm-ver-note">${esc(t.versionNote)}</div>` : ''}${target}<b>${pub ? '发布素材' : '成片与归档'}</b>${pub ? copy : '<div class="fine">当前仅展示预览成片，未生成发布文案，也不会自动发布</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size || '1080p')}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">新窗口打开高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ' · 还没上云'}</div>` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
     ${rmRevisionsHtml(t)}
-    ${t.files.final || pub ? `<div class="rm-pub${t.files.final ? '' : ' no-video'}">${t.files.final ? `<video class="rm-video" src="${rmFile(t, 'final')}" controls playsinline preload="metadata" ${t.files.cover ? `poster="${rmFile(t, 'cover')}"` : ''}></video>` : ''}
-      <div class="rm-pubside">${target}<b>发布素材</b>${pub ? copy : '<div class="fine">剪辑完成后自动写标题、正文、话题，截封面</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size)}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">看高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ' · 还没上云'}</div>` : ''}<div class="rm-confirm-row">${pubState}</div></div></div>` : ''}
     ${qa}${fb}</div>`;
 }
 function rmBuildSections(tasks, groupDetails, mode) {
@@ -1862,6 +1939,8 @@ function vRemake() {
   const groupDetails = RM.groupDetails || RM.groups || [];
   const unassignedCount = tasks.filter(t => !t.group).length;
   const { sections, emptyGroups } = rmBuildSections(tasks, groupDetails, rmGroupBy);
+  for (const s of sections) s.cards = rmGroupTasksBySource(s.tasks, s.key);
+  const totalCards = sections.reduce((sum, s) => sum + s.cards.length, 0);
   const toolbar = `<div class="rm-viewbar">
     <div class="rm-viewbar-top">
       <div class="rm-seg" role="tablist" aria-label="复刻任务分组视角">
@@ -1869,12 +1948,12 @@ function vRemake() {
         <button type="button" class="rm-seg-btn${rmGroupBy === 'channel' ? ' on' : ''}" role="tab" aria-selected="${rmGroupBy === 'channel' ? 'true' : 'false'}" data-rm-groupby="channel">按来源频道</button>
       </div>
       <div class="rm-viewbar-stat">
-        <span>共 <b>${tasks.length}</b> 条复刻 · <b>${sections.length}</b> 个分组</span>
+        <span>${totalCards !== tasks.length ? `共 <b>${totalCards}</b> 条原片（<b>${tasks.length}</b> 个版本） · <b>${sections.length}</b> 个分组` : `共 <b>${tasks.length}</b> 条复刻 · <b>${sections.length}</b> 个分组`}</span>
         ${unassignedCount ? `<span class="rm-pending-badge">待指定 ${unassignedCount}</span>` : ''}
       </div>
       <a class="rm-cfg-link" href="/p#/groups">配置频道 → 账号映射 ›</a>
     </div>
-    ${sections.length > 1 ? `<div class="rm-jump-bar zj-rail" data-zj-rail="rm-jump">${sections.map(s => `<button type="button" class="rm-jump-pill${s.isPending ? ' pending' : ''}" data-rm-jump-grp="${esc(s.key)}|${esc(s.domId)}">${esc(s.title)}<i>${s.tasks.length}</i></button>`).join('')}</div>` : ''}
+    ${sections.length > 1 ? `<div class="rm-jump-bar zj-rail" data-zj-rail="rm-jump">${sections.map(s => `<button type="button" class="rm-jump-pill${s.isPending ? ' pending' : ''}" data-rm-jump-grp="${esc(s.key)}|${esc(s.domId)}">${esc(s.title)}<i>${s.cards.length}${s.tasks.length > s.cards.length ? `/${s.tasks.length}版` : ''}</i></button>`).join('')}</div>` : ''}
   </div>`;
   const sectionsHtml = sections.map(s => {
     const collapsed = !!rmCollapsed[s.key];
@@ -1904,10 +1983,10 @@ function vRemake() {
         <span class="rm-grp-caret" aria-hidden="true">${collapsed ? '▸' : '▾'}</span>
         <strong class="rm-grp-title">${esc(s.title)}</strong>
         ${s.topic ? `<span class="group-topic">${esc(s.topic)}</span>` : ''}
-        <span class="rm-grp-cnt">${s.tasks.length} 条</span>
+        <span class="rm-grp-cnt">${s.cards.length} 条原片${s.tasks.length > s.cards.length ? ` · ${s.tasks.length} 版` : ''}</span>
         <div class="rm-grp-meta">${subHtml}</div>
       </div>
-      ${collapsed ? '' : `<div class="rm-grp-body">${s.tasks.map(rmCard).join('')}</div>`}
+      ${collapsed ? '' : `<div class="rm-grp-body">${s.cards.map(rmCard).join('')}</div>`}
     </section>`;
   }).join('');
   const emptyFooter = rmGroupBy === 'group' && emptyGroups.length
@@ -1995,6 +2074,25 @@ async function rmSubmitFeedback(taskId) {
   }
 }
 document.addEventListener('click', async (e) => {
+  const vb = e.target.closest?.('[data-rm-ver]');
+  if (vb) {
+    const raw = vb.dataset.rmVer || '';
+    const sep = raw.lastIndexOf('|');
+    if (sep > 0) {
+      const ckey = raw.slice(0, sep), vid = +raw.slice(sep + 1);
+      if (vid && rmVerSel[ckey] !== vid) { rmVerSel[ckey] = vid; rmRedraw(); }
+    }
+    return;
+  }
+  const vq = e.target.closest?.('[data-rm-vq]');
+  if (vq) {
+    const [tid, q] = (vq.dataset.rmVq || '').split('|');
+    if (tid && (q === 'final' || q === 'hq')) {
+      rmVideoQuality[+tid] = q;
+      rmRedraw();
+    }
+    return;
+  }
   const gb = e.target.closest?.('[data-rm-groupby]');
   if (gb) {
     const next = gb.dataset.rmGroupby;
@@ -2017,7 +2115,19 @@ document.addEventListener('click', async (e) => {
   }
   const b = e.target.closest?.('[data-rm-create],[data-rm-open],[data-rm-close],[data-rm-redo],[data-rm-editshot],[data-rm-shot],[data-rm-delref],[data-rm-send],[data-rm-direct],[data-rm-confirm],[data-rm-goto]');
   if (!b) return;
-  if (b.dataset.rmGoto) { e.preventDefault(); location.hash = '#/remake'; setTimeout(() => document.getElementById('rm-' + b.dataset.rmGoto)?.scrollIntoView({ behavior: 'smooth' }), 300); return; }
+  if (b.dataset.rmGoto) {
+    e.preventDefault();
+    const targetId = +b.dataset.rmGoto;
+    const targetTask = (RM?.tasks || []).find(x => x.id === targetId);
+    if (targetTask) {
+      const grpSecKey = rmGroupBy === 'channel' ? `channel:${targetTask.sourceChannel || RM_NO_CHANNEL}` : `group:${targetTask.group || RM_UNASSIGNED}`;
+      rmVerSel[`${grpSecKey}::${rmSourceKey(targetTask)}`] = targetId;
+      delete rmCollapsed[grpSecKey];
+    }
+    location.hash = '#/remake';
+    setTimeout(() => document.getElementById('rm-' + targetId)?.scrollIntoView({ behavior: 'smooth' }), 300);
+    return;
+  }
   if (b.dataset.rmOpen) {
     const id = +b.dataset.rmOpen, t = (RM?.tasks || []).find(x => x.id === id);
     if (!t) return;

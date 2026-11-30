@@ -300,11 +300,45 @@ const python = () => opt().python || '/Users/xinyangzhai/agents-demo/notes/remak
 const template = () => path.resolve(ROOT, opt().template || 'pipeline/projects/blackcat-1129.json');
 const tasksDir = () => path.resolve(opt().root || path.join(path.dirname(path.resolve(process.env.MAITIAN_DB || path.join(ROOT, 'data/hub.db'))), 'autoremake'));
 
-db.exec(`CREATE TABLE IF NOT EXISTS autoremake_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT UNIQUE, title TEXT, platform TEXT, post_id TEXT, project TEXT,
+db.exec(`CREATE TABLE IF NOT EXISTS autoremake_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, title TEXT, platform TEXT, post_id TEXT, project TEXT UNIQUE,
   state TEXT, detail TEXT, created_at TEXT, updated_at TEXT);
 CREATE TABLE IF NOT EXISTS autoremake_feedback (task_id INTEGER, age INTEGER, platform TEXT, views INTEGER, likes INTEGER, comments INTEGER, favorites INTEGER, shares INTEGER,
   episode_id TEXT, collected_at TEXT, PRIMARY KEY (task_id, age, platform));`);
-db.prepare(`UPDATE autoremake_tasks SET state='failed', detail='z家 重启打断了，点「继续跑」接着跑' WHERE state='running'`).run();
+
+// 老库迁移：早期版本把 url 设为 UNIQUE，导致同一原片的新版本被 INSERT OR IGNORE 静默丢掉；迁移为按 project 唯一、url 建普通索引
+function migrateAutoremakeTasksSchema() {
+  const indexes = db.prepare("PRAGMA index_list('autoremake_tasks')").all();
+  let urlUnique = false;
+  let projectUnique = false;
+  for (const idx of indexes) {
+    if (!idx.unique) continue;
+    const cols = db.prepare(`PRAGMA index_info(${JSON.stringify(idx.name)})`).all().map(c => c.name);
+    if (cols.length === 1 && cols[0] === 'url') urlUnique = true;
+    if (cols.length === 1 && cols[0] === 'project') projectUnique = true;
+  }
+  if (!urlUnique && projectUnique) {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_autoremake_tasks_url ON autoremake_tasks(url)');
+    return;
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    db.exec(`CREATE TABLE autoremake_tasks_v2 (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT, title TEXT, platform TEXT, post_id TEXT, project TEXT UNIQUE,
+      state TEXT, detail TEXT, created_at TEXT, updated_at TEXT)`);
+    db.exec(`INSERT INTO autoremake_tasks_v2 (id, url, title, platform, post_id, project, state, detail, created_at, updated_at)
+      SELECT id, url, title, platform, post_id, project, state, detail, created_at, updated_at FROM autoremake_tasks`);
+    db.exec('DROP TABLE autoremake_tasks');
+    db.exec('ALTER TABLE autoremake_tasks_v2 RENAME TO autoremake_tasks');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_autoremake_tasks_url ON autoremake_tasks(url)');
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw e;
+  }
+}
+migrateAutoremakeTasksSchema();
+if (process.env.MAITIAN_NO_RESET_RUNNING !== '1') {
+  db.prepare(`UPDATE autoremake_tasks SET state='failed', detail='z家 重启打断了，点「继续跑」接着跑' WHERE state='running'`).run();
+}
 
 const nowIso = () => new Date().toISOString();
 const readJ = (f, d = null) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
@@ -321,9 +355,31 @@ const children = new Map();
 export function stopAll(signal = 'SIGTERM') { for (const c of children.values()) { try { c.kill(signal); } catch {} } }
 process.on('exit', () => stopAll());   // hub.mjs 的 shutdown 最后走 process.exit
 
+export function normalizeSourceGroupKey(url = '', proj = {}, fallbackId = '') {
+  const explicitKey = String(proj?.source?.group_key || '').trim();
+  if (explicitKey) return explicitKey;
+  const rawUrl = String(proj?.source?.url || url || '').trim();
+  if (/^https?:\/\//i.test(rawUrl)) {
+    try {
+      const u = new URL(rawUrl);
+      u.hash = '';
+      const cleanPath = u.pathname.length > 1 ? u.pathname.replace(/\/+$/, '') : u.pathname;
+      return `url:${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${cleanPath}${u.search}`;
+    } catch {
+      return `url:${rawUrl.replace(/\/+$/, '')}`;
+    }
+  }
+  if (/^file:\/\//i.test(rawUrl)) {
+    return `file:${path.resolve(rawUrl.slice('file://'.length))}`;
+  }
+  const rawVideo = String(proj?.source?.video || '').trim();
+  if (rawVideo) return `file:${path.resolve(rawVideo)}`;
+  return fallbackId ? `task:${fallbackId}` : '';
+}
+
 // 按 state.json 各环真实状态与退出码推导任务状态：只有全部 8 环 completed 才算 done（跑完了），
 // 若退出码 0 但全部环仍为 pending（例如假桩或空跑退出），标成 pending（未开始）而不是误报「跑完了」
-export function deriveTaskState(st = {}, exitCode = 0) {
+export function deriveTaskState(st = {}, exitCode = 0, { hasVideo = false, mode = 'pipeline' } = {}) {
   const entries = STAGES.map(([k, name]) => ({
     key: k,
     name,
@@ -332,6 +388,7 @@ export function deriveTaskState(st = {}, exitCode = 0) {
   }));
   const failedStage = entries.find(s => s.status === 'failed');
   const waitingStage = entries.find(s => s.status === 'awaiting_human');
+  const runningStage = entries.find(s => s.status === 'running');
   if (exitCode !== 0) {
     const [state, what] = EXIT[exitCode] || ['failed', `退出码 ${exitCode}`];
     const at = failedStage || waitingStage;
@@ -339,6 +396,9 @@ export function deriveTaskState(st = {}, exitCode = 0) {
   }
   if (failedStage) {
     return { state: 'failed', detail: `有一环失败了：${failedStage.name}——${failedStage.note || failedStage.status}` };
+  }
+  if (runningStage) {
+    return { state: 'running', detail: `流水线在跑：${runningStage.name}${runningStage.note ? `——${runningStage.note}` : ''}` };
   }
   if (waitingStage) {
     return { state: 'waiting', detail: `等你：${waitingStage.name}——${waitingStage.note || waitingStage.status}` };
@@ -350,6 +410,9 @@ export function deriveTaskState(st = {}, exitCode = 0) {
   if (completedCount > 0) {
     return { state: 'waiting', detail: `已完成 ${completedCount}/${STAGES.length} 环，点「继续跑」接着跑` };
   }
+  if (mode === 'manual' && hasVideo) {
+    return { state: 'waiting', detail: '成片已登记（非流水线），可直接在复刻页预览' };
+  }
   return { state: 'pending', detail: '还没开始跑（各环仍未开始），点「继续跑」启动' };
 }
 
@@ -358,22 +421,26 @@ export function createTask({
   url, title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null,
   group = '', sourceChannel = '', source_channel = '', channel = '',
   sourceSession = '', source_session = '', session = '', topic = '', topics = null,
+  newVersion = false, versionLabel = '', versionNote = '',
 }, deps = {}) {
   url = String(url || '').trim();
   if (!/^https?:\/\//.test(url)) throw new Error('要一条作品链接');
-  const old = db.prepare('SELECT * FROM autoremake_tasks WHERE url=?').get(url);
-  if (old) {
-    const oldPj = projOf(old);
-    const oldSrc = resolveTaskSource(oldPj, config);
-    return {
-      ...old,
-      group: oldPj.publish?.group || null,
-      groupSource: oldPj.publish?.group_source || '',
-      groupMatched: oldPj.publish?.group_matched || '',
-      sourceChannel: oldSrc.sourceChannel,
-      sourceSession: oldSrc.sourceSession,
-      existed: true,
-    };
+  const allowNewVersion = deps.newVersion === true || Boolean(newVersion);
+  if (!allowNewVersion) {
+    const old = db.prepare('SELECT * FROM autoremake_tasks WHERE url=? ORDER BY id DESC').get(url);
+    if (old) {
+      const oldPj = projOf(old);
+      const oldSrc = resolveTaskSource(oldPj, config);
+      return {
+        ...old,
+        group: oldPj.publish?.group || null,
+        groupSource: oldPj.publish?.group_source || '',
+        groupMatched: oldPj.publish?.group_matched || '',
+        sourceChannel: oldSrc.sourceChannel,
+        sourceSession: oldSrc.sourceSession,
+        existed: true,
+      };
+    }
   }
   const tpl = readJ(template());
   if (!tpl) throw new Error('读不到复刻模板项目：' + template());
@@ -433,6 +500,8 @@ export function createTask({
     ...(cleanTopics.length ? { topics: cleanTopics } : {}),
   };
   const project = { ...keep, name, workdir: dir,
+    ...(String(versionLabel || '').trim() ? { version_label: String(versionLabel).trim() } : {}),
+    ...(String(versionNote || '').trim() ? { version_note: String(versionNote).trim() } : {}),
     owner: {
       project: ownerCfg.project,
       display: ownerCfg.display,
@@ -458,17 +527,263 @@ export function createTask({
   };
 }
 
-// 登记一个已经在命令行跑过的项目（例如第一期黑猫），不重跑
-export function adoptTask(projectFile) {
-  const file = path.resolve(projectFile), pj = readJ(file);
+const VALID_TASK_STATES = new Set(['pending', 'running', 'waiting', 'done', 'failed']);
+
+function applyProjectMetaPatch(pj, opts = {}, cfg = config) {
+  const next = {
+    ...pj,
+    source: { ...(pj.source || {}) },
+    publish: { ...(pj.publish || {}) },
+  };
+  let changed = false;
+  const rawInputSession = String(opts.sourceSession || opts.source_session || opts.session || (opts.lead && typeof opts.lead === 'object' ? opts.lead.session : '') || '').trim();
+  const resolvedSession = rawInputSession ? resolveParentSession(rawInputSession, cfg) : '';
+  const rawChannel = String(opts.sourceChannel || opts.source_channel || opts.channel || (opts.lead && typeof opts.lead === 'object' ? opts.lead.channel : '') || '').trim();
+  const resolvedChannel = (rawChannel || resolvedSession) ? formatSourceChannel(rawChannel, resolvedSession, cfg) : '';
+  const cleanTopics = normalizeGroupRuleList(opts.topics ?? opts.topic, 'topic');
+  const cleanTopic = String(opts.topic || '').trim() || cleanTopics.join('、');
+
+  if (resolvedChannel && (!next.source.channel || opts.forceChannel)) {
+    next.source.channel = resolvedChannel;
+    changed = true;
+  }
+  if (resolvedSession && (!next.source.session || opts.forceChannel)) {
+    next.source.session = resolvedSession;
+    if (rawInputSession && rawInputSession !== resolvedSession) next.source.workspace_session = rawInputSession;
+    changed = true;
+  }
+  if (cleanTopic && !next.source.topic) {
+    next.source.topic = cleanTopic;
+    changed = true;
+  }
+  if (cleanTopics.length && !(next.source.topics || []).length) {
+    next.source.topics = cleanTopics;
+    changed = true;
+  }
+  if (opts.versionLabel && String(opts.versionLabel).trim() && next.version_label !== String(opts.versionLabel).trim()) {
+    next.version_label = String(opts.versionLabel).trim();
+    changed = true;
+  }
+  if (opts.versionNote && String(opts.versionNote).trim() && next.version_note !== String(opts.versionNote).trim()) {
+    next.version_note = String(opts.versionNote).trim();
+    changed = true;
+  }
+  if (opts.outputs && typeof opts.outputs === 'object') {
+    const nextOutputs = { ...(next.outputs || {}) };
+    for (const [k, v] of Object.entries(opts.outputs)) {
+      if (v === undefined || v === null || v === '') continue;
+      const val = k === 'cloud_hq' ? String(v).trim() : path.resolve(String(v));
+      if (nextOutputs[k] !== val) {
+        nextOutputs[k] = val;
+        changed = true;
+      }
+    }
+    if (Object.keys(nextOutputs).length) next.outputs = nextOutputs;
+  }
+  if (opts.lead && (!next.owner?.project || opts.forceLead)) {
+    const leadObj = typeof opts.lead === 'object'
+      ? { ...botProfile(opts.lead.project || cfg.discord?.project || 'cjiang', rolesCache.map, opts.lead), session: opts.lead.session || '', channel: opts.lead.channel || '' }
+      : { ...botProfile(String(opts.lead).trim(), rolesCache.map), session: '', channel: '' };
+    next.owner = {
+      ...(next.owner || {}),
+      project: leadObj.project,
+      display: leadObj.display,
+      model: leadObj.model,
+      session: resolvedSession || leadObj.session || next.owner?.session || '',
+      channel: resolvedChannel || leadObj.channel || next.owner?.channel || '',
+    };
+    changed = true;
+  }
+
+  const cleanGroupSpec = String(opts.group || '').trim();
+  if (cleanGroupSpec) {
+    const g = resolveGroup(cfg, cleanGroupSpec);
+    if (next.publish.group !== g.id) {
+      next.publish.group = g.id;
+      next.publish.group_source = 'explicit';
+      next.publish.group_matched = g.name;
+      changed = true;
+    }
+  } else if (!next.publish.group && opts.autoGroup !== false) {
+    const srcNow = resolveTaskSource(next, cfg);
+    if (srcNow.sourceChannel || srcNow.sourceSession || srcNow.sourceTopic || srcNow.sourceTopics.length) {
+      const hit = matchDefaultGroup(cfg, {
+        channel: srcNow.sourceChannel,
+        session: srcNow.sourceSession,
+        topic: srcNow.sourceTopic,
+        topics: srcNow.sourceTopics,
+        title: String(opts.title || next.source?.title || next.name || ''),
+        why: String(next.source?.why || ''),
+      }, channelLabelMap(cfg));
+      if (hit) {
+        next.publish.group = hit.group.id;
+        next.publish.group_source = hit.matchedBy === 'channel' ? 'auto_channel' : 'auto_topic';
+        next.publish.group_matched = hit.matchedValue;
+        changed = true;
+      }
+    }
+  }
+  return { next, changed };
+}
+
+// 登记或同步一个命令行/流水线复刻项目：按 project.json 路径区分（同一原片多版本不互相覆盖），不重跑
+export function adoptTask(projectFile, opts = {}) {
+  const file = path.resolve(projectFile);
+  let pj = readJ(file);
   if (!pj?.workdir) throw new Error('不是流水线项目：' + file);
+  const hasMetaOpts = !!(opts && typeof opts === 'object' && Object.keys(opts).some(k =>
+    ['sourceChannel', 'source_channel', 'channel', 'sourceSession', 'source_session', 'session',
+      'topic', 'topics', 'group', 'lead', 'versionLabel', 'versionNote', 'outputs', 'autoGroup'].includes(k)));
+  if (hasMetaOpts) {
+    const patched = applyProjectMetaPatch(pj, opts, config);
+    if (patched.changed) {
+      writeJ(file, patched.next);
+      pj = patched.next;
+    }
+  }
   const brief = readJ(path.join(pj.workdir, 'artifacts', 'research_brief.json'), {}) || {};
-  const url = pj.source?.url || brief.url || 'file://' + file;
+  const rawUrl = String(pj.source?.url || brief.url || '').trim();
+  const rawVideo = String(pj.source?.video || brief.video || '').trim();
+  const url = rawUrl || (rawVideo ? 'file://' + path.resolve(rawVideo) : 'file://' + file);
   const st = readJ(path.join(pj.workdir, 'artifacts', 'state.json'), {}).stages || {};
-  const derived = deriveTaskState(st, 0);
-  db.prepare('INSERT OR IGNORE INTO autoremake_tasks (url, title, platform, project, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(url, brief.title || pj.source?.why || pj.name, pj.source?.platform || null, file, derived.state, derived.detail, nowIso(), nowIso());
-  return db.prepare('SELECT * FROM autoremake_tasks WHERE url=?').get(url);
+  const tempRow = { project: file };
+  const hasVideo = !!(resolveOutputFile(pj, 'final') || resolveOutputFile(pj, 'hq'));
+  const derived = deriveTaskState(st, 0, { hasVideo, mode: pj.mode || 'pipeline' });
+  const nextState = VALID_TASK_STATES.has(opts?.state) ? opts.state : derived.state;
+  const nextDetail = String(opts?.detail || '').trim() || derived.detail;
+  const computedTitle = String(opts?.title || pj.source?.title || brief.title || pj.title || pj.source?.why || pj.name || path.basename(file, '.json')).trim();
+  const platform = pj.source?.platform || brief.platform || null;
+  const postId = pj.source?.post_id || brief.post_id || null;
+
+  let existing = db.prepare('SELECT * FROM autoremake_tasks WHERE project=?').get(file);
+  let existed = false;
+  let id;
+  if (existing) {
+    existed = true;
+    id = existing.id;
+    const finalTitle = opts?.title ? computedTitle : (existing.title || computedTitle);
+    db.prepare('UPDATE autoremake_tasks SET url=?, title=?, platform=?, post_id=?, state=?, detail=?, updated_at=? WHERE id=?')
+      .run(url, finalTitle, platform ?? existing.platform, postId ?? existing.post_id, nextState, nextDetail, nowIso(), id);
+  } else {
+    const r = db.prepare('INSERT INTO autoremake_tasks (url, title, platform, post_id, project, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(url, computedTitle, platform, postId, file, nextState, nextDetail, nowIso(), nowIso());
+    id = Number(r.lastInsertRowid);
+  }
+  const row = getRow(id);
+  const srcInfo = resolveTaskSource(pj, config);
+  return {
+    ...row,
+    existed,
+    group: pj.publish?.group || null,
+    groupSource: pj.publish?.group_source || '',
+    groupMatched: pj.publish?.group_matched || '',
+    sourceChannel: srcInfo.sourceChannel,
+    sourceSession: srcInfo.sourceSession,
+  };
+}
+
+function safeSlug(s = '') {
+  const cleaned = String(s || '').trim().toLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 64);
+  return cleaned || `manual-${Date.now()}`;
+}
+
+// 非流水线复刻登记入口：为未走 pipeline/autoremake 的复刻生成轻量 project.json 并登记进 z家「复刻」页，不重跑、不发布
+export function registerRemake({
+  name = '', url = '', sourceVideo = '', video = '', hqVideo = '', cloudHq = '',
+  cover = '', compare = '', qaSheet = '',
+  title = '', versionLabel = '', versionNote = '', why = '',
+  platform = null, postId = null,
+  sourceChannel = '', source_channel = '', channel = '',
+  sourceSession = '', source_session = '', session = '',
+  topic = '', topics = null, group = '', lead = null,
+  workdir = '', projectFile = '', state = '', detail = '',
+} = {}) {
+  const finalPath = video ? path.resolve(String(video)) : '';
+  const hqPath = hqVideo ? path.resolve(String(hqVideo)) : '';
+  if (!finalPath && !hqPath) throw new Error('非流水线复刻登记至少需要一个成片文件（--video 或 --hq）');
+  if (finalPath && !fs.existsSync(finalPath)) throw new Error('找不到成片文件：' + finalPath);
+  if (hqPath && !fs.existsSync(hqPath)) throw new Error('找不到高清成片文件：' + hqPath);
+
+  const coverPath = cover ? path.resolve(String(cover)) : '';
+  const comparePath = compare ? path.resolve(String(compare)) : '';
+  const qaSheetPath = qaSheet ? path.resolve(String(qaSheet)) : '';
+  const srcVideoPath = sourceVideo ? path.resolve(String(sourceVideo)) : '';
+
+  const slug = safeSlug(name || title || path.basename(finalPath || hqPath, path.extname(finalPath || hqPath)));
+  const resolvedProjectFile = projectFile
+    ? path.resolve(String(projectFile))
+    : path.join(workdir ? path.resolve(String(workdir)) : path.join(tasksDir(), `manual-${slug}`), 'project.json');
+  const existingPj = readJ(resolvedProjectFile, null) || {};
+  const resolvedWorkdir = workdir
+    ? path.resolve(String(workdir))
+    : (existingPj.workdir ? path.resolve(existingPj.workdir) : path.dirname(resolvedProjectFile));
+
+  fs.mkdirSync(path.join(resolvedWorkdir, 'artifacts'), { recursive: true });
+  const basePj = {
+    ...existingPj,
+    name: String(name || existingPj.name || slug).trim(),
+    workdir: resolvedWorkdir,
+    mode: existingPj.mode || 'manual',
+    ...(String(title || '').trim() ? { title: String(title).trim() } : {}),
+    ...(String(versionLabel || '').trim() ? { version_label: String(versionLabel).trim() } : {}),
+    ...(String(versionNote || '').trim() ? { version_note: String(versionNote).trim() } : {}),
+    source: {
+      ...(existingPj.source || {}),
+      ...(String(url || '').trim() ? { url: String(url).trim() } : {}),
+      ...(srcVideoPath ? { video: srcVideoPath } : {}),
+      ...(String(title || '').trim() ? { title: String(title).trim() } : {}),
+      ...(platform ? { platform } : {}),
+      ...(postId ? { post_id: postId } : {}),
+      ...(String(why || versionNote || '').trim() ? { why: String(why || versionNote).trim() } : {}),
+      picked_by: existingPj.source?.picked_by || 'manual',
+    },
+    outputs: {
+      ...(existingPj.outputs || {}),
+      ...(finalPath ? { final: finalPath } : {}),
+      ...(hqPath ? { hq: hqPath } : {}),
+      ...(String(cloudHq || '').trim() ? { cloud_hq: String(cloudHq).trim() } : {}),
+      ...(coverPath && fs.existsSync(coverPath) ? { cover: coverPath } : {}),
+      ...(comparePath && fs.existsSync(comparePath) ? { compare: comparePath } : {}),
+      ...(qaSheetPath && fs.existsSync(qaSheetPath) ? { qa_sheet: qaSheetPath } : {}),
+    },
+    publish: { ...(existingPj.publish || {}) },
+  };
+  writeJ(resolvedProjectFile, basePj);
+
+  const stateFile = path.join(resolvedWorkdir, 'artifacts', 'state.json');
+  if (!fs.existsSync(stateFile)) {
+    const ts = nowIso();
+    writeJ(stateFile, {
+      project: basePj.name,
+      stages: {
+        source: { status: 'completed', note: '非流水线复刻已登记', updated: ts, actor: '手工 / 脚本复刻', model: '' },
+        edit: { status: 'completed', note: '成片已就绪', updated: ts, actor: '手工 / 脚本剪辑', model: '' },
+        publish: { status: 'awaiting_human', note: '成片已就绪，停在发布前等待审看', updated: ts, actor: 'z家 复刻展示', model: '' },
+      },
+    });
+  }
+
+  return adoptTask(resolvedProjectFile, {
+    title,
+    versionLabel,
+    versionNote,
+    sourceChannel,
+    source_channel,
+    channel,
+    sourceSession,
+    source_session,
+    session,
+    topic,
+    topics,
+    group,
+    lead,
+    state,
+    detail: detail || (hqPath ? '非流水线成片与 1080p 高清版已登记，可直接播放（未发布）' : '非流水线成片已登记，可直接播放（未发布）'),
+    autoGroup: true,
+  });
 }
 
 // 后台跑流水线（从断点续跑）；extra 例如 ['--redo','qa']
@@ -843,6 +1158,43 @@ export function updateRevisionResult({ id, revId, status = 'done', version = '',
 // ---------- 页面 ----------
 const FILES = { qa_sheet: ['artifacts/qa_sheet.jpg', 'image/jpeg'], compare: ['artifacts/compare_sheet.jpg', 'image/jpeg'],
   final: ['assets/render/final.mp4', 'video/mp4'], hq: ['assets/render/final_1080.mp4', 'video/mp4'], cover: [null, 'image/png'] };   // hq 同 pipeline/autoremake/hq.py HQ_WIDTH   // 封面在发布工程目录里，路径照 publish_plan.cover
+function resolveOutputFile(proj, f) {
+  const wd = proj?.workdir || '';
+  const art = wd ? path.join(wd, 'artifacts') : '';
+  const pickExisting = (...candidates) => {
+    for (const c of candidates) {
+      if (c && fs.existsSync(c)) return c;
+    }
+    return null;
+  };
+  if (f === 'cover') {
+    return pickExisting(proj?.outputs?.cover, art && readJ(path.join(art, 'publish_plan.json'))?.cover);
+  }
+  if (f === 'hq') {
+    return pickExisting(
+      proj?.outputs?.hq,
+      art && readJ(path.join(art, 'hq_report.json'))?.hq,
+      wd && path.join(wd, FILES.hq[0]),
+    );
+  }
+  if (f === 'final') {
+    return pickExisting(
+      proj?.outputs?.final,
+      art && readJ(path.join(art, 'render_report.json'))?.final,
+      wd && path.join(wd, FILES.final[0]),
+      proj?.outputs?.hq,
+      art && readJ(path.join(art, 'hq_report.json'))?.hq,
+      wd && path.join(wd, FILES.hq[0]),
+    );
+  }
+  if (f === 'compare') {
+    return pickExisting(proj?.outputs?.compare, wd && path.join(wd, FILES.compare[0]));
+  }
+  if (f === 'qa_sheet') {
+    return pickExisting(proj?.outputs?.qa_sheet, wd && path.join(wd, FILES.qa_sheet[0]));
+  }
+  return null;
+}
 export function taskFile(id, f, refId = '') {
   const row = getRow(id);
   if (!row) return null;
@@ -860,7 +1212,7 @@ export function taskFile(id, f, refId = '') {
   const file = fileOf(row, f);
   return file && fs.existsSync(file) ? { file, type: spec[1] } : null;
 }
-const fileOf = (row, f) => f === 'cover' ? readJ(path.join(artOf(row), 'publish_plan.json'))?.cover : path.join(projOf(row).workdir || '', FILES[f][0]);
+const fileOf = (row, f) => resolveOutputFile(projOf(row), f);
 function view(row, liveRoles = rolesCache.map) {
   const proj = projOf(row), art = artOf(row), st = readJ(path.join(art, 'state.json'), {}).stages || {};
   const qa = readJ(path.join(art, 'qa_report.json')), plan = readJ(path.join(art, 'production_plan.json'));
@@ -891,11 +1243,30 @@ function view(row, liveRoles = rolesCache.map) {
     })),
   })).reverse();
   // 有这个文件就给修改时间当版本号：页面地址带上它，文件没变浏览器就用缓存，变了换地址重取
-  const has = (f) => { const x = fileOf(row, f); return !!x && fs.existsSync(x) && Math.floor(fs.statSync(x).mtimeMs); };
+  const resolvedFiles = Object.fromEntries(Object.keys(FILES).map(f => [f, fileOf(row, f)]));
+  const files = Object.fromEntries(Object.keys(FILES).map(f => {
+    const x = resolvedFiles[f];
+    return [f, !!x && fs.existsSync(x) && Math.floor(fs.statSync(x).mtimeMs)];
+  }));
+  const hasDistinctHq = !!(resolvedFiles.final && resolvedFiles.hq && path.resolve(resolvedFiles.final) !== path.resolve(resolvedFiles.hq));
   const srcInfo = resolveTaskSource(proj, config);
   const activeGroupId = proj.publish?.group || null;
   const grpDetail = activeGroupId ? groupTargetsDetailed().find(g => g.id === activeGroupId) : null;
-  return { ...row, running: jobs.has(row.id),
+  const cloudHq = (hq?.cloud && hq?.hq ? hq.cloud[hq.hq] : null) || proj.outputs?.cloud_hq || null;
+  const hqInfo = hq?.final_sha && pub?.final_sha === hq.final_sha
+    ? { size: hq.size, cloud: hq.cloud ? hq.cloud[hq.hq] : null }
+    : (files.hq || cloudHq ? { size: proj.outputs?.hq_size || '1080p', cloud: cloudHq } : null);
+  const runningNow = jobs.has(row.id) || row.state === 'running';
+  const projectName = String(proj.name || path.basename(row.project || '', '.json') || `remake-${row.id}`);
+  const versionLabel = String(proj.version_label || proj.version || projectName).trim();
+  const versionNote = String(proj.version_note || '').trim();
+  return { ...row, running: runningNow,
+    projectName,
+    versionLabel,
+    versionNote,
+    mode: proj.mode || 'pipeline',
+    sourceGroupKey: normalizeSourceGroupKey(row.url, proj, row.id),
+    isLocalSource: !/^https?:\/\//i.test(row.url || ''),
     owner,
     sourceChannel: srcInfo.sourceChannel,
     sourceSession: srcInfo.sourceSession,
@@ -910,9 +1281,10 @@ function view(row, liveRoles = rolesCache.map) {
     publish: pub?.final_sha ? { copy: pub.copy, platforms: pub.platforms, group: pub.group || null, status: pub.status, episode: log?.episode_id || null,
       confirmed: confirm?.final_sha === pub.final_sha && confirm?.group && confirm.group === proj.publish?.group ? confirm : null } : null,
     group: activeGroupId,
-    hq: hq?.final_sha && pub?.final_sha === hq.final_sha ? { size: hq.size, cloud: hq.cloud ? hq.cloud[hq.hq] : null } : null,
+    hq: hqInfo,
+    hasDistinctHq,
     feedback: fb?.days && Object.keys(fb.days).length ? { days: fb.days, lessons: fb.lessons || [] } : null,
-    files: Object.fromEntries(Object.keys(FILES).map(f => [f, has(f)])) };
+    files };
 }
 export function tasksView(liveRoles = rolesCache.map) {
   const details = groupTargetsDetailed();

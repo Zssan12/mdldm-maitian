@@ -901,10 +901,128 @@ try {
     if (args[1] && !args[1].startsWith('--')) { const r = planDir(path.resolve(args[1])); console.log(r ? `已登记计划：${r}` : '这一期已经登记过了'); }
     else { const n = scanPlans(); console.log(`扫描完成，新登记 ${n.length} 期${n.length ? '：' + n.join('、') : ''}`); }
   }
-  else if (cmd === 'remake-adopt') { const t = (await import('./autoremake.mjs')).adoptTask(args[1] || ''); console.log(`已登记复刻任务 #${t.id}：${t.title}`); }   // 命令行跑过的复刻项目登记进 z家「复刻」页
+  else if (cmd === 'remake-adopt') {   // 命令行跑过或正在跑的复刻项目登记/同步进 z家「复刻」页（按 project.json 路径区分，同一原片多版本不丢）
+    const projectFile = args[1] && !args[1].startsWith('--') ? args[1] : (opt('--project') || '');
+    if (!projectFile) throw new Error('用法：node src/hub.mjs remake-adopt <project.json> [--title 标题] [--version 版本名] [--note 说明] [--channel 频道] [--session discord:ID] [--topic 题材] [--group 分组] [--lead bot] [--video 成片.mp4] [--hq 高清.mp4] [--cloud gdrive:...] [--state 状态] [--detail 详情] [--local] [--json]');
+    const sourceSession = opt('--session') || process.env.CC_SESSION_KEY || '';
+    const sourceChannel = opt('--channel') || '';
+    const leadProj = opt('--lead') || process.env.CC_PROJECT || '';
+    const outputs = {};
+    if (opt('--video')) outputs.final = opt('--video');
+    if (opt('--hq')) outputs.hq = opt('--hq');
+    if (opt('--cloud')) outputs.cloud_hq = opt('--cloud');
+    if (opt('--cover')) outputs.cover = opt('--cover');
+    if (opt('--compare')) outputs.compare = opt('--compare');
+    if (opt('--qa-sheet')) outputs.qa_sheet = opt('--qa-sheet');
+    const payload = {
+      action: 'adopt',
+      project: path.resolve(projectFile),
+      ...(opt('--title') ? { title: opt('--title') } : {}),
+      ...(opt('--version') ? { versionLabel: opt('--version') } : {}),
+      ...(opt('--note') ? { versionNote: opt('--note') } : {}),
+      ...(opt('--topic') ? { topic: opt('--topic') } : {}),
+      ...(opt('--group') ? { group: opt('--group') } : {}),
+      ...(sourceChannel ? { sourceChannel } : {}),
+      ...(sourceSession ? { sourceSession } : {}),
+      ...(leadProj ? { lead: { project: leadProj, ...(sourceSession ? { session: sourceSession } : {}), ...(sourceChannel ? { channel: sourceChannel } : {}) } } : {}),
+      ...(opt('--state') ? { state: opt('--state') } : {}),
+      ...(opt('--detail') ? { detail: opt('--detail') } : {}),
+      ...(Object.keys(outputs).length ? { outputs } : {}),
+      autoGroup: true,
+    };
+    const runLocalAdopt = async () => {
+      process.env.MAITIAN_NO_RESET_RUNNING = '1';
+      const R = await import('./autoremake.mjs');
+      await R.refreshBridgeChannels();
+      const t = R.adoptTask(payload.project, payload);
+      return { ok: true, id: t.id, existed: !!t.existed, state: t.state || '', title: t.title || '', group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '', sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '' };
+    };
+    let resObj;
+    if (args.includes('--local')) {
+      resObj = await runLocalAdopt();
+    } else {
+      const base = (opt('--url-base') || process.env.MAITIAN_URL || `http://127.0.0.1:${config.web?.port || 8787}`).replace(/\/+$/, '');
+      const key = opt('--key') || process.env.MAITIAN_KEY || config.web?.key || '';
+      const headers = { 'content-type': 'application/json', ...(key ? { cookie: `mt_key=${key}` } : {}) };
+      try {
+        // 来源：沿用 remake-create 本机回环接口短超时（8 秒足够同步登记，不通则回退本地写库）
+        const r = await fetch(`${base}/api/autoremake`, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(8000) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || `z家 接口返回 HTTP ${r.status}`);
+        resObj = data;
+      } catch (e) {
+        if (args.includes('--http-only')) throw e;
+        resObj = await runLocalAdopt();
+      }
+    }
+    if (args.includes('--json')) console.log(JSON.stringify(resObj, null, 2));
+    else console.log(`${resObj.existed ? '已同步复刻任务' : '已登记复刻任务'} #${resObj.id}：${resObj.title || payload.project}｜分组：${resObj.group || '待指定'}｜状态：${resObj.state}`);
+  }
+  else if (cmd === 'remake-register') {   // 非流水线复刻登记入口：把手工/脚本产出的复刻成片登记进 z家「复刻」页，只展示不发布
+    const video = opt('--video') || (args[1] && !args[1].startsWith('--') ? args[1] : '');
+    const hqVideo = opt('--hq') || '';
+    if (!video && !hqVideo) throw new Error('用法：node src/hub.mjs remake-register --video <成片.mp4> [--url <原片链接> | --source-video <原片.mp4>] [--title 标题] [--name 项目名] [--version 版本名] [--note 说明] [--hq 高清.mp4] [--cloud gdrive:...] [--cover 封面] [--compare 对照图] [--qa-sheet 质检图] [--channel 频道] [--session discord:ID] [--topic 题材] [--group 分组] [--lead bot] [--workdir 目录] [--project project.json] [--local] [--json]');
+    const sourceSession = opt('--session') || process.env.CC_SESSION_KEY || '';
+    const sourceChannel = opt('--channel') || '';
+    const leadProj = opt('--lead') || process.env.CC_PROJECT || '';
+    const payload = {
+      action: 'register',
+      name: opt('--name') || '',
+      url: opt('--url') || '',
+      sourceVideo: opt('--source-video') || '',
+      video: video ? path.resolve(video) : '',
+      hqVideo: hqVideo ? path.resolve(hqVideo) : '',
+      cloudHq: opt('--cloud') || '',
+      cover: opt('--cover') ? path.resolve(opt('--cover')) : '',
+      compare: opt('--compare') ? path.resolve(opt('--compare')) : '',
+      qaSheet: opt('--qa-sheet') ? path.resolve(opt('--qa-sheet')) : '',
+      title: opt('--title') || '',
+      versionLabel: opt('--version') || '',
+      versionNote: opt('--note') || '',
+      why: opt('--why') || '',
+      platform: opt('--platform') || null,
+      postId: opt('--post-id') || null,
+      topic: opt('--topic') || '',
+      group: opt('--group') || '',
+      sourceChannel,
+      sourceSession,
+      ...(leadProj ? { lead: { project: leadProj, ...(sourceSession ? { session: sourceSession } : {}), ...(sourceChannel ? { channel: sourceChannel } : {}) } } : {}),
+      workdir: opt('--workdir') ? path.resolve(opt('--workdir')) : '',
+      projectFile: opt('--project') ? path.resolve(opt('--project')) : '',
+      state: opt('--state') || '',
+      detail: opt('--detail') || '',
+    };
+    const runLocalReg = async () => {
+      process.env.MAITIAN_NO_RESET_RUNNING = '1';
+      const R = await import('./autoremake.mjs');
+      await R.refreshBridgeChannels();
+      const t = R.registerRemake(payload);
+      return { ok: true, id: t.id, existed: !!t.existed, state: t.state || '', title: t.title || '', group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '', sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '' };
+    };
+    let resObj;
+    if (args.includes('--local')) {
+      resObj = await runLocalReg();
+    } else {
+      const base = (opt('--url-base') || process.env.MAITIAN_URL || `http://127.0.0.1:${config.web?.port || 8787}`).replace(/\/+$/, '');
+      const key = opt('--key') || process.env.MAITIAN_KEY || config.web?.key || '';
+      const headers = { 'content-type': 'application/json', ...(key ? { cookie: `mt_key=${key}` } : {}) };
+      try {
+        // 来源：沿用 remake-adopt 本机回环接口短超时（8 秒）
+        const r = await fetch(`${base}/api/autoremake`, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(8000) });
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || `z家 接口返回 HTTP ${r.status}`);
+        resObj = data;
+      } catch (e) {
+        if (args.includes('--http-only')) throw e;
+        resObj = await runLocalReg();
+      }
+    }
+    if (args.includes('--json')) console.log(JSON.stringify(resObj, null, 2));
+    else console.log(`${resObj.existed ? '已更新非流水线复刻' : '已登记非流水线复刻'} #${resObj.id}：${resObj.title || payload.name}｜来源：${resObj.sourceChannel || '未标注频道'}｜分组：${resObj.group || '待指定'}`);
+  }
   else if (cmd === 'remake-create') {   // 机器人在频道里发起自动复刻任务：默认自动带当前频道 CC_SESSION_KEY 与负责 bot CC_PROJECT，按频道/题材自动填目标分组
     const url = args[1] && !args[1].startsWith('--') ? args[1] : (opt('--url') || '');
-    if (!url) throw new Error('用法：node src/hub.mjs remake-create <视频链接> [--title 标题] [--channel 频道] [--session discord:ID] [--topic 题材] [--group 分组] [--lead bot] [--why 说明] [--no-run] [--local] [--json]');
+    if (!url) throw new Error('用法：node src/hub.mjs remake-create <视频链接> [--title 标题] [--version 版本名] [--note 说明] [--channel 频道] [--session discord:ID] [--topic 题材] [--group 分组] [--lead bot] [--why 说明] [--new-version] [--no-run] [--local] [--json]');
     const sourceSession = opt('--session') || process.env.CC_SESSION_KEY || '';
     const sourceChannel = opt('--channel') || '';
     const leadProj = opt('--lead') || process.env.CC_PROJECT || '';
@@ -912,6 +1030,8 @@ try {
       action: 'create',
       url,
       title: opt('--title') || '',
+      versionLabel: opt('--version') || '',
+      versionNote: opt('--note') || '',
       platform: opt('--platform') || null,
       postId: opt('--post-id') || null,
       why: opt('--why') || '',
@@ -920,13 +1040,15 @@ try {
       sourceChannel,
       sourceSession,
       ...(leadProj ? { lead: { project: leadProj, ...(sourceSession ? { session: sourceSession } : {}), ...(sourceChannel ? { channel: sourceChannel } : {}) } } : {}),
+      newVersion: args.includes('--new-version'),
       noRun: args.includes('--no-run'),
     };
     let resObj;
     if (args.includes('--local')) {
+      process.env.MAITIAN_NO_RESET_RUNNING = '1';
       const R = await import('./autoremake.mjs');
       await R.refreshBridgeChannels();
-      const t = R.createTask(payload, { noRun: payload.noRun });
+      const t = R.createTask(payload, { noRun: payload.noRun, newVersion: payload.newVersion });
       if (!payload.noRun && t.job) await t.job;
       resObj = { ok: true, id: t.id, existed: !!t.existed, state: t.state || '', group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '', sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '' };
     } else {

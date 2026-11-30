@@ -379,3 +379,132 @@ test('真实 Discord 频道 ID 映射、工作区溯源父频道、动态同步�
     process.env.MAITIAN_SKIP_BRIDGE_ROLES = prevSkip;
   }
 });
+
+test('同原片多版本按项目区分不丢弃、老库 url UNIQUE 自动迁移、非流水线登记与命令行流水线开跑即登记', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { DatabaseSync } = await import('node:sqlite');
+
+  // 1) 同一原片链接登记三个不同项目（模拟黑猫 v1/v2/v3）：全部保留、共享同一 sourceGroupKey、成片可解析
+  const sharedUrl = 'https://v.douyin.com/same-blackcat-multi/';
+  const makeFakeProj = (name, versionLabel, stageStatus = 'awaiting_human') => {
+    const wd = path.join(dir, name);
+    fs.mkdirSync(path.join(wd, 'artifacts'), { recursive: true });
+    fs.mkdirSync(path.join(wd, 'assets', 'render'), { recursive: true });
+    const mp4 = path.join(wd, 'assets', 'render', 'final.mp4');
+    fs.writeFileSync(mp4, Buffer.from(`fake-mp4-${name}`));
+    fs.writeFileSync(path.join(wd, 'artifacts', 'state.json'), JSON.stringify({
+      project: name,
+      stages: {
+        source: { status: 'completed' },
+        edit: { status: 'completed' },
+        publish: { status: stageStatus, note: '等待确认' },
+      },
+    }));
+    const pf = path.join(dir, `${name}.json`);
+    fs.writeFileSync(pf, JSON.stringify({
+      name,
+      workdir: wd,
+      version_label: versionLabel,
+      source: { url: sharedUrl, title: '黑猫拟人复刻', channel: '#擦边' },
+      publish: {},
+    }));
+    return { pf, wd, mp4 };
+  };
+  const p1 = makeFakeProj('multi-cat-v1', 'v1 初版');
+  const p2 = makeFakeProj('multi-cat-v2', 'v2 换脸');
+  const p3 = makeFakeProj('multi-cat-v3', 'v3 米色V领');
+
+  const t1 = R.adoptTask(p1.pf, { autoGroup: true });
+  const t2 = R.adoptTask(p2.pf, { autoGroup: true });
+  const t3 = R.adoptTask(p3.pf, { autoGroup: true });
+  assert.notEqual(t1.id, t2.id, '同链接第二版不能被静默丢弃');
+  assert.notEqual(t2.id, t3.id, '同链接第三版不能被静默丢弃');
+  assert.equal(t1.group, 'hao2');
+  assert.equal(t2.group, 'hao2');
+  assert.equal(t3.group, 'hao2');
+
+  // 重复同步同一项目只更新状态不重复插行
+  const t2Again = R.adoptTask(p2.pf, { state: 'running', detail: '正在重剪' });
+  assert.equal(t2Again.id, t2.id);
+  assert.equal(t2Again.existed, true);
+  assert.equal(t2Again.state, 'running');
+
+  const view = R.tasksView();
+  const sameCardTasks = view.tasks.filter(x => x.url === sharedUrl);
+  assert.equal(sameCardTasks.length, 3);
+  assert.equal(new Set(sameCardTasks.map(x => x.sourceGroupKey)).size, 1, '同原片多版本共享同一分组键');
+  assert.ok(sameCardTasks.every(x => x.files.final), '每版都能直接解析并播放成片');
+  assert.ok(R.taskFile(t3.id, 'final')?.file.endsWith('final.mp4'));
+
+  // 2) createTask 支持 newVersion=true 对同链接开新版本
+  const tv4 = R.createTask({ url: sharedUrl, title: '黑猫拟人复刻', sourceChannel: '#擦边', versionLabel: 'v4 网页新版', newVersion: true }, { noRun: true });
+  assert.equal(tv4.existed, undefined);
+  assert.notEqual(tv4.id, t3.id);
+  assert.equal(R.tasksView().tasks.filter(x => x.url === sharedUrl).length, 4);
+
+  // 3) 非流水线复刻登记入口 registerRemake + CLI `hub.mjs remake-register`
+  const manualMp4 = path.join(dir, 'manual-sailor-lowres.mp4');
+  const manualHq = path.join(dir, 'manual-sailor-1080p.mp4');
+  fs.writeFileSync(manualMp4, Buffer.from('fake-lowres'));
+  fs.writeFileSync(manualHq, Buffer.from('fake-1080p'));
+  const regOut = execFileSync(process.execPath, [
+    path.resolve('src/hub.mjs'), 'remake-register',
+    '--video', manualMp4,
+    '--hq', manualHq,
+    '--cloud', 'gdrive:素材库/成片/99_临时与测试/黑猫拟人水手服/demo.mp4',
+    '--url', sharedUrl,
+    '--title', '黑猫拟人复刻',
+    '--name', 'blackcat-sailor-manual',
+    '--version', '灰瞳水手服 · 1080p',
+    '--local', '--json',
+  ], {
+    env: {
+      ...process.env,
+      CC_SESSION_KEY: 'discord:1575406014088347759',
+      CC_PROJECT: 'gjiang',
+    },
+    encoding: 'utf8',
+  });
+  const regRes = JSON.parse(regOut);
+  assert.equal(regRes.ok, true);
+  assert.equal(regRes.group, 'hao2');
+  assert.equal(regRes.sourceChannel, '#擦边');
+  const vReg = R.tasksView().tasks.find(x => x.id === regRes.id);
+  assert.equal(vReg.mode, 'manual');
+  assert.equal(vReg.versionLabel, '灰瞳水手服 · 1080p');
+  assert.equal(vReg.sourceGroupKey, sameCardTasks[0].sourceGroupKey, '非流水线同原片版本也自动收进同一张卡片');
+  assert.ok(vReg.files.final && vReg.files.hq && vReg.hasDistinctHq);
+  assert.match(vReg.hq.cloud, /黑猫拟人水手服/);
+
+  // 4) 老库迁移验证：模拟旧版 url TEXT UNIQUE 库，加载新 autoremake.mjs 后自动迁移为 project UNIQUE 且保留旧行 ID
+  const migDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-autoremake-mig-'));
+  const migDbPath = path.join(migDir, 'hub.db');
+  const migCfgPath = path.join(migDir, 'config.json');
+  fs.writeFileSync(migCfgPath, fs.readFileSync(process.env.MAITIAN_CONFIG));
+  const rawDb = new DatabaseSync(migDbPath);
+  rawDb.exec(`CREATE TABLE autoremake_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT UNIQUE, title TEXT, platform TEXT, post_id TEXT, project TEXT, state TEXT, detail TEXT, created_at TEXT, updated_at TEXT)`);
+  const oldProj = path.join(migDir, 'old-v1.json');
+  const oldWd = path.join(migDir, 'old-v1');
+  fs.mkdirSync(path.join(oldWd, 'artifacts'), { recursive: true });
+  fs.writeFileSync(oldProj, JSON.stringify({ name: 'old-v1', workdir: oldWd, source: { url: 'https://v.douyin.com/mig-same/' }, publish: {} }));
+  rawDb.prepare('INSERT INTO autoremake_tasks (id, url, title, project, state, detail, created_at, updated_at) VALUES (1,?,?,?,?,?,?,?)')
+    .run('https://v.douyin.com/mig-same/', '老版本', oldProj, 'waiting', '旧状态', '2026-11-29T00:00:00Z', '2026-11-29T00:00:00Z');
+  rawDb.close();
+
+  const newProj = path.join(migDir, 'new-v2.json');
+  const newWd = path.join(migDir, 'new-v2');
+  fs.mkdirSync(path.join(newWd, 'artifacts'), { recursive: true });
+  fs.writeFileSync(newProj, JSON.stringify({ name: 'new-v2', workdir: newWd, source: { url: 'https://v.douyin.com/mig-same/' }, publish: {} }));
+  const migOut = execFileSync(process.execPath, [
+    path.resolve('src/hub.mjs'), 'remake-adopt', newProj, '--local', '--json',
+  ], {
+    env: { ...process.env, MAITIAN_DB: migDbPath, MAITIAN_CONFIG: migCfgPath, MAITIAN_SKIP_BRIDGE_ROLES: '1' },
+    encoding: 'utf8',
+  });
+  const migRes = JSON.parse(migOut);
+  assert.equal(migRes.ok, true);
+  assert.equal(migRes.id, 2, '迁移保留旧行 id=1，同链接新版本获得 id=2');
+  const checkDb = new DatabaseSync(migDbPath);
+  assert.equal(checkDb.prepare('SELECT COUNT(*) AS c FROM autoremake_tasks WHERE url=?').get('https://v.douyin.com/mig-same/').c, 2);
+  checkDb.close();
+});

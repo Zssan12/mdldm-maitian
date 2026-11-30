@@ -107,9 +107,45 @@ export async function handleRemakeRoutes(req, res, u, ctx) {
           url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead,
           group: a.group, sourceChannel: a.sourceChannel, source_channel: a.source_channel, channel: a.channel,
           sourceSession: a.sourceSession, source_session: a.source_session, session: a.session, topic: a.topic, topics: a.topics,
-        }, { noRun: a.noRun === true });
+          newVersion: a.newVersion === true, versionLabel: a.versionLabel, versionNote: a.versionNote,
+        }, { noRun: a.noRun === true, newVersion: a.newVersion === true });
         send(res, 200, {
           ok: true, id: t.id, existed: !!t.existed, state: t.state || '',
+          group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '',
+          sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '',
+        });
+        return true;
+      }
+      if (a.action === 'adopt') {
+        await R.refreshBridgeChannels();
+        const t = R.adoptTask(a.project || '', {
+          title: a.title, versionLabel: a.versionLabel, versionNote: a.versionNote,
+          sourceChannel: a.sourceChannel, source_channel: a.source_channel, channel: a.channel,
+          sourceSession: a.sourceSession, source_session: a.source_session, session: a.session,
+          topic: a.topic, topics: a.topics, group: a.group, lead: a.lead,
+          state: a.state, detail: a.detail, outputs: a.outputs, autoGroup: a.autoGroup !== false,
+        });
+        send(res, 200, {
+          ok: true, id: t.id, existed: !!t.existed, state: t.state || '', title: t.title || '',
+          group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '',
+          sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '',
+        });
+        return true;
+      }
+      if (a.action === 'register') {
+        await R.refreshBridgeChannels();
+        const t = R.registerRemake({
+          name: a.name, url: a.url, sourceVideo: a.sourceVideo, video: a.video, hqVideo: a.hqVideo, cloudHq: a.cloudHq,
+          cover: a.cover, compare: a.compare, qaSheet: a.qaSheet,
+          title: a.title, versionLabel: a.versionLabel, versionNote: a.versionNote, why: a.why,
+          platform: a.platform, postId: a.postId,
+          sourceChannel: a.sourceChannel, source_channel: a.source_channel, channel: a.channel,
+          sourceSession: a.sourceSession, source_session: a.source_session, session: a.session,
+          topic: a.topic, topics: a.topics, group: a.group, lead: a.lead,
+          workdir: a.workdir, projectFile: a.projectFile, state: a.state, detail: a.detail,
+        });
+        send(res, 200, {
+          ok: true, id: t.id, existed: !!t.existed, state: t.state || '', title: t.title || '',
           group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '',
           sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '',
         });
