@@ -12,13 +12,13 @@ import { accessEmail } from './access.mjs';
 import { ROOT as CCBAG_ROOT } from './ccbag.mjs';
 import { ccbagAccountOf, checkCcbagSwitchConflict } from './chrome-shim.mjs';
 import { initLogin, sessionOk, handleLogin } from './login.mjs';
-import { douyinTargets, targetDisplayName, isDouyinTarget, getDouyinIdentity } from './douyin-accounts.mjs';
-import { xhsTargets } from './xhs-accounts.mjs';
-import { accountsOf, getTargets } from './targets.mjs';
+import { douyinTargets, douyinAccountsOf, targetDisplayName, isDouyinTarget, getDouyinIdentity } from './douyin-accounts.mjs';
+import { xhsTargets, xhsAccountsOf } from './xhs-accounts.mjs';
+import { accountsOf, getTargets, groupDisabledTargetIds } from './targets.mjs';
 import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
 import { proxyMediaHub } from './media-hub-proxy.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
-import { gatewayData, bothouseJump } from './gateway.mjs';
+import { gatewayData, bothouseJump, invalidateGatewayCache } from './gateway.mjs';
 import { trendConfig, validateTrendSettings, trendItems, trendStatus, collectTrends, poolList, poolAction, FETCH_EVERY_MIN } from './trends.mjs';
 import { checkProject } from './preflight.mjs';
 import { trafficAlertConfig, validateTrafficAlertConfig, detectTrafficAlerts, trafficAlertBasis } from './traffic-alerts.mjs';
@@ -54,53 +54,63 @@ function loginSwitchConflict(targetsOrIds) {
   return null;
 }
 const platformList = () => {
+  const groupOff = groupDisabledTargetIds(config);
   const baseRows = PLATFORMS.filter(id => id !== 'zsz' || !SITE?.salesOnly).flatMap(id => {
     const disabled = (config.disabled || []).includes(id);
-    if (id === 'douyin' && Array.isArray(config.douyinAccounts) && config.douyinAccounts.length && !disabled) {
-      const dyList = douyinTargets(config);
+    if (id === 'douyin' && Array.isArray(config.douyinAccounts) && config.douyinAccounts.length) {
+      const dyList = douyinAccountsOf(config).filter(a => !a.removed);
       if (dyList.length) {
-        return dyList.map(t => {
-          const idRow = getDouyinIdentity(db, t.id);
-          const verifiedNick = idRow?.nickname || getMeta(`loginNick:${t.id}`) || '';
+        return dyList.map(a => {
+          const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
+          const isOff = disabled || !a.enabled || groupOff.has(tid);
+          const idRow = getDouyinIdentity(db, tid);
+          const verifiedNick = isOff ? '' : (idRow?.nickname || getMeta(`loginNick:${tid}`) || '');
           return {
-            id: t.id, name: t.name, basePlatform: 'douyin', accountId: t.accountId,
-            nickname: t.nickname || '', verifiedNickname: verifiedNick, note: t.note || '',
-            state: getMeta(`login:${t.id}`) || '', reason: getMeta(`loginReason:${t.id}`) || (verifiedNick ? `已核对昵称：${verifiedNick}` : ''),
-            day: getMeta(`loginDay:${t.id}`) || '', disabled: false, canAct: true,
+            id: tid, name: a.id === 'default' && a.name === '默认账号' ? '抖音' : `抖音 · ${a.name}`, basePlatform: 'douyin', accountId: a.id,
+            nickname: a.nickname || '', verifiedNickname: verifiedNick, note: a.note || '',
+            state: isOff ? '' : (getMeta(`login:${tid}`) || ''),
+            reason: isOff ? '' : (getMeta(`loginReason:${tid}`) || (verifiedNick ? `已核对昵称：${verifiedNick}` : '')),
+            day: isOff ? '' : (getMeta(`loginDay:${tid}`) || ''), disabled: isOff, disabledByGroup: !disabled && a.enabled && groupOff.has(tid), canAct: !isOff,
           };
         });
       }
     }
-    if (id === 'xhs' && Array.isArray(config.xhsAccounts) && config.xhsAccounts.length && !disabled) {
-      const xhList = xhsTargets(config);
+    if (id === 'xhs' && Array.isArray(config.xhsAccounts) && config.xhsAccounts.length) {
+      const xhList = xhsAccountsOf(config).filter(a => !a.removed);
       if (xhList.length) {
-        return xhList.map(t => {
-          const verifiedNick = getMeta(`loginNick:${t.id}`) || '';
+        return xhList.map(a => {
+          const tid = a.id === 'default' ? 'xhs' : `xhs@${a.id}`;
+          const isOff = disabled || !a.enabled || groupOff.has(tid);
+          const verifiedNick = isOff ? '' : (getMeta(`loginNick:${tid}`) || '');
           return {
-            id: t.id, name: t.name, basePlatform: 'xhs', accountId: t.accountId,
-            nickname: t.nickname || '', verifiedNickname: verifiedNick, note: t.note || '',
-            state: getMeta(`login:${t.id}`) || '', reason: getMeta(`loginReason:${t.id}`) || '',
-            day: getMeta(`loginDay:${t.id}`) || '', disabled: false, canAct: true,
+            id: tid, name: a.id === 'default' && a.name === '默认账号' ? '小红书' : `小红书 · ${a.name}`, basePlatform: 'xhs', accountId: a.id,
+            nickname: a.nickname || '', verifiedNickname: verifiedNick, note: a.note || '',
+            state: isOff ? '' : (getMeta(`login:${tid}`) || ''),
+            reason: isOff ? '' : (getMeta(`loginReason:${tid}`) || ''),
+            day: isOff ? '' : (getMeta(`loginDay:${tid}`) || ''), disabled: isOff, disabledByGroup: !disabled && a.enabled && groupOff.has(tid), canAct: !isOff,
           };
         });
       }
     }
-    if (id === 'bilibili' && Array.isArray(config.bilibiliAccounts) && config.bilibiliAccounts.length && !disabled) {
-      const blList = accountsOf(config).filter(a => a.enabled);
+    if (id === 'bilibili' && Array.isArray(config.bilibiliAccounts) && config.bilibiliAccounts.length) {
+      const blList = accountsOf(config).filter(a => !a.removed);
       if (blList.length) {
         return blList.map(a => {
           const tid = a.id === 'default' ? 'bilibili' : `bilibili@${a.id}`;
-          const verifiedNick = getMeta(`loginNick:${tid}`) || '';
+          const isOff = disabled || !a.enabled || groupOff.has(tid);
+          const verifiedNick = isOff ? '' : (getMeta(`loginNick:${tid}`) || '');
           return {
             id: tid, name: a.name === '默认账号' ? 'B站' : `B站 · ${a.name}`, basePlatform: 'bilibili', accountId: a.id,
             uid: a.uid || '', verifiedNickname: verifiedNick,
-            state: getMeta(`login:${tid}`) || '', reason: getMeta(`loginReason:${tid}`) || (verifiedNick ? `已核对昵称：${verifiedNick}` : ''),
-            day: getMeta(`loginDay:${tid}`) || '', disabled: false, canAct: true,
+            state: isOff ? '' : (getMeta(`login:${tid}`) || ''),
+            reason: isOff ? '' : (getMeta(`loginReason:${tid}`) || (verifiedNick ? `已核对昵称：${verifiedNick}` : '')),
+            day: isOff ? '' : (getMeta(`loginDay:${tid}`) || ''), disabled: isOff, disabledByGroup: !disabled && a.enabled && groupOff.has(tid), canAct: !isOff,
           };
         });
       }
     }
-    return [{ id, name: nameOf(id), state: getMeta(`login:${id}`) || '', reason: getMeta(`loginReason:${id}`) || '', day: getMeta(`loginDay:${id}`) || '', disabled }];
+    const isOff = disabled || groupOff.has(id);
+    return [{ id, name: nameOf(id), state: isOff ? '' : (getMeta(`login:${id}`) || ''), reason: isOff ? '' : (getMeta(`loginReason:${id}`) || ''), day: isOff ? '' : (getMeta(`loginDay:${id}`) || ''), disabled: isOff }];
   });
   return baseRows;
 };
@@ -336,7 +346,7 @@ async function handle(req, res) {
     if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
-    try { return send(res, 200, saveBilibiliAccounts(a)); }
+    try { const out = saveBilibiliAccounts(a); invalidateGatewayCache(); return send(res, 200, out); }
     catch (e) {
       return e instanceof InvalidBilibiliAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存 B 站账号失败' });
     }
@@ -355,9 +365,9 @@ async function handle(req, res) {
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
     try {
-      if (a.action === 'import-ccbag') return send(res, 200, syncDouyinFromCcbag());
-      if (a.action === 'add') return send(res, 200, addDouyinAccount(a));
-      return send(res, 200, saveDouyinAccounts(a));
+      if (a.action === 'import-ccbag') { const out = syncDouyinFromCcbag(); invalidateGatewayCache(); return send(res, 200, out); }
+      if (a.action === 'add') { const out = addDouyinAccount(a); invalidateGatewayCache(); return send(res, 200, out); }
+      const out = saveDouyinAccounts(a); invalidateGatewayCache(); return send(res, 200, out);
     } catch (e) {
       return e instanceof InvalidDouyinAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存抖音账号失败' });
     }
@@ -374,7 +384,7 @@ async function handle(req, res) {
     if (req.method !== 'POST') return send(res, 405, { error: '请求方法不支持' }, undefined, { allow: 'GET, POST' });
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
-    try { return send(res, 200, saveXhsAccounts(a)); }
+    try { const out = saveXhsAccounts(a); invalidateGatewayCache(); return send(res, 200, out); }
     catch (e) {
       return e instanceof InvalidXhsAccounts ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存小红书账号失败' });
     }
@@ -477,7 +487,7 @@ async function handle(req, res) {
     return send(res, out.status, out.body);
   }
   if (u.pathname === '/api/groups') {
-    const { saveGroups, provisionGroupAndSave, InvalidGroups, douyinAccountView, xhsAccountView, bilibiliAccountView } = await import('./config-admin.mjs');
+    const { saveGroups, provisionGroupAndSave, toggleGroupPlatformAndSave, InvalidGroups, douyinAccountView, xhsAccountView, bilibiliAccountView } = await import('./config-admin.mjs');
     if (req.method === 'GET') {
       const { knownChannelsList } = await import('./autoremake.mjs');
       const platHealth = platformList();
@@ -500,8 +510,12 @@ async function handle(req, res) {
     if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) return send(res, 415, { error: '请发送 JSON' });
     const a = await readJson(req);
     try {
-      if (a.action === 'provision') return send(res, 200, provisionGroupAndSave(a));
-      return send(res, 200, saveGroups(a));
+      let out;
+      if (a.action === 'provision') out = provisionGroupAndSave(a);
+      else if (a.action === 'toggle-platform') out = toggleGroupPlatformAndSave(a);
+      else out = saveGroups(a);
+      invalidateGatewayCache();
+      return send(res, 200, out);
     } catch (e) {
       return e instanceof InvalidGroups ? send(res, 400, { error: e.message }) : send(res, 500, { error: '保存矩阵分组失败' });
     }
@@ -806,6 +820,7 @@ async function handle(req, res) {
       config.disabled = [...cur].sort();
       try { if (fs.existsSync(CFG)) fs.copyFileSync(CFG, CFG + '.bak'); fs.writeFileSync(CFG, JSON.stringify(config, null, 2) + '\n'); }
       catch (e) { config.disabled = [...(new Set(JSON.parse(fs.readFileSync(CFG, 'utf8')).disabled || []))].sort(); return send(res, 500, { error: '写配置失败：' + e.message }); }
+      invalidateGatewayCache();
       send(res, 200, { ok: true, disabled: config.disabled });
     });
     return;

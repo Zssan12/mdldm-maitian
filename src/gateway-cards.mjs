@@ -47,8 +47,27 @@ async function cookieExpiries(dir) {
 // 到期表按 CCBagB 号名记（bilibili@号2），所以用账号表里的 CCBagB 号名或名字去对
 export function closedLoginKeys(cfg = {}) {
   const out = new Set();
-  for (const [p, key] of [['douyin', 'douyinAccounts'], ['xhs', 'xhsAccounts'], ['bilibili', 'bilibiliAccounts']]) {
-    for (const a of Array.isArray(cfg[key]) ? cfg[key] : []) if (a && (a.enabled === false || a.removed) && (a.ccbagAccount || a.name)) out.add(`${p}@${a.ccbagAccount || a.name}`);
+  for (const p of Array.isArray(cfg.disabled) ? cfg.disabled : []) out.add(p);
+  for (const p of Array.isArray(cfg.disabledPlatforms) ? cfg.disabledPlatforms : []) out.add(p);
+  const accByPlat = {
+    douyin: Array.isArray(cfg.douyinAccounts) ? cfg.douyinAccounts : [],
+    xhs: Array.isArray(cfg.xhsAccounts) ? cfg.xhsAccounts : [],
+    bilibili: Array.isArray(cfg.bilibiliAccounts) ? cfg.bilibiliAccounts : [],
+  };
+  for (const [p, list] of Object.entries(accByPlat)) {
+    for (const a of list) if (a && (a.enabled === false || a.removed) && (a.ccbagAccount || a.name)) out.add(`${p}@${a.ccbagAccount || a.name}`);
+  }
+  for (const g of Array.isArray(cfg.groups) ? cfg.groups : []) {
+    if (!g || g.removed || g.enabled === false) continue;
+    for (const p of Array.isArray(g.disabledPlatforms) ? g.disabledPlatforms : []) {
+      const accId = g.accounts?.[p];
+      if (!accId) continue;
+      const list = accByPlat[p] || [];
+      const acc = list.find(a => a && a.id === accId);
+      if (acc && (acc.ccbagAccount || acc.name)) out.add(`${p}@${acc.ccbagAccount || acc.name}`);
+      out.add(`${p}@${accId}`);
+      if (g.name) out.add(`${p}@${g.name}`);
+    }
   }
   return out;
 }
@@ -59,7 +78,7 @@ export async function loginExpiries({ profiles = ccbagProfiles(), now = Date.now
     for (const [pid, s] of Object.entries(SESSION)) {
       let hit = null;
       for (const [host, name] of s.cookies) { hit = cs.find(c => c.name === name && c.host.replace(/^\./, '').endsWith(host)); if (hit) break; }
-      if (!hit || skip.has(`${pid}@${p.name}`)) continue;
+      if (!hit || skip.has(pid) || skip.has(`${pid}@${p.name}`)) continue;
       const daysLeft = hit.exp == null ? null : (hit.exp - now) / DAY;
       const state = daysLeft == null ? 'ok' : daysLeft <= 0 ? 'expired' : daysLeft <= EXPIRY_WARN_DAYS ? 'soon' : 'ok';
       rows.push({ id: `${pid}@${p.name}`, platform: pid, account: p.name, name: `${s.label} · ${p.name}`, expiresAt: hit.exp ? new Date(hit.exp).toISOString() : '', daysLeft: daysLeft == null ? null : Math.floor(daysLeft), state });

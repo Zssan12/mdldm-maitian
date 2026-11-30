@@ -158,6 +158,7 @@ async function roles(c) {
 // ---- 汇总，带缓存（SSH 和哪吒不必每次刷都打）----
 let CACHE = { at: 0, v: null }, PENDING = null;
 const TTL = 30000;   // 来源：页面 30 秒刷一次，和看板刷新节奏一致
+export function invalidateGatewayCache() { CACHE = { at: 0, v: null }; }
 // extra.platforms：web.mjs 的平台登录列表（各号登录体检结果），给「要你动手」卡用
 export async function gatewayData(config, extra = {}) {
   const museJobs = config.muse?.enabled === false ? null : readMuseJobs(config.muse?.bridgeTasksPath || path.join(HOME, 'Applications', 'MuseBridge', 'tasks.json'));   // 本地文件，每次现读不进缓存

@@ -8,9 +8,11 @@ import { once } from 'node:events';
 import vm from 'node:vm';
 
 import { xhsAccountsOf, xhsTargets } from '../src/xhs-accounts.mjs';
+import { douyinTargets } from '../src/douyin-accounts.mjs';
 import { getTargets } from '../src/targets.mjs';
+import { accountTargets } from '../src/account-targets.mjs';
 import { resolveBrowserProxyPlan } from '../src/proxy.mjs';
-import { groupsOf, resolveGroup, groupTargetIds, applyGroupToPlatforms, planGroupProvision } from '../src/groups.mjs';
+import { groupsOf, resolveGroup, groupTargetIds, applyGroupToPlatforms, planGroupProvision, buildGroupViews } from '../src/groups.mjs';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 
@@ -246,4 +248,31 @@ B站简介
   assert.match(st, /抖音 · 科技组：计划中/);
   assert.match(st, /小红书 · 科技组：计划中/);
   assert.match(st, /B站 · 科技组：计划中/);
+});
+
+test('group disabledPlatforms excludes targets from groupTargetIds, douyinTargets, xhsTargets, accountTargets, and applyGroupToPlatforms', () => {
+  const unitCfg = {
+    chromePort: 9333,
+    chromeProfile: '/tmp/mt-prof-unit',
+    douyinAccounts: [{ id: 'jieguang', name: '借光', enabled: true }],
+    xhsAccounts: [{ id: 'default', name: '借光', enabled: true }, { id: 'hao2', name: '号2', enabled: true }],
+    bilibiliAccounts: [{ id: 'default', name: '借光', enabled: true }],
+    groups: [
+      { id: 'jieguang', name: '借光组', accounts: { douyin: 'jieguang', xhs: 'default', bilibili: 'default' }, disabledPlatforms: ['xhs', 'bilibili'] },
+      { id: 'hao2', name: '号2组', accounts: { xhs: 'hao2' } },
+    ],
+  };
+  assert.deepEqual(groupTargetIds(unitCfg, 'jieguang'), ['douyin@jieguang']);
+  assert.deepEqual(douyinTargets(unitCfg).map(x => x.id), ['douyin@jieguang']);
+  assert.deepEqual(xhsTargets(unitCfg).map(x => x.id), ['xhs@hao2']);
+  assert.deepEqual(accountTargets(unitCfg).map(x => x.id).sort(), ['douyin@jieguang', 'xhs@hao2']);
+  const mapped = applyGroupToPlatforms(unitCfg, { douyin: { title: 'd' }, xhs: { title: 'x' }, bilibili: { title: 'b' } }, 'jieguang');
+  assert.equal(mapped.xhs.skip, true);
+  assert.equal(mapped.bilibili.skip, true);
+  assert.equal(mapped['douyin@jieguang'].title, 'd');
+  assert.throws(() => groupsOf({ ...unitCfg, groups: [{ id: 'bad', name: 'Bad', disabledPlatforms: ['unknown_plat'], accounts: {} }] }), /不支持平台/);
+
+  const provOnlyDy = planGroupProvision(unitCfg, { id: 'shop', name: '带货组', enabledPlatforms: ['douyin'] });
+  assert.deepEqual(provOnlyDy.groups.find(g => g.id === 'shop').disabledPlatforms, ['xhs', 'bilibili']);
+  assert.deepEqual(groupTargetIds(provOnlyDy, 'shop'), ['douyin@shop']);
 });

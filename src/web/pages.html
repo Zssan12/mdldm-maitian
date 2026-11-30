@@ -509,26 +509,27 @@ function vGroups() {
   const groups = data.groups || [], avail = data.availableAccounts || {};
   const knownCh = data.knownChannels || ['#宣传', '#擦边', '#带货', '#宠物', '#日常'];
   const stChip = (s) => {
-    if (s.disabled) return '<span class="st-chip off"><i>–</i>没开</span>';
+    if (s.disabled) return '<span class="st-chip off"><i>–</i>未启用</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
     if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
     if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
     return '<span class="st-chip idle"><i>?</i>未检查</span>';
   };
+  const CORE_PLATS = [['douyin', '抖音'], ['xhs', '小红书'], ['bilibili', 'B站']];
   const groupCards = groups.map(g => {
     const chs = Array.isArray(g.channels) ? g.channels : [];
     const tps = Array.isArray(g.topics) ? g.topics : [];
     const hasRules = chs.length || tps.length;
-    return `<div class="panel" style="margin-bottom:var(--gap)">
+    const hasActiveSlot = (g.slots || []).some(s => !s.disabled);
+    return `<div class="panel" style="margin-bottom:var(--gap)" data-group-card="${esc(g.id)}">
     <div class="ph">
       <h3>${esc(g.name)}</h3>
       ${g.topic ? `<span class="group-topic">${esc(g.topic)}</span>` : ''}
-      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字与承接规则" aria-label="改分组名字与承接规则"></button>
-      <span class="g-plats" role="group" aria-label="${esc(g.name)}开启的平台"><i>开启的平台</i>${(g.slots || []).filter(s => ['douyin', 'xhs', 'bilibili'].includes(s.platform)).map(s => `<button type="button" class="g-plat${s.disabled ? '' : ' on'}" aria-pressed="${s.disabled ? 'false' : 'true'}" data-plat-toggle="${esc(s.platform)}" data-acc="${esc(s.accountId)}" data-on="${s.disabled ? '1' : '0'}" data-label="${esc(g.name)}的${esc(s.platformName)}" title="${s.disabled ? '点一下打开' : '点一下关掉：关掉后这个号不体检、不提醒登录、不发布'}">${esc(s.platformName)}</button>`).join('')}</span>
+      <button type="button" class="g-edit" data-group-edit="${esc(g.id)}" title="改分组名字、启用平台与承接规则" aria-label="改分组名字、启用平台与承接规则"></button>
+      <span class="g-plats" role="group" aria-label="${esc(g.name)}开启的平台"><i>开启的平台</i>${(g.slots || []).map(s => `<button type="button" class="g-plat${s.disabled ? '' : ' on'}" aria-pressed="${s.disabled ? 'false' : 'true'}" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="${s.disabled ? '1' : '0'}" data-label="${esc(g.name)}的${esc(s.platformName)}" title="${s.disabled ? '点一下启用' : '点一下暂不启用：跳过检查、采集、告警与发布'}">${esc(s.platformName)}</button>`).join('')}</span>
       <span class="note">${esc(g.note || g.id)}</span>
       <div class="btns" style="margin-left:12px">
-        ${abtn({ type: 'doctor', group: g.id }, '检查本组')}
-        ${abtn({ type: 'login', group: g.id }, '打开本组登录页', 'pri')}
+        ${hasActiveSlot ? abtn({ type: 'doctor', group: g.id }, '检查本组') + abtn({ type: 'login', group: g.id }, '打开本组登录页', 'pri') : '<button type="button" class="btn" disabled title="本组暂无已启用的平台">检查本组</button><button type="button" class="btn pri" disabled title="本组暂无已启用的平台">打开本组登录页</button>'}
       </div>
     </div>
     <div class="g-route-strip">
@@ -541,7 +542,7 @@ function vGroups() {
       <button type="button" class="btn g-route-btn" data-group-edit="${esc(g.id)}" data-group-edit-focus="rules">配置承接规则</button>
     </div>
     <div class="tw"><table><thead><tr><th>平台</th><th>绑定账号</th><th>核对昵称</th><th>登录状态</th><th class="n">粉丝</th><th class="n">作品</th><th class="n">累计播放</th><th>操作</th></tr></thead><tbody>
-      ${(g.slots || []).map(s => `<tr${s.disabled ? ' class="g-off"' : ''}>
+      ${(g.slots || []).map(s => `<tr${s.disabled ? ' class="g-off"' : ''} data-slot-row="${esc(g.id)}:${esc(s.platform)}">
         <td>${logo(s.targetId)}${esc(s.platformName)}</td>
         <td><b>${esc(s.name)}</b> <small>${esc(s.targetId)}</small></td>
         <td>${esc(s.verifiedNickname || s.nickname || s.uid || '–')}</td>
@@ -549,7 +550,9 @@ function vGroups() {
         <td class="n">${s.followers == null ? '–' : fmt(s.followers)}</td>
         <td class="n">${s.videosCount ? fmt(s.videosCount) : '–'}</td>
         <td class="n">${s.viewsTotal == null ? '–' : fmt(s.viewsTotal)}</td>
-        <td><div class="btns">${s.disabled ? '<span class="g-offnote">没开，不体检不发布</span>' : abtn({ type: 'doctor', platform: s.targetId }, '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录')}</div></td>
+        <td><div class="btns">${s.disabled
+          ? `<span class="g-offnote">已暂不启用 · 跳过检查采集</span><button type="button" class="btn pri" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="1" data-label="${esc(g.name)}的${esc(s.platformName)}">启用</button>`
+          : abtn({ type: 'doctor', platform: s.targetId }, '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录') + `<button type="button" class="btn" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="0" data-label="${esc(g.name)}的${esc(s.platformName)}" title="暂不启用后不检查登录、不采流量、不告警、不发布">暂不启用</button>`}</div></td>
       </tr>`).join('')}
     </tbody></table></div>
   </div>`;
@@ -559,6 +562,7 @@ function vGroups() {
     const chs = Array.isArray(g.channels) ? g.channels : [];
     const chKeySet = new Set(chs.map(c => c.replace(/^#+/, '').toLowerCase()));
     const tps = Array.isArray(g.topics) ? g.topics : [];
+    const offPlats = new Set(Array.isArray(g.disabledPlatforms) ? g.disabledPlatforms : []);
     return `<fieldset class="group-edit-row" data-group-row style="border:0;margin:0">
     <label>分组 ID<input name="gId" value="${esc(g.id)}" maxlength="48" required></label>
     <label>分组名称<input name="gName" value="${esc(g.name)}" maxlength="40" required></label>
@@ -566,6 +570,7 @@ function vGroups() {
     <label>抖音号<select name="gDouyin" data-prev="${esc(g.accounts?.douyin || '')}">${groupSlotOptions(avail.douyin || [], g.accounts?.douyin || '', O.driver !== 'plugin')}</select></label>
     <label>小红书号<select name="gXhs">${groupSlotOptions(avail.xhs || [], g.accounts?.xhs || '')}</select></label>
     <label>B站号<select name="gBilibili">${groupSlotOptions(avail.bilibili || [], g.accounts?.bilibili || '')}</select></label>
+    <div class="g-span2 g-plat-checks"><span>启用平台（取消勾选即暂不启用）</span><div class="g-plat-check-list">${CORE_PLATS.map(([pid, pname]) => `<label class="g-plat-chk"><input type="checkbox" name="gPlatOn" value="${pid}" ${!offPlats.has(pid) ? 'checked' : ''}>${pname}</label>`).join('')}</div></div>
     <label class="g-span2">默认承接频道（逗号/空格分隔，优先匹配）<input name="gChannels" value="${esc(chs.join(', '))}" placeholder="如：#擦边, #宠物, #带货">
       <div class="g-ch-picks">${knownCh.map(ch => `<button type="button" class="g-ch-pick${chKeySet.has(ch.replace(/^#+/, '').toLowerCase()) ? ' on' : ''}" data-row-pick-ch="${esc(ch)}">${esc(ch)}</button>`).join('')}</div>
     </label>
@@ -578,22 +583,23 @@ function vGroups() {
   </fieldset>`;
   }).join('');
 
-  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。给每组挂上「默认承接的来源频道 / 题材」后，在频道里发起复刻就会自动填好目标分组。</p>
+  return `<div class="h1">矩阵账号分组</div><p class="lead">一个抖音号对应一个小红书、一个 B站为一组，各自独立浏览器资料夹与内容定位，发片与采数互不串号。可按组选择启用或暂不启用各平台（暂不启用的平台会跳过登录检查、流量采集与告警）。</p>
   <div class="btns group-quick"><button type="button" class="btn pri" data-jump="group-new">＋ 新建分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="button" class="btn" data-jump="group-move">编辑分组与承接规则</button><a class="btn" href="/p#/remake">去复刻页查看分组 ›</a></div>
   ${groupCards}
   <span id="group-new"></span>
-  ${sec('一键新建矩阵组（自动配齐独立 抖音 + 小红书 + B站 账号）')}
+  ${sec('一键新建矩阵组（自动配齐独立 抖音 + 小红书 + B站 账号，可先挑要启用的平台）')}
   <div class="panel"><form id="group-provision-form" class="group-edit-row" style="border-top:0;padding-top:0">
     <label>新分组 ID（英文/数字）<input name="pId" placeholder="如 tech" maxlength="48" required></label>
     <label>分组名称<input name="pName" placeholder="如 科技组" maxlength="40" required></label>
     <label>内容定位<input name="pTopic" placeholder="如 AI 工具测评" maxlength="100"></label>
+    <div class="g-span2 g-plat-checks"><span>先启用哪些平台（不勾选的可稍后一键启用）</span><div class="g-plat-check-list">${CORE_PLATS.map(([pid, pname]) => `<label class="g-plat-chk"><input type="checkbox" name="pPlatOn" value="${pid}" checked>${pname}</label>`).join('')}</div></div>
     <label>默认承接频道<input name="pChannels" placeholder="如 #带货, #宠物"></label>
     <label>默认承接题材<input name="pTopics" placeholder="如 宠物、猫粮"></label>
     <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
     <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
   </form></div>
   <span id="group-move"></span>
-  ${sec('编辑现有分组：名字、定位、默认承接频道/题材、绑定的号', '挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存；点频道小胶囊可快捷勾选该组默认承接的来源频道')}
+  ${sec('编辑现有分组：名字、启用平台、定位、默认承接频道/题材、绑定的号', '挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存；点频道小胶囊可快捷勾选该组默认承接的来源频道')}
   <div class="panel"><form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
     <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
   </form></div>`;
@@ -607,6 +613,10 @@ function readGroupsForm(form) {
     if (dy && dy !== '__new__') accounts.douyin = dy;
     if (xhs) accounts.xhs = xhs;
     if (bl) accounts.bilibili = bl;
+    const platCheckboxes = [...row.querySelectorAll('[name="gPlatOn"]')];
+    const disabledPlatforms = platCheckboxes.length
+      ? platCheckboxes.filter(cb => !cb.checked).map(cb => cb.value)
+      : undefined;
     return {
       id: row.querySelector('[name="gId"]').value.trim(),
       name: row.querySelector('[name="gName"]').value.trim(),
@@ -614,6 +624,7 @@ function readGroupsForm(form) {
       note: row.querySelector('[name="gNote"]').value.trim(),
       channels: splitRuleTags(row.querySelector('[name="gChannels"]')?.value || '', true),
       topics: splitRuleTags(row.querySelector('[name="gTopics"]')?.value || '', false),
+      ...(disabledPlatforms !== undefined ? { disabledPlatforms } : {}),
       enabled: row.querySelector('[name="gEnabled"]').checked,
       accounts,
     };
@@ -800,17 +811,17 @@ async function saveSite(fields) {
 
 function platformRow(p) {
   const name = p.name || PN[p.id] || p.id;
-  const [style, icon, state] = p.disabled ? ['off', '–', '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : p.state === 'unknown' ? ['idle', '?', '未确认'] : ['idle', '?', '未检查'];
-  const note = p.disabled ? '停用期间暂停体检和账号数据采集' : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
+  const [style, icon, state] = p.disabled ? ['off', '–', p.disabledByGroup ? '未启用' : '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : p.state === 'unknown' ? ['idle', '?', '未确认'] : ['idle', '?', '未检查'];
+  const note = p.disabled ? (p.disabledByGroup ? '已在账号分组里设为暂不启用，跳过体检、采集与告警' : '停用期间暂停体检和账号数据采集') : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
   const login = p.state === 'ok' ? '打开后台' : '去登录';
   const toggle = p.disabled ? '启用' : '停用';
   // Base platforms and explicitly actionable multi-Douyin accounts can run doctor/login.
   const canAct = p.canAct === true || !p.id.includes('@');
-  const canToggle = !p.id.includes('@');
+  const canToggle = !p.id.includes('@') && !p.disabledByGroup;
   return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
     <span class="st-chip ${style}"><i>${icon}</i>${state}</span>
     ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', 'pl-fix', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
-    ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, 'pl-fix', p.disabled ? '' : `停用${name}？`, toggle + name) : '<i class="pl-fix pl-gap"></i>'}</div>`;
+    ${canToggle ? abtn({type:'toggle-platform', platform:p.id, on:p.disabled}, toggle, 'pl-fix', p.disabled ? '' : `停用${name}？`, toggle + name) : p.disabledByGroup ? '<a class="btn pl-fix" href="#/groups">去分组启用</a>' : '<i class="pl-fix pl-gap"></i>'}</div>`;
 }
 
 function museSysChip(kind, state, label) {
@@ -1190,11 +1201,13 @@ document.addEventListener('submit', async (e) => {
     e.preventDefault();
     const form = e.target, button = form.querySelector('[type="submit"]'), status = $('#group-provision-msg'); button.disabled = true; status.textContent = '';
     try {
+      const enabledPlatforms = [...form.querySelectorAll('[name="pPlatOn"]:checked')].map(cb => cb.value);
       await postJson('/api/groups', {
         action: 'provision',
         id: form.querySelector('[name="pId"]').value.trim(),
         name: form.querySelector('[name="pName"]').value.trim(),
         topic: form.querySelector('[name="pTopic"]').value.trim(),
+        enabledPlatforms,
         channels: splitRuleTags(form.querySelector('[name="pChannels"]')?.value || '', true),
         topics: splitRuleTags(form.querySelector('[name="pTopics"]')?.value || '', false),
         note: form.querySelector('[name="pNote"]').value.trim(),
@@ -1374,7 +1387,7 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
-  if (grpForm && e.target.closest('[data-add-group]')) { G = { ...G, ...readGroupsForm(grpForm) }; (G.groups ||= []).push({ id: '', name: '', topic: '', note: '', channels: [], topics: [], enabled: true, accounts: {}, slots: [] }); groupsDirty = true; await render(true); $('#groups-form [data-group-row]:last-child [name="gId"]')?.focus(); return; }
+  if (grpForm && e.target.closest('[data-add-group]')) { G = { ...G, ...readGroupsForm(grpForm) }; (G.groups ||= []).push({ id: '', name: '', topic: '', note: '', channels: [], topics: [], disabledPlatforms: [], enabled: true, accounts: {}, slots: [] }); groupsDirty = true; await render(true); $('#groups-form [data-group-row]:last-child [name="gId"]')?.focus(); return; }
   const rmGrp = e.target.closest('[data-remove-group]'); if (grpForm && rmGrp) { G = { ...G, ...readGroupsForm(grpForm) }; G.groups.splice(+rmGrp.dataset.removeGroup, 1); groupsDirty = true; await render(true); return; }
   const impBtn = e.target.closest('[data-import-ccbag]');
   if (impBtn) {
@@ -1485,6 +1498,7 @@ document.addEventListener('change', async (e) => {
 });
 addEventListener('hashchange', () => { anchorShown = ''; if (!location.hash || location.hash === '#/traffic') load(); else render(); scrollTo(0, 0); });
 addEventListener('resize', () => after());
+globalThis.__refreshGroupsView = () => load();
 load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open], dialog[open]')) load(); }, 60000);
 // ---------- 自动复刻流水线 ----------
 const RM_ST = { pending: ['未开始', ''], running: ['在跑', 'run'], awaiting_human: ['等你', 'wait'], completed: ['完成', 'ok'], failed: ['失败', 'bad'], stopped: ['停了', ''] };

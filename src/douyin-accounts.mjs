@@ -109,14 +109,38 @@ export function douyinAccountsOf(cfg = {}) {
   });
 }
 
+export function groupDisabledTargetIds(cfg = {}) {
+  const out = new Set();
+  for (const g of Array.isArray(cfg.groups) ? cfg.groups : []) {
+    if (!g || g.removed || g.enabled === false) continue;
+    const offPlats = Array.isArray(g.disabledPlatforms) ? g.disabledPlatforms : [];
+    if (!offPlats.length || !g.accounts || typeof g.accounts !== 'object') continue;
+    for (const plat of offPlats) {
+      const ref = g.accounts[plat];
+      if (ref == null) continue;
+      const s = String(ref).trim();
+      if (!s) continue;
+      if (!['douyin', 'xhs', 'bilibili'].includes(plat)) {
+        out.add(plat);
+        continue;
+      }
+      if (s === plat || s === 'default') out.add(plat);
+      else if (s.startsWith(`${plat}@`)) out.add(s === `${plat}@default` ? plat : s);
+      else out.add(`${plat}@${s}`);
+    }
+  }
+  return out;
+}
+
 export function douyinTargets(cfg = {}) {
   if ((cfg.disabled || []).includes('douyin') || (cfg.disabledPlatforms || []).includes('douyin')) return [];
   if (Array.isArray(cfg.enabledPlatforms) && !cfg.enabledPlatforms.includes('douyin')) return [];
+  const groupOff = groupDisabledTargetIds(cfg);
   const accounts = douyinAccountsOf(cfg);
   const defaultPort = cfg.chromePort || 9333;
   const defaultProfile = homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile');
   if (!accounts.length) {
-    return [{
+    return groupOff.has('douyin') ? [] : [{
       id: 'douyin',
       platform: 'douyin',
       accountId: 'default',
@@ -130,7 +154,7 @@ export function douyinTargets(cfg = {}) {
       isLegacy: true,
     }];
   }
-  return accounts.filter(a => a.enabled).map(a => ({
+  return accounts.filter(a => a.enabled && !groupOff.has(douyinTargetId(a.id))).map(a => ({
     id: douyinTargetId(a.id),
     platform: 'douyin',
     accountId: a.id,

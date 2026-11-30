@@ -570,7 +570,7 @@ function groupTargetsDetailed() {
     note: g.note || '',
     channels: g.channels || [],
     topics: g.topics || [],
-    targets: PUB_PLATFORMS.filter(b => g.accounts[b]).map(b => g.accounts[b] === 'default' ? b : `${b}@${g.accounts[b]}`).filter(t => names.has(t)).map(t => names.get(t)),
+    targets: PUB_PLATFORMS.filter(b => g.accounts[b] && !(g.disabledPlatforms || []).includes(b)).map(b => g.accounts[b] === 'default' ? b : `${b}@${g.accounts[b]}`).filter(t => names.has(t)).map(t => names.get(t)),
   }));
 }
 function groupTargets() {

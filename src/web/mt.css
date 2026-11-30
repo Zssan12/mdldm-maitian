@@ -828,6 +828,10 @@ td .ivc{margin-top:0;vertical-align:middle}
 .g-plat.on{background:var(--accent-bg);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-line);font-weight:600}.g-plat.on::before{background:var(--accent)}
 .g-plat:hover{box-shadow:inset 0 0 0 1px var(--t3)}.g-plat:disabled{opacity:.5;cursor:default}
 tr.g-off td:not(:last-child){opacity:.45}.g-offnote{font-size:12px;color:var(--t3)}
+.g-plat-checks{display:flex;flex-direction:column;gap:6px;font-size:12.5px;color:var(--t2)}
+.g-plat-check-list{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.g-plat-chk{display:inline-flex!important;flex-direction:row!important;align-items:center;gap:6px!important;padding:4px 10px;border-radius:999px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);font-size:12.5px!important;color:var(--t1)!important;cursor:pointer}
+.g-plat-chk input{margin:0;width:auto!important;box-shadow:none!important}
 .group-slot.g-off{opacity:.55;box-shadow:none;background:transparent;outline:1px dashed var(--line2);outline-offset:-1px}
 .group-quick{margin:0 0 var(--gap)}
 /* v12 深色专项（用户 11-29 21:46「夜间模式还是丑了点 看看针对性优化下」）。看图找到的毛病：底和卡片只差一点分不出层、卡片里的小块比页面底还黑像挖了洞、顶上蓝橙光晕在黑底上发脏发棕、橙色提醒卡是一块脏棕色、按钮全是硬白边、占用条是发白的灰、环和条的渐变尾端太暗、小字太暗。

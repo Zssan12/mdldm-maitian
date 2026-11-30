@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { douyinAccountsOf } from './douyin-accounts.mjs';
+import { douyinAccountsOf, groupDisabledTargetIds } from './douyin-accounts.mjs';
 
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 const PORT_BASE = 21000; // 沿用 douyin-accounts.mjs 安全非特权高位端口段
@@ -113,11 +113,12 @@ export function xhsAccountsOf(cfg = {}) {
 export function xhsTargets(cfg = {}) {
   if ((cfg.disabled || []).includes('xhs') || (cfg.disabledPlatforms || []).includes('xhs')) return [];
   if (Array.isArray(cfg.enabledPlatforms) && !cfg.enabledPlatforms.includes('xhs')) return [];
+  const groupOff = groupDisabledTargetIds(cfg);
   const accounts = xhsAccountsOf(cfg);
   const defaultPort = cfg.chromePort || 9333;
   const defaultProfile = homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile');
   if (!accounts.length) {
-    return [{
+    return groupOff.has('xhs') ? [] : [{
       id: 'xhs',
       platform: 'xhs',
       accountId: 'default',
@@ -129,7 +130,7 @@ export function xhsTargets(cfg = {}) {
       isLegacy: true,
     }];
   }
-  return accounts.filter(a => a.enabled).map(a => ({
+  return accounts.filter(a => a.enabled && !groupOff.has(xhsTargetId(a.id))).map(a => ({
     id: xhsTargetId(a.id),
     platform: 'xhs',
     accountId: a.id,

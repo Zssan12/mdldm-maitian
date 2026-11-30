@@ -1,10 +1,10 @@
 import path from 'node:path';
 import os from 'node:os';
 import { createHash } from 'node:crypto';
-import { douyinAccountsOf, douyinTargets } from './douyin-accounts.mjs';
+import { douyinAccountsOf, douyinTargets, groupDisabledTargetIds } from './douyin-accounts.mjs';
 import { xhsAccountsOf, xhsTargets } from './xhs-accounts.mjs';
 
-export { douyinAccountsOf, douyinTargets, xhsAccountsOf, xhsTargets };
+export { douyinAccountsOf, douyinTargets, xhsAccountsOf, xhsTargets, groupDisabledTargetIds };
 
 export const PLATFORM_NAMES = { bilibili: 'B站', douyin: '抖音', xhs: '小红书', channels: '视频号', youtube: 'YouTube', x: 'X', instagram: 'Instagram', threads: 'Threads', zsz: '知识站' };
 export const basePlatform = id => String(id).split('@')[0];
@@ -45,15 +45,17 @@ export function getTargets(cfg) {
   const accounts = accountsOf(cfg), ids = enabledPlatforms(cfg);
   const dyTargets = douyinTargets(cfg);
   const xhsList = xhsTargets(cfg);
+  const groupOff = groupDisabledTargetIds(cfg);
   return ids.flatMap(platform => {
     if (platform === 'bilibili') {
       return accounts.filter(a => a.enabled).map(a => ({
         id: a.id === 'default' ? 'bilibili' : `bilibili@${a.id}`, platform, accountId: a.id,
         name: a.name === '默认账号' ? 'B站' : `B站 · ${a.name}`, uid: a.uid, chromePort: a.chromePort, chromeProfile: a.chromeProfile,
-      }));
+      })).filter(t => !groupOff.has(t.id));
     }
     if (platform === 'douyin') return dyTargets;
     if (platform === 'xhs') return xhsList;
+    if (groupOff.has(platform)) return [];
     return [{ id: platform, platform, name: platform === 'zsz' ? (cfg.site?.name || PLATFORM_NAMES[platform]) : PLATFORM_NAMES[platform], chromePort: cfg.chromePort || 9333, chromeProfile: homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile') }];
   });
 }

@@ -33,10 +33,17 @@ test('登录凭证到期：按号和平台列出，快过期/已过期/正常三
   assert.equal(by['bilibili@号2'].state, 'expired');
   assert.equal(by['google@借光'].state, 'ok');
   assert.ok(3 <= EXPIRY_WARN_DAYS);
-  // 分组里关掉的平台号不提醒到期
+  // 分组里关掉的平台号不提醒到期（兼容账号表 enabled:false 与分组 disabledPlatforms）
   const skip = closedLoginKeys({ bilibiliAccounts: [{ id: 'hao2', name: '号2', enabled: false }], douyinAccounts: [{ id: 'jieguang', name: 'jg', ccbagAccount: '借光' }] });
-  assert.deepEqual([...skip], ['bilibili@号2']);
+  assert.ok(skip.has('bilibili@号2'));
   assert.deepEqual((await loginExpiries({ profiles, now: NOW, readCookies: read, skip })).map(r => r.id).sort(), ['douyin@借光', 'google@借光']);
+
+  const groupSkip = closedLoginKeys({
+    douyinAccounts: [{ id: 'jieguang', name: '借光', ccbagAccount: '借光', enabled: true }],
+    bilibiliAccounts: [{ id: 'hao2', name: '号2', enabled: true }],
+    groups: [{ id: 'g2', name: '号2组', accounts: { bilibili: 'hao2' }, disabledPlatforms: ['bilibili'] }],
+  });
+  assert.deepEqual((await loginExpiries({ profiles, now: NOW, readCookies: read, skip: groupSkip })).map(r => r.id).sort(), ['douyin@借光', 'google@借光']);
 });
 
 test('快过期推送：变坏推一次、没变不重发、续上再推一次', async () => {

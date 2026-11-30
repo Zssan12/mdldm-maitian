@@ -19,6 +19,22 @@ const MULTI_PLATFORMS = new Set(['douyin', 'xhs', 'bilibili']);
 export const MATRIX_CORE_PLATFORMS = ['douyin', 'xhs', 'bilibili'];
 export const MATRIX_ALL_PLATFORMS = ['douyin', 'xhs', 'bilibili', 'channels', 'youtube', 'x', 'instagram', 'threads', 'wechat', 'zsz'];
 
+export function normalizeDisabledPlatforms(raw) {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw new Error('分组停用平台列表格式无效');
+  const seen = new Set();
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== 'string' || !MATRIX_ALL_PLATFORMS.includes(item)) {
+      throw new Error(`分组不支持平台：${item}`);
+    }
+    if (seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+  }
+  return out;
+}
+
 export function normalizeChannelValue(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return '';
@@ -166,6 +182,7 @@ export function groupsOf(cfg = {}) {
     if (note.length > MAX_NOTE_LEN) throw new Error('分组备注过长');
     const channels = normalizeGroupRuleList(g.channels, 'channel');
     const topics = normalizeGroupRuleList(g.topics, 'topic');
+    const disabledPlatforms = normalizeDisabledPlatforms(g.disabledPlatforms);
 
     const rawAccounts = g.accounts && typeof g.accounts === 'object' && !Array.isArray(g.accounts) ? g.accounts : {};
     const accounts = {};
@@ -196,6 +213,7 @@ export function groupsOf(cfg = {}) {
       note,
       channels,
       topics,
+      disabledPlatforms,
       enabled,
       removed: !!g.removed,
       accounts,
@@ -292,7 +310,8 @@ export function matchDefaultGroup(cfg = {}, { channel = '', session = '', topic 
 export function groupTargetIds(cfg = {}, groupOrSpec) {
   const g = typeof groupOrSpec === 'string' ? resolveGroup(cfg, groupOrSpec) : groupOrSpec;
   const activeSet = new Set(getTargets(cfg).map(t => t.id));
-  return (g.targetIds || []).filter(tid => activeSet.has(tid));
+  const disabledPlats = new Set(g.disabledPlatforms || []);
+  return (g.targetIds || []).filter(tid => activeSet.has(tid) && !disabledPlats.has(basePlatform(tid)));
 }
 
 export function applyGroupToPlatforms(cfg = {}, platforms = {}, groupSpec) {
@@ -300,17 +319,25 @@ export function applyGroupToPlatforms(cfg = {}, platforms = {}, groupSpec) {
   const group = resolveGroup(cfg, groupSpec);
   const out = { ...platforms };
   const open = new Set(getTargets(cfg).map(t => t.id));
+  const disabledPlats = new Set(group.disabledPlatforms || []);
   for (const base of MATRIX_CORE_PLATFORMS) {
     const accId = group.accounts?.[base];
+    const tid = accId ? (accId === 'default' ? base : `${base}@${accId}`) : '';
+    if (out[tid] && !out[tid].skip && (disabledPlats.has(base) || !open.has(tid))) {
+      out[tid] = { ...out[tid], skip: true };
+    }
     if (!out[base] || out[base].skip) continue;
-    // 这组没绑这个平台的号（例如「小商品带货」只有抖音）：这条片不发这个平台，不落到默认号（借光）上
-    if (!accId) { out[base] = { ...out[base], skip: true }; continue; }
-    const tid = accId === 'default' ? base : `${base}@${accId}`;
+    // 这组没绑这个平台的号（例如「小商品带货」只有抖音），或这组暂不启用该平台：不落到默认号（借光）上
+    if (!accId || disabledPlats.has(base)) { out[base] = { ...out[base], skip: true }; continue; }
     if (!open.has(tid)) { out[base] = { ...out[base], skip: true }; continue; }   // 这组没开这个平台（号在账号表里关了）：这条片不发到那里
     if (tid !== base && !out[tid]) {
       out[tid] = { ...out[base] };
       delete out[base];
     }
+  }
+  for (const plat of disabledPlats) {
+    if (MATRIX_CORE_PLATFORMS.includes(plat)) continue;
+    if (out[plat] && !out[plat].skip) out[plat] = { ...out[plat], skip: true };
   }
   return out;
 }
@@ -340,6 +367,7 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
   const assignedTargetIds = new Set();
   const list = groupsOf(cfg).filter(g => !g.removed).map(g => {
     const orderedPlatforms = [...MATRIX_CORE_PLATFORMS, ...Object.keys(g.accounts || {}).filter(p => !MATRIX_CORE_PLATFORMS.includes(p))];
+    const disabledPlats = new Set(g.disabledPlatforms || []);
     const slots = [];
     for (const plat of orderedPlatforms) {
       const accId = g.accounts?.[plat];
@@ -351,6 +379,7 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
       const st = statusById.get(tid);
       const f = latestFollower.get(tid);
       const vs = videoStats.get(tid);
+      const slotDisabled = disabledPlats.has(plat) || Boolean(h.disabled ?? !t);
       slots.push({
         platform: plat,
         platformName: PLATFORM_NAMES[plat] || plat,
@@ -360,10 +389,10 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
         nickname: h.nickname || t?.nickname || '',
         verifiedNickname: h.verifiedNickname || '',
         uid: t?.uid || '',
-        loginState: h.state || '',
-        loginReason: h.reason || '',
-        loginDay: h.day || '',
-        disabled: h.disabled ?? !t,
+        loginState: slotDisabled ? '' : (h.state || ''),
+        loginReason: slotDisabled ? '' : (h.reason || ''),
+        loginDay: slotDisabled ? '' : (h.day || ''),
+        disabled: slotDisabled,
         followers: f?.total ?? null,
         followersDay: f?.day || '',
         videosCount: st?.syncedAt ? st.count : (vs?.count || 0),
@@ -379,9 +408,10 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
       note: g.note,
       channels: g.channels,
       topics: g.topics,
+      disabledPlatforms: g.disabledPlatforms || [],
       enabled: g.enabled,
       accounts: g.accounts,
-      targetIds: slots.map(s => s.targetId),
+      targetIds: slots.filter(s => !s.disabled).map(s => s.targetId),
       slots,
     };
   });
@@ -395,13 +425,20 @@ export function buildGroupViews(cfg = {}, { platformHealth = [], followers = [],
   return { groups: list, ungrouped };
 }
 
-export function planGroupProvision(cfg = {}, { id, name, topic = '', note = '', enabled = true, channels = [], topics = [] } = {}) {
+export function planGroupProvision(cfg = {}, { id, name, topic = '', note = '', enabled = true, channels = [], topics = [], disabledPlatforms = null, enabledPlatforms = null } = {}) {
   const cleanId = String(id || '').trim();
   const cleanName = String(name || '').trim();
   if (!ID_RE.test(cleanId)) throw new Error('分组标识无效（只允许小写字母、数字、连字符和下划线）');
   if (!cleanName || cleanName.length > MAX_NAME_LEN) throw new Error('分组名称应为 1–40 个字符');
   const cleanChannels = normalizeGroupRuleList(channels, 'channel');
   const cleanTopics = normalizeGroupRuleList(topics, 'topic');
+  let cleanDisabled = [];
+  if (disabledPlatforms !== null && disabledPlatforms !== undefined) {
+    cleanDisabled = normalizeDisabledPlatforms(disabledPlatforms);
+  } else if (Array.isArray(enabledPlatforms)) {
+    const enabledSet = new Set(enabledPlatforms);
+    cleanDisabled = MATRIX_CORE_PLATFORMS.filter(p => !enabledSet.has(p));
+  }
 
   const next = structuredClone(cfg);
   next.douyinAccounts = Array.isArray(next.douyinAccounts) ? next.douyinAccounts : [];
@@ -436,6 +473,7 @@ export function planGroupProvision(cfg = {}, { id, name, topic = '', note = '', 
     note: String(note || '').trim(),
     enabled: enabled !== false,
     accounts: { douyin: cleanId, xhs: cleanId, bilibili: cleanId },
+    ...(cleanDisabled.length ? { disabledPlatforms: cleanDisabled } : {}),
     ...(cleanChannels.length ? { channels: cleanChannels } : {}),
     ...(cleanTopics.length ? { topics: cleanTopics } : {}),
   };

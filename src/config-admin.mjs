@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { accountsOf } from './targets.mjs';
 import { douyinAccountsOf, planCcbagImport, slugifyAccountName } from './douyin-accounts.mjs';
 import { xhsAccountsOf } from './xhs-accounts.mjs';
-import { groupsOf, planGroupProvision, normalizeGroupAccountRef, normalizeGroupRuleList, MATRIX_ALL_PLATFORMS } from './groups.mjs';
+import { groupsOf, planGroupProvision, normalizeGroupAccountRef, normalizeGroupRuleList, normalizeDisabledPlatforms, MATRIX_ALL_PLATFORMS } from './groups.mjs';
 import { ROOT as CCBAG_ROOT, ensureCcbagAccount } from './ccbag.mjs';
 import { config, CFG } from './feishu.mjs';
 import * as drv from './driver.mjs';
@@ -343,13 +343,13 @@ export function saveXhsAccounts(body) {
 export class InvalidGroups extends Error {}
 
 export function groupConfigView(cfg = config) {
-  return groupsOf(cfg).filter(g => !g.removed).map(({ id, name, topic, note, channels, topics, enabled, accounts }) => ({
-    id, name, topic, note, channels, topics, enabled, accounts,
+  return groupsOf(cfg).filter(g => !g.removed).map(({ id, name, topic, note, channels, topics, disabledPlatforms, enabled, accounts }) => ({
+    id, name, topic, note, channels, topics, disabledPlatforms, enabled, accounts,
   }));
 }
 
 export function replaceGroups(cfg, body) {
-  const fields = ['id', 'name', 'topic', 'note', 'channels', 'topics', 'enabled', 'accounts'];
+  const fields = ['id', 'name', 'topic', 'note', 'channels', 'topics', 'disabledPlatforms', 'enabled', 'accounts'];
   if (!isObject(body) || body.action !== 'replace' || Object.keys(body).some(k => k !== 'action' && k !== 'groups') || !Array.isArray(body.groups)) {
     throw new InvalidGroups('矩阵分组格式无效');
   }
@@ -375,9 +375,11 @@ export function replaceGroups(cfg, body) {
     const prev = previous.get(g.id) || {};
     let cleanChannels;
     let cleanTopics;
+    let cleanDisabled;
     try {
       cleanChannels = g.channels !== undefined ? normalizeGroupRuleList(g.channels, 'channel') : normalizeGroupRuleList(prev.channels, 'channel');
       cleanTopics = g.topics !== undefined ? normalizeGroupRuleList(g.topics, 'topic') : normalizeGroupRuleList(prev.topics, 'topic');
+      cleanDisabled = g.disabledPlatforms !== undefined ? normalizeDisabledPlatforms(g.disabledPlatforms) : normalizeDisabledPlatforms(prev.disabledPlatforms);
     } catch (e) {
       throw new InvalidGroups(e.message);
     }
@@ -394,6 +396,8 @@ export function replaceGroups(cfg, body) {
     else delete row.channels;
     if (cleanTopics.length) row.topics = cleanTopics;
     else delete row.topics;
+    if (cleanDisabled.length) row.disabledPlatforms = cleanDisabled;
+    else delete row.disabledPlatforms;
     delete row.removed;
     return row;
   });
@@ -404,6 +408,44 @@ export function replaceGroups(cfg, body) {
   try { groupsOf({ ...cfg, groups: next }); }
   catch (e) { throw new InvalidGroups(e.message); }
   return next;
+}
+
+export function toggleGroupPlatformAndSave(body) {
+  if (!isObject(body) || body.action !== 'toggle-platform' || typeof body.groupId !== 'string' || !body.groupId.trim()
+    || typeof body.platform !== 'string' || !MATRIX_ALL_PLATFORMS.includes(body.platform) || typeof body.enabled !== 'boolean') {
+    throw new InvalidGroups('平台启停参数无效');
+  }
+  const groupId = body.groupId.trim();
+  const { platform, enabled } = body;
+  const cfgPath = fs.realpathSync(CFG);
+  const disk = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+  const groups = Array.isArray(disk.groups) ? disk.groups : [];
+  const idx = groups.findIndex(g => g && !g.removed && g.id === groupId);
+  if (idx < 0) throw new InvalidGroups(`找不到矩阵分组：${groupId}`);
+  const cur = groups[idx];
+  const off = new Set(normalizeDisabledPlatforms(cur.disabledPlatforms));
+  if (enabled) off.delete(platform);
+  else off.add(platform);
+  const nextGroup = { ...cur };
+  if (off.size) nextGroup.disabledPlatforms = [...off];
+  else delete nextGroup.disabledPlatforms;
+  const nextGroups = groups.map((g, i) => (i === idx ? nextGroup : g));
+  const updated = { ...disk, groups: nextGroups };
+
+  // 若先前是通过旧开关把对应账号表条目设成 enabled:false，重新启用时一并恢复，保证单点「启用」生效
+  const accKey = platform === 'douyin' ? 'douyinAccounts' : platform === 'xhs' ? 'xhsAccounts' : platform === 'bilibili' ? 'bilibiliAccounts' : null;
+  const boundAccId = cur.accounts?.[platform];
+  if (enabled && accKey && boundAccId && Array.isArray(disk[accKey])) {
+    updated[accKey] = disk[accKey].map(a => (a && a.id === boundAccId && a.enabled === false ? { ...a, enabled: true } : a));
+  }
+
+  try { groupsOf(updated); }
+  catch (e) { throw new InvalidGroups(e.message); }
+  writeConfigAtomic(cfgPath, updated);
+  config.groups = updated.groups;
+  if (accKey && updated[accKey]) config[accKey] = updated[accKey];
+  const view = groupConfigView(updated);
+  return { ok: true, group: view.find(g => g.id === groupId), groups: view };
 }
 
 export function saveGroups(body) {

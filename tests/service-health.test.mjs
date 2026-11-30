@@ -80,3 +80,31 @@ test('inspiration box card only shows when configured, goes bad when unreachable
   const bad = (await serviceHealth(cfg, { ...okProbes, inspiration: () => { throw new Error('fetch failed'); } })).find(r => r.id === 'inspiration');
   assert.equal(bad.state, 'bad'); assert.match(bad.error, /收藏箱连不上：fetch failed/); assert.equal(bad.lastSuccessAt, ok.lastSuccessAt);
 });
+
+test('metricsHealth ignores account_traffic_state errors for group-disabled platforms', async () => {
+  writeLastRun(true);
+  setMeta('daemonOkAt', Date.now());
+  setMeta('metricsSuccessAt', Date.now());
+  setMeta('daemonError', '');
+  setMeta('metricsError', '账号作品采集失败：部分账号采集失败，请查看流量页');
+  db.prepare("INSERT OR REPLACE INTO account_traffic_state (platform, synced_at, count, error) VALUES ('xhs', NULL, 0, '未登录')").run();
+  db.prepare("INSERT OR REPLACE INTO account_traffic_state (platform, synced_at, count, error) VALUES ('douyin@jg', ?, 5, '')").run(new Date().toISOString());
+
+  const cfgEnabled = {
+    muse: { enabled: false },
+    douyinAccounts: [{ id: 'jg', name: '借光', enabled: true }],
+    xhsAccounts: [{ id: 'default', name: '借光', enabled: true }],
+    bilibiliAccounts: [{ id: 'default', name: '借光', enabled: true }],
+    groups: [{ id: 'jg', name: '借光组', accounts: { douyin: 'jg', xhs: 'default', bilibili: 'default' } }],
+  };
+  const red = (await serviceHealth(cfgEnabled, okProbes)).find(r => r.id === 'traffic-metrics');
+  assert.equal(red.state, 'bad');
+
+  const cfgDisabled = {
+    ...cfgEnabled,
+    groups: [{ id: 'jg', name: '借光组', accounts: { douyin: 'jg', xhs: 'default', bilibili: 'default' }, disabledPlatforms: ['xhs', 'bilibili'] }],
+  };
+  const ok = (await serviceHealth(cfgDisabled, okProbes)).find(r => r.id === 'traffic-metrics');
+  assert.equal(ok.state, 'ok');
+  assert.equal(ok.error, '');
+});

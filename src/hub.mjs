@@ -626,6 +626,11 @@ async function doctorOneIsolatedNonDouyin(target) {
 async function doctor(explicitIds = null) {
   const groupOpt = opt('--group');
   const rawOnly = explicitIds || (opt('--only') ? opt('--only').split(',') : (groupOpt ? groupTargetIds(config, groupOpt) : null));
+  if (groupOpt && !explicitIds && !opt('--only') && (!rawOnly || !rawOnly.length)) {
+    const g = resolveGroup(config, groupOpt);
+    console.log(`分组「${g.name}」没有开启的平台，跳过体检`);
+    return [];
+  }
   const allTargets = ALL_TARGETS();
   let ids;
   if (rawOnly) {
@@ -820,12 +825,17 @@ async function groupCli() {
   }
   if (sub === 'doctor') {
     const tids = groupTargetIds(config, args[2]);
+    if (!tids.length) {
+      console.log(`分组「${resolveGroup(config, args[2]).name}」没有开启的平台，跳过体检`);
+      return;
+    }
     await doctor(tids);
     return;
   }
   if (sub === 'login') {
     const force = args.includes('--force');
     const tids = groupTargetIds(config, args[2]);
+    if (!tids.length) throw new Error(`分组「${resolveGroup(config, args[2]).name}」没有开启的平台`);
     const std = tids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id));
     const iso = tids.filter(id => isDouyinTarget(id) || isIsolatedTarget(id) || hasCcbagAccount(id));
     if (std.length) await drv.openDefaultLogin(std.map(i => LOGIN_PAGES[baseOf(i)]), { force });
@@ -969,7 +979,7 @@ async function daemon() {
         if (waiting.length && every(`remind:${ep.id}`, 20 * MIN)) {
           const changed = await sync(ep, waiting.map(t => t.platform), true).catch(() => false);
           const still = getTasks(ep.id).filter(t => canPublish(t.platform) && t.state === 'awaiting_user');
-          if (still.length && !changed) await notify(`⏰ ${ep.name}\n还在等你点发布：${still.map(t => NAMES[t.platform]).join('、')}${sched ? `\n定时时间 ${ep.schedule.replace('T', ' ').slice(0, 16)}` : ''}`);
+          if (still.length && !changed) await notify(`⏰ ${ep.name}\n还在等你点发布：${still.map(t => nameOf(t.platform)).join('、')}${sched ? `\n定时时间 ${ep.schedule.replace('T', ' ').slice(0, 16)}` : ''}`);
         }
         if (unsettled.length && (!sched || Date.now() > sched + 5 * MIN) && Date.now() < (sched || Date.parse(ep.created_at)) + 24 * 3600e3 && every(`sync:${ep.id}`, 30 * MIN)) {
           await sync(ep, unsettled.map(t => t.platform), true).catch((e) => console.error('sync 出错：' + e.message));
@@ -1029,8 +1039,8 @@ async function daemon() {
         if (!getTasks(ep.id).some(t => t.state === 'planned') || getMeta(`eve:${ep.id}`)) continue;
         setMeta(`eve:${ep.id}`, Date.now());
         const bad = await doctor().catch(() => null);
-        if (bad && !bad.length) await notify(`🌙 ${ep.name}\n明天 ${ep.schedule.slice(11, 16)} 发布，${ALL().length} 个平台登录都正常`);
-        else if (bad) await notify(`🌙 ${ep.name}\n明天 ${ep.schedule.slice(11, 16)} 发布，今晚先把这些平台登录好：${bad.map(i => NAMES[i]).join('、')}`);
+        if (bad && !bad.length) await notify(`🌙 ${ep.name}\n明天 ${ep.schedule.slice(11, 16)} 发布，${ALL_TARGETS().length} 个平台登录都正常`);
+        else if (bad) await notify(`🌙 ${ep.name}\n明天 ${ep.schedule.slice(11, 16)} 发布，今晚先把这些平台登录好：${bad.map(nameOf).join('、')}`);
       }
       // 每天上午体检一次，有平台掉线才通知
       const day = new Date().toLocaleDateString('zh-CN');
@@ -1143,13 +1153,14 @@ try {
     const force = args.includes('--force');
     const groupOpt = opt('--group');
     const only = opt('--only') ? opt('--only').split(',') : (groupOpt ? groupTargetIds(config, groupOpt) : null);
+    if (groupOpt && !only.length) throw new Error(`分组「${resolveGroup(config, groupOpt).name}」没有开启的平台`);
     const loginIds = SITE?.salesOnly && !DISABLED.has('zsz') ? [...ALL(), 'zsz'] : ALL();
     const douyinOnly = only ? only.filter(id => isDouyinTarget(id)) : [];
     const isoOtherOnly = only ? only.filter(id => !isDouyinTarget(id) && (isIsolatedTarget(id) || hasCcbagAccount(id))) : [];
     const baseOnly = only ? only.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id)) : null;
     const ids = baseOnly ? loginIds.filter(id => baseOnly.includes(id)) : (only ? [] : loginIds.filter(id => (id !== 'douyin' || !(config.douyinAccounts?.length)) && !hasCcbagAccount(id)));
     const allIsoOther = only ? isoOtherOnly : getTargets(config).filter(t => !isDouyinTarget(t.id) && (isIsolatedTarget(t.id) || hasCcbagAccount(t.id)) && ALL().includes(baseOf(t.id))).map(t => t.id);
-    if (!ids.length && !douyinOnly.length && !allIsoOther.length && !(config.douyinAccounts?.length)) throw new Error('没有可打开的平台（都被停用了？）');
+    if (!ids.length && !douyinOnly.length && !allIsoOther.length) throw new Error('没有可打开的平台（都被停用了？）');
     if (ids.length) {
       const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
       await drv.openDefaultLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])], { force });

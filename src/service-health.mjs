@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { db, getMeta, setMeta } from './db.mjs';
 import { notifyDiscord } from './discord.mjs';
 import { resolveMediaHubUrl } from './media-hub-proxy.mjs';
+import { accountTargets } from './account-targets.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：沿用 gateway.mjs 本机命令 8 秒超时
@@ -52,17 +53,23 @@ async function daemonHealth(probe, now = Date.now()) {
 }
 
 const METRICS_DUE_HOUR = 12;   // 来源：守护进程每天上午 10 点后采一次流量；调研原话「采集该每天上午跑，到中午还没跑就报」
-function metricsHealth(now = Date.now()) {
+function metricsHealth(config = {}, now = Date.now()) {
   try {
     const metaOk = isoMs(getMeta('metricsSuccessAt'));
     const metaErr = getMeta('metricsError') || '';
     const metricRow = db.prepare('SELECT MAX(collected_at) AS at FROM metrics').get() || {};
-    const accounts = db.prepare('SELECT platform AS id, synced_at AS syncedAt, error FROM account_traffic_state').all();
+    let activeIds = null;
+    try { activeIds = new Set(accountTargets(config || {}).map(t => t.id)); } catch {}
+    const allAccounts = db.prepare('SELECT platform AS id, synced_at AS syncedAt, error FROM account_traffic_state').all();
+    const accounts = activeIds ? allAccounts.filter(a => activeIds.has(a.id)) : allAccounts;
     const accountErr = accounts.filter(a => a.error).map(a => `${a.id}：${a.error}`)[0] || '';
     const last = latestIso([metaOk, metricRow.at, ...accounts.map(a => a.syncedAt)]);
     const day0 = new Date(now); day0.setHours(0, 0, 0, 0);
     const missed = new Date(now).getHours() >= METRICS_DUE_HOUR && !(metaOk && Date.parse(metaOk) >= +day0);
-    const err = metaErr || accountErr || (missed ? `该跑没跑：今天上午没采到流量${metaOk ? `，上次成功是 ${hm(metaOk)}` : ''}` : '');
+    // 若失败原因只是停用前留下的「部分账号采集失败」，且当前启用账号均无报错，则不再把停用账号当红灯报
+    const stalePartialErr = /^账号作品采集失败：部分账号采集失败/.test(metaErr) && allAccounts.some(a => a.error) && !accountErr;
+    const effectiveMetaErr = stalePartialErr ? '' : metaErr;
+    const err = effectiveMetaErr || accountErr || (missed ? `该跑没跑：今天上午没采到流量${metaOk ? `，上次成功是 ${hm(metaOk)}` : ''}` : '');
     return card('traffic-metrics', '流量采集', err ? 'bad' : last ? 'ok' : 'warn', last, accounts.length ? `${accounts.length} 个账号有采集状态` : '按发布工程采集', err || (last ? '' : '还没有成功采集记录'), '/p#/traffic');
   } catch (e) {
     return card('traffic-metrics', '流量采集', 'bad', '', '读取流量采集状态', e.message, '/p#/traffic');
@@ -138,7 +145,7 @@ export async function serviceHealth(config, probes = {}, now = Date.now()) {
     renderQueueHealth(probes.renderLock),
     config.inspiration?.api ? inspirationHealth(config, probes.inspiration, now) : null,
   ]);
-  return [assets, daemon, metricsHealth(now), render, ...(config.muse?.enabled === false ? [] : [museHealth(config)]), ...(insp ? [insp] : [])];
+  return [assets, daemon, metricsHealth(config, now), render, ...(config.muse?.enabled === false ? [] : [museHealth(config)]), ...(insp ? [insp] : [])];
 }
 
 // 出事推 Discord：只在「好 → 坏」和「坏 → 好」时各推一次，状态没变不重发（借 Uptime Kuma 的做法）。「注意」（还没记录、正在跑）不推。
