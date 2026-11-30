@@ -222,3 +222,79 @@ test('切换账号分组后仍保持当前排序规则，且同粉丝数按涨�
   ]);
   assert.match(screen.innerHTML, /测试组 · 3 个账号/);
 });
+
+test('默认账号停用但子账号启用时保留小红书/B站已启用子账号并保持粉丝降序与可拖滑轨标记', async () => {
+  const storage = createStorage();
+  const { ctx, screen, listeners } = boardContext({ storage });
+  const data = {
+    now: '2026-12-01T04:00:00Z',
+    siteOn: false,
+    siteSalesOnly: false,
+    episodes: [],
+    followers: [
+      { platform: 'douyin@hao4', day: '2026-11-30', total: 1009 },
+      { platform: 'douyin@hao2', day: '2026-11-30', total: 12 },
+      { platform: 'douyin@jieguang', day: '2026-11-30', total: 6 },
+      { platform: 'douyin@hao3', day: '2026-11-30', total: 0 },
+      { platform: 'xhs@hao2', day: '2026-11-30', total: 320 },
+    ],
+    groups: [
+      { id: 'jieguang', name: '借光组', enabled: true, targetIds: ['douyin@jieguang'], slots: [] },
+      { id: 'hao2', name: '小羽毛', enabled: true, targetIds: ['douyin@hao2', 'xhs@hao2', 'bilibili@hao2'], slots: [] },
+      { id: 'hao3', name: '芝麻和橘子', enabled: true, targetIds: ['douyin@hao3'], slots: [] },
+      { id: 'hao4', name: '小商品带货', enabled: true, targetIds: ['douyin@hao4'], slots: [] },
+    ],
+    actions: [],
+    feed: [],
+    site: { days: [], channels: [], campaigns: [] },
+    health: {
+      nas: true,
+      chrome: true,
+      platforms: [
+        { id: 'bilibili', name: 'B站 · 借光', disabled: true, disabledByGroup: true },
+        { id: 'bilibili@hao2', name: 'B站 · 号2', disabled: false, state: 'ok' },
+        { id: 'bilibili@hao3', name: 'B站 · 号3', disabled: true, disabledByGroup: true },
+        { id: 'douyin@jieguang', name: '抖音 · 借光', disabled: false, state: 'ok' },
+        { id: 'douyin@hao2', name: '抖音 · 号2', disabled: false, state: 'ok' },
+        { id: 'douyin@hao3', name: '抖音 · 号3', disabled: false, state: 'ok' },
+        { id: 'douyin@hao4', name: '抖音 · 小商品带货', disabled: false, state: 'ok' },
+        { id: 'xhs', name: '小红书 · 借光', disabled: true, disabledByGroup: true },
+        { id: 'xhs@hao2', name: '小红书 · 号2', disabled: false, state: 'ok' },
+        { id: 'xhs@hao3', name: '小红书 · 号3', disabled: true, disabledByGroup: true },
+        { id: 'channels', name: '视频号', disabled: false, state: 'out' },
+        { id: 'youtube', name: 'YouTube', disabled: true },
+        { id: 'x', name: 'X', disabled: true },
+        { id: 'instagram', name: 'Instagram', disabled: true },
+        { id: 'threads', name: 'Threads', disabled: true },
+      ],
+    },
+  };
+  ctx.fetch = async () => ({ ok: true, json: async () => data });
+  await vm.runInContext('load()', ctx);
+
+  assert.deepEqual(cardOrder(screen.innerHTML), [
+    'douyin@hao4',
+    'xhs@hao2',
+    'douyin@hao2',
+    'douyin@jieguang',
+    'douyin@hao3',
+    'bilibili@hao2',
+    'channels',
+  ]);
+  assert.match(screen.innerHTML, /7 个账号/);
+  assert.match(screen.innerHTML, /7 个平台合计，不含知识站/);
+  assert.match(screen.innerHTML, /小红书 · 号2/);
+  assert.match(screen.innerHTML, /B站 · 号2/);
+  assert.doesNotMatch(screen.innerHTML, /小红书 · 借光|小红书 · 号3|B站 · 借光|B站 · 号3/);
+  assert.match(screen.innerHTML, /class="cards zj-rail" data-zj-rail="board-cards" data-zj-drag-rail/);
+
+  const clickFn = listeners.click.find(fn => fn.toString().includes('data-group-filter'));
+  await clickFn({ target: { closest: (sel) => sel === '[data-group-filter]' ? { dataset: { groupFilter: 'hao2' } } : null } });
+  assert.deepEqual(cardOrder(screen.innerHTML), ['xhs@hao2', 'douyin@hao2', 'bilibili@hao2']);
+  assert.match(screen.innerHTML, /小羽毛 · 3 个账号/);
+
+  // 若该平台所有账号全部停用，则整类不显示
+  data.health.platforms.find(p => p.id === 'xhs@hao2').disabled = true;
+  await clickFn({ target: { closest: (sel) => sel === '[data-group-filter]' ? { dataset: { groupFilter: 'all' } } : null } });
+  assert.ok(!cardOrder(screen.innerHTML).some(id => id.startsWith('xhs')));
+});

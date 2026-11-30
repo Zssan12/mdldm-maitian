@@ -23,6 +23,7 @@
   const HOVER_CLOSE_DELAY_MS = 180; // 来源：鼠标从触发器移向菜单面板时的防断触缓冲延时
   const STICKY_SHOW_SCROLL_Y = 76; // 来源：实测总览首屏标题栏 .gw-head 高度约70px，滚过76px后切入吸顶栏
   const RAIL_OVERFLOW_PX = 3; // 来源：消除亚像素取整误差，横向内容超出3px以上才启用滑轨箭头与渐隐
+  const RAIL_DRAG_THRESHOLD_PX = 5; // 来源：常规桌面指针点击容差，水平拖动超过5px再进入拖拽滚动，避免误拦截点击
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -309,12 +310,71 @@
     });
   }
 
-  // —— 3. 横向滚动滑轨（带边缘渐隐 mask、左右圆钮切换、刷新位置记忆） ——
+  // —— 3. 横向滚动滑轨（带边缘渐隐 mask、左右圆钮切换、刷新位置记忆、可选鼠标拖拽滚动） ——
   function snapshotRails(root = document) {
     root.querySelectorAll('[data-zj-rail]').forEach(track => {
       const id = track.dataset.zjRail;
       if (id) railScrollPos.set(id, track.scrollLeft);
     });
+  }
+
+  function resetRail(railId) {
+    if (railId) railScrollPos.delete(railId);
+  }
+
+  function bindDragRail(track, onScrollSync) {
+    let dragState = null;
+    let suppressNextClick = false;
+
+    const endDrag = () => {
+      if (!dragState) return;
+      const { active, pointerId } = dragState;
+      dragState = null;
+      track.classList.remove('is-dragging');
+      if (active) {
+        try { if (pointerId != null && track.hasPointerCapture?.(pointerId)) track.releasePointerCapture(pointerId); } catch {}
+        onScrollSync();
+        setTimeout(() => { suppressNextClick = false; }, 0);
+      }
+    };
+
+    track.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.pointerType && e.pointerType !== 'mouse')) return;
+      if (track.scrollWidth <= track.clientWidth + RAIL_OVERFLOW_PX) return;
+      if (e.target.closest && e.target.closest('a,button,input,select,textarea,label')) return;
+      dragState = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startScrollLeft: track.scrollLeft,
+        active: false,
+      };
+    });
+
+    track.addEventListener('pointermove', (e) => {
+      if (!dragState) return;
+      const dx = e.clientX - dragState.startX;
+      if (!dragState.active) {
+        if (Math.abs(dx) <= RAIL_DRAG_THRESHOLD_PX) return;
+        dragState.active = true;
+        suppressNextClick = true;
+        track.classList.add('is-dragging');
+        try { track.setPointerCapture?.(dragState.pointerId); } catch {}
+      }
+      track.scrollLeft = dragState.startScrollLeft - dx;
+    });
+
+    track.addEventListener('pointerup', endDrag);
+    track.addEventListener('pointercancel', endDrag);
+    track.addEventListener('mouseleave', () => {
+      if (dragState && (!track.hasPointerCapture || !track.hasPointerCapture(dragState.pointerId))) endDrag();
+    });
+    track.addEventListener('dragstart', (e) => { if (dragState) e.preventDefault(); });
+    track.addEventListener('click', (e) => {
+      if (!suppressNextClick) return;
+      e.preventDefault();
+      e.stopPropagation();
+      suppressNextClick = false;
+    }, true);
   }
 
   function initRails(root = document) {
@@ -354,6 +414,7 @@
         const max = track.scrollWidth - track.clientWidth;
         const overflow = max > RAIL_OVERFLOW_PX;
         shell.classList.toggle('is-overflow', overflow);
+        if (track.hasAttribute('data-zj-drag-rail')) track.classList.toggle('is-draggable', overflow);
         const left = track.scrollLeft > RAIL_OVERFLOW_PX;
         const right = overflow && track.scrollLeft < max - RAIL_OVERFLOW_PX;
         shell.classList.toggle('has-left', left);
@@ -369,6 +430,7 @@
         track.scrollBy({ left: dir * step, behavior: isReduced() ? 'auto' : 'smooth' });
       };
 
+      if (track.hasAttribute('data-zj-drag-rail')) bindDragRail(track, syncEdges);
       prevBtn.addEventListener('click', (e) => { e.stopPropagation(); stepScroll(-1); });
       nextBtn.addEventListener('click', (e) => { e.stopPropagation(); stepScroll(1); });
       track.addEventListener('scroll', syncEdges, { passive: true });
@@ -457,6 +519,7 @@
   window.zjMotion = {
     enhance,
     snapshotRails,
+    resetRail,
     syncHomeSticky,
     buildQuickMenuHTML,
     initHoverMenus,

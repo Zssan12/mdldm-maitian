@@ -112,7 +112,7 @@ function barsHTML(cur) {
     <div class="bars">${rows.map(r => {
       if (r.v == null) { const before = Date.parse(r.d + 'T23:59:59+08:00') < epAt(cur); return `<div class="bar"><div class="nov">${before ? '发布前' : '缺数据'}</div></div>`; }
       const segs = PL.map(p => ({ p, v: (((r.row[p] || {}).views) || 0) })).filter(x => x.v > 0);
-      return `<div class="bar"><div class="bt" style="height:${Math.max(3, r.v / max * 100)}%">${segs.map(x => `<i style="flex:${x.v} 1 0;background:var(--p-${x.p})" title="${PN[x.p]} ${fmt(x.v)}"></i>`).join('')}</div></div>`;
+      return `<div class="bar"><div class="bt" style="height:${Math.max(3, r.v / max * 100)}%">${segs.map(x => `<i style="flex:${x.v} 1 0;background:${pColor(x.p)}" title="${esc(PN[x.p] || x.p)} ${fmt(x.v)}"></i>`).join('')}</div></div>`;
     }).join('')}</div>
     <div class="blabs">${rows.map(r => `<span>${r.d.slice(5)}<b>${r.v == null ? '–' : kfmt(r.v)}</b></span>`).join('')}</div></div>`;
 }
@@ -553,23 +553,29 @@ function accessStripHTML(accessUrls) {
 function render() {
   window.zjMotion?.snapshotRails($('#screen'));
   const eps = O.episodes, days = O.site.days, h = O.health, now = Date.now();
-  // 停用的平台、未启用的知识站都不在大屏显示
-  const off = new Set((h.platforms || []).filter(p => p.disabled).map(p => p.id));
-  if (!(h.platforms || []).some(p => p.id === 'wechat')) off.add('wechat');
-  const dyRows = (h.platforms || []).filter(p => !p.disabled && p.id.startsWith('douyin@'));
-  const xhRows = (h.platforms || []).filter(p => !p.disabled && (p.id === 'xhs' || p.id.startsWith('xhs@')));
-  const blRows = (h.platforms || []).filter(p => !p.disabled && (p.id === 'bilibili' || p.id.startsWith('bilibili@')));
-  for (const r of h.platforms || []) if (r.id && r.name) PN[r.id] = r.name;
-  const expandPlat = (list) => list.flatMap(p => {
-    if (p === 'douyin' && dyRows.length) return dyRows.map(r => r.id);
-    if (p === 'xhs' && xhRows.length > 1) return xhRows.map(r => r.id);
-    if (p === 'bilibili' && blRows.length > 1) return blRows.map(r => r.id);
-    return [p];
+  // 停用的平台、未启用的知识站都不在大屏显示；多账号平台只要仍有已启用账号就按启用账号展开
+  const platRows = h.platforms || [];
+  const off = new Set(platRows.filter(p => p.disabled).map(p => p.id));
+  if (!platRows.some(p => p.id === 'wechat')) off.add('wechat');
+  const multiRows = Object.fromEntries(['douyin', 'xhs', 'bilibili'].map(base => {
+    const all = platRows.filter(p => p.id === base || p.id.startsWith(`${base}@`));
+    return [base, { all, enabled: all.filter(p => !p.disabled) }];
+  }));
+  for (const r of platRows) if (r.id && r.name) PN[r.id] = r.name;
+  const isPlatActive = (p) => {
+    if (p === 'zsz') return !!(O.siteOn && !O.siteSalesOnly);
+    const m = multiRows[p];
+    if (m && m.all.length) return m.enabled.length > 0;
+    return !off.has(p);
+  };
+  const expandPlat = (list) => list.filter(isPlatActive).flatMap(p => {
+    const m = multiRows[p];
+    return m && m.enabled.length ? m.enabled.map(r => r.id) : [p];
   });
   const activeGroupObj = ACTIVE_GROUP !== 'all' ? (O.groups || []).find(g => g.id === ACTIVE_GROUP) : null;
   const groupSet = activeGroupObj ? new Set(activeGroupObj.targetIds || []) : null;
-  PL = expandPlat(PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')));
-  FANP = expandPlat(FANP_ALL.filter(p => !off.has(p)));
+  PL = expandPlat(PL_ALL);
+  FANP = expandPlat(FANP_ALL);
   const cardPlats = groupSet ? PL.filter(p => groupSet.has(p)) : PL;
   if (O.siteOn) { if (O.siteName) PN.zsz = O.siteName; if (O.siteLogo) LOGO.zsz = { img: '/site-logo' }; }
   F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total;
@@ -639,6 +645,7 @@ function render() {
       <div class="cards-bar-title">
         <h3>账号卡片</h3>
         <span class="cards-count">${activeGroupObj ? `${esc(activeGroupObj.name)} · ` : ''}${sortedCardPlats.length} 个账号</span>
+        <span class="cards-drag-tip">左右拖动查看全部</span>
       </div>
       <div class="cards-bar-ctrl">
         <span class="cards-sort-hint">${esc(sortRes.hint)}</span>
@@ -648,7 +655,7 @@ function render() {
         </div>
       </div>
     </div>
-    <div class="cards" style="--n:${sortedCardPlats.length}">${sortedCardPlats.map(card).join('')}</div>
+    <div class="cards zj-rail" data-zj-rail="board-cards" data-zj-drag-rail style="--n:${sortedCardPlats.length}">${sortedCardPlats.map(card).join('')}</div>
   </section>
 
   ${O.siteOn && O.siteSalesOnly ? salesDashboard() : ''}
@@ -717,9 +724,9 @@ document.addEventListener('click', async (e) => {
   const mr = e.target.closest && e.target.closest('[data-muse-refresh]');
   if (mr) { await refreshMuse(false); return; }
   const gf = e.target.closest && e.target.closest('[data-group-filter]');
-  if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; render(); return; }
+  if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; window.zjMotion?.resetRail?.('board-cards'); render(); return; }
   const cs = e.target.closest && e.target.closest('[data-card-sort]');
-  if (cs && cs.dataset.cardSort !== CARD_SORT) { saveCardSort(cs.dataset.cardSort); if (O) render(); return; }
+  if (cs && cs.dataset.cardSort !== CARD_SORT) { saveCardSort(cs.dataset.cardSort); window.zjMotion?.resetRail?.('board-cards'); if (O) render(); return; }
   const cu = e.target.closest && e.target.closest('[data-copy-url]');
   if (cu) {
     const u = cu.dataset.copyUrl, old = cu.textContent;

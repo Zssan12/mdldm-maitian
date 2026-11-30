@@ -102,7 +102,7 @@ const gainN = (p, n) => { const t = dayStr(new Date()), b = dayStr(new Date(Date
 const latest = (p) => { const d = Object.keys(F[p] || {}).sort(); return d.length ? { day: d[d.length - 1], total: F[p][d[d.length - 1]], n: d.length } : null; };
 const M = (e, p) => ((e.tasks.find(t => t.platform === p) || {}).m) || null;
 // 停用的平台不在按平台列的表里出现；已经发过或有过数据的照常显示
-const isOffP = (p) => OFF.has(p) || OFF.has(String(p).split('@')[0]);
+const isOffP = (p) => OFF.has(p) || (OFF.has(String(p).split('@')[0]) && !PL.includes(p) && !(O?.health?.platforms || []).some(r => r.id === p));
 const shownTasks = (e) => [...PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean), ...e.tasks.filter(t => !PL.includes(t.platform) && (!isOffP(t.platform) || t.state === 'published' || t.url || (t.m && t.m.views != null)))];
 const trafficPL = (eps) => [...PL, ...[...OFF].filter(p => !PL.includes(p) && eps.some(x => M(x, p)))];
 const busy = () => !!pendingDoctor || O.actions.some(a => !a.done);
@@ -1170,15 +1170,19 @@ async function load() {
     const platRows = O.health.platforms || [];
     const off = new Set(platRows.filter(p => p.disabled).map(p => p.id)); OFF = new Set(off);
     if (!platRows.some(p => p.id === 'wechat')) off.add('wechat');
-    const dyRows = platRows.filter(p => !p.disabled && p.id.startsWith('douyin@'));
-    const xhRows = platRows.filter(p => !p.disabled && (p.id === 'xhs' || p.id.startsWith('xhs@')));
-    const blRows = platRows.filter(p => !p.disabled && (p.id === 'bilibili' || p.id.startsWith('bilibili@')));
+    const multiRows = Object.fromEntries(['douyin', 'xhs', 'bilibili'].map(base => {
+      const all = platRows.filter(p => p.id === base || p.id.startsWith(`${base}@`));
+      return [base, { all, enabled: all.filter(p => !p.disabled) }];
+    }));
     for (const r of platRows) if (r.id && r.name) PN[r.id] = r.name;
-    PL = PL_ALL.filter(p => !off.has(p) && ((O.siteOn && !O.siteSalesOnly) || p !== 'zsz')).flatMap(p => {
-      if (p === 'douyin' && dyRows.length) return dyRows.map(r => r.id);
-      if (p === 'xhs' && xhRows.length > 1) return xhRows.map(r => r.id);
-      if (p === 'bilibili' && blRows.length > 1) return blRows.map(r => r.id);
-      return [p];
+    PL = PL_ALL.filter(p => {
+      if (p === 'zsz') return !!(O.siteOn && !O.siteSalesOnly);
+      const m = multiRows[p];
+      if (m && m.all.length) return m.enabled.length > 0;
+      return !off.has(p);
+    }).flatMap(p => {
+      const m = multiRows[p];
+      return m && m.enabled.length ? m.enabled.map(r => r.id) : [p];
     });
     if (O.siteOn) { if (O.siteName) PN.zsz = O.siteName; if (O.siteLogo) LOGO.zsz = { img: '/site-logo' }; }
     F = {}; for (const r of O.followers) (F[r.platform] ||= {})[r.day] = r.total;

@@ -1136,7 +1136,16 @@ details.zj-mask-pop[open]>:not(summary){animation:zjMaskDrop 240ms var(--ease-ou
 /* 大屏账号卡片区：排序切换栏、主次层级与粉丝说明自动换行 */
 .fans .cap{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.45;word-break:break-word}
 .cards-sec{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0}
+.cards-sec>.zj-rail-shell{flex:1;min-height:0;display:flex;flex-direction:column}
 .cards-sec .cards{flex:1;min-height:0}
+.cards.zj-rail{flex-direction:row;gap:14px;padding:3px 2px 6px}
+.cards.zj-rail.is-draggable{cursor:grab}
+.cards.zj-rail.is-dragging{cursor:grabbing;scroll-snap-type:none;user-select:none;-webkit-user-select:none}
+.cards.zj-rail.is-dragging *{user-select:none;-webkit-user-select:none}
+.cards.zj-rail>.pc{flex:0 0 clamp(212px,18.5%,252px);min-width:212px;min-height:208px}
+.cards.zj-rail>.pc .sp{min-height:36px}
+.cards-drag-tip{display:none;align-items:center;gap:4px;font-size:11.5px;color:var(--t3);white-space:nowrap}
+.cards-sec:has(.zj-rail-shell.is-overflow) .cards-drag-tip{display:inline-flex}
 .cards-bar{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap;padding:0 2px;min-width:0}
 .cards-bar-title{display:flex;align-items:baseline;gap:8px;min-width:0}
 .cards-bar-title h3{margin:0;font-size:14.5px;font-weight:650;color:var(--t1);white-space:nowrap}
@@ -1159,10 +1168,26 @@ details.zj-mask-pop[open]>:not(summary){animation:zjMaskDrop 240ms var(--ease-ou
 .pc.is-empty::after{opacity:.025}
 .pc.is-empty .val{color:var(--t3);font-weight:500}
 .gpill.is-key{background:var(--accent-bg);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-line)}
+@media (max-width:1100px){
+ .cards.zj-rail>.pc{flex:0 0 clamp(196px,31vw,236px);min-width:196px;min-height:196px}
+}
 @media (max-width:760px){
  .cards-bar{gap:6px 10px}
  .cards-bar-ctrl{width:100%;margin-left:0;justify-content:space-between;gap:6px 10px}
  .cards-sort-hint{white-space:normal;line-height:1.35;flex:1 1 auto;min-width:0}
+}
+@media (max-width:600px){
+ .cards.zj-rail{gap:10px;padding:2px 2px 6px}
+ .cards.zj-rail>.pc{flex:0 0 clamp(168px,46vw,204px);min-width:168px;min-height:178px;padding:12px 12px 10px}
+ .cards.zj-rail>.pc .nm{font-size:12px;gap:6px}
+ .cards.zj-rail>.pc .nm .lg{--s:22px}
+ .cards.zj-rail>.pc .nm small{display:inline}
+ .cards.zj-rail>.pc .val{font-size:24px;margin-top:8px}
+ .cards.zj-rail>.pc .gl{margin-top:4px;gap:4px}
+ .cards.zj-rail>.pc .gl .gpill{font-size:10.5px;padding:2px 7px}
+ .cards.zj-rail>.pc .sp{height:28px;min-height:28px;margin:6px -2px 5px}
+ .cards.zj-rail>.pc .ft{padding-top:6px;font-size:11px}
+ .cards.zj-rail>.pc .ft b{font-size:12.5px}
 }
 
 /* 完整兼容 prefers-reduced-motion：不播入场、不平滑滚动、不裁剪动画，但所有交互与布局完整可用 */
