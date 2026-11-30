@@ -86,16 +86,9 @@ async function renderQueueHealth(probe) {
   const busy = /^占用中/m.test(out);
   const known = busy || /^空闲/m.test(out);
   const detail = busy ? `占用中${holder?.since ? `，${holder.since} 起` : ''}` : /^空闲/m.test(out) ? '空闲，没有重渲染在跑' : out.trim().split('\n')[0];
-  let state = known ? 'ok' : 'warn';
-  let error = known ? '' : '状态输出不认识';
-  if (lastRun?.ok === false) {
-    state = 'bad';
-    error = `上次渲染失败：${lastRun.error || '未知错误'}`;
-  } else if (!lastRun?.at) {
-    state = 'warn';
-    error = error || '还没有渲染完成记录';
-  }
-  return card('render-queue', '渲染排队', state, lastRun?.at || '', detail, error, '/home');
+  // 排队锁能读、能占就是好的；某一条片子自己失败或被人停掉，由那条活负责，不算服务坏（用户 11-30「为什么老报这种错」）
+  const last = lastRun?.ok === false ? `；上一条没跑完：${lastRun.error || '未知错误'}` : '';
+  return card('render-queue', '渲染排队', known ? 'ok' : 'warn', lastRun?.ok ? lastRun.at : '', detail + last, known ? '' : '状态输出不认识', '/home');
 }
 
 // Muse：读 MuseBridge 任务记录。单次失败重抽常见，最近完成的任务连着失败才算坏

@@ -42,7 +42,7 @@ test('serviceHealth reports four readable service cards with last success times'
   assert.equal(rows[2].href, '/p#/traffic');
 });
 
-test('explicit sync, daemon, metrics and render-lock failures turn red', async () => {
+test('explicit sync, daemon and metrics failures turn red; a single failed render does not', async () => {
   writeLastRun(false);
   setMeta('daemonOkAt', Date.now());
   setMeta('metricsSuccessAt', Date.now());
@@ -53,11 +53,13 @@ test('explicit sync, daemon, metrics and render-lock failures turn red', async (
     launchctl: '{\n\t"PID" = 1234;\n}',
     renderLock: '空闲：没有重渲染在跑\n',
   });
-  assert.deepEqual(rows.map(r => r.state), ['bad', 'bad', 'bad', 'bad']);
+  assert.deepEqual(rows.map(r => r.state), ['bad', 'bad', 'bad', 'ok']);
   assert.match(rows[0].error, /云盘挂载失败/);
   assert.match(rows[1].error, /NAS 读不到/);
   assert.match(rows[2].error, /浏览器没开/);
-  assert.match(rows[3].error, /退出码 7/);
+  assert.equal(rows[3].error, '');
+  assert.equal(rows[3].lastSuccessAt, '');
+  assert.match(rows[3].detail, /退出码 7/);
 });
 
 test('home page renders the service health section and jump links', () => {
