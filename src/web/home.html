@@ -506,7 +506,7 @@ document.addEventListener('click', async (e) => {
     toast(r.ok ? (j.message || '已开始重新登录') : (j.error || '重新登录失败'), 6000);
   } catch (err) { toast(err.message); }
 });
-csRender(); csLoad(); load(); setInterval(load, 30000);   // 和后端缓存 30 秒一致
+csRender(); csLoad(); load(); setInterval(load, 30000);   // 后端缓存 28 秒，每次都拿到新数
 </script>
 </body>
 </html>

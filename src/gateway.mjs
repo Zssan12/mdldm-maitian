@@ -157,7 +157,7 @@ async function roles(c, opts = {}) {
 
 // ---- 汇总，带缓存（SSH 和哪吒不必每次刷都打）----
 let CACHE = { at: 0, v: null }, PENDING = null;
-const TTL = 30000;   // 来源：页面 30 秒刷一次，和看板刷新节奏一致
+const TTL = 28000;   // 来源：页面 30 秒刷一次，留 2 秒抖动；从开始取时算，不然页面隔一轮才拿到新数（12-01 实测连着两轮拿同一份）
 export function invalidateGatewayCache() { CACHE = { at: 0, v: null }; }
 // extra.platforms：web.mjs 的平台登录列表（各号登录体检结果），给「要你动手」卡用
 export async function gatewayData(config, extra = {}) {
@@ -179,11 +179,12 @@ export async function gatewayData(config, extra = {}) {
   if (PENDING) return PENDING;
   const c = bridgeConfigOf(config);
   PENDING = (async () => {
+    const startedAt = Date.now();
     const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c, { waitQuota: !!extra.waitQuota }), serviceHealth(config),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes).catch(e => ({ error: e.message }))]);
     const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile, skip: closedLoginKeys(config) }).catch(e => ({ error: e.message }));
     const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, todo, spend, progress: progressData(), ...rl };
-    CACHE = { at: Date.now(), v }; return { ...v, museJobs };
+    CACHE = { at: startedAt, v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });
   return PENDING;
 }
