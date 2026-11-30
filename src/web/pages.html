@@ -1729,7 +1729,7 @@ function rmCard(cardGroup) {
       <span class="rm-ver-title">同原片 · 共 <b>${versions.length}</b> 个版本</span>
       <span class="rm-ver-hint">点版本切换查看并直接播对应成片</span>
     </div>
-    <div class="rm-ver-tabs zj-rail" data-zj-rail="rm-ver-${t.id}">${versions.map(v => {
+    <div class="rm-ver-tabs">${versions.map(v => {
       const [, vtc] = RM_TASK[v.state] || [v.state, ''];
       const isOn = v.id === t.id;
       const canPlay = !!(v.files?.final || v.files?.hq);
