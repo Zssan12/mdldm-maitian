@@ -124,15 +124,18 @@ export class CCBagClient {
     const { text } = await this.call('list_pages');
     return parsePages(text);
   }
-  async newPage(url, { forHuman = false } = {}) {
-    // background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点；
+  async newPage(url, { forHuman = false, background = false } = {}) {
+    // 默认 background:false = 窗口里的活动标签但不抢前台（CCBagB 已改成不拉窗口到前面），页面照常渲染、能点；
+    // 后台登录探针与只读采集可传 background:true 避免在已打开窗口里切走用户正在看的标签；
     // 仅人主动点「去登录」时传 forHuman:true：由 CCBagB 单开主屏窗口并置前（沿用 11-30 #1536）。
     let beforeIds = null;
     try { beforeIds = new Set((await this.pages()).map(p => p.id)); } catch {}
-    const args = { url: url || 'about:blank', background: false, timeout: NEW_PAGE_TIMEOUT, ...(forHuman ? { forHuman: true } : {}) };
+    const args = { url: url || 'about:blank', background: forHuman ? false : Boolean(background), timeout: NEW_PAGE_TIMEOUT, ...(forHuman ? { forHuman: true } : {}) };
     try {
       const r = await this.call('new_page', args, NEW_PAGE_TIMEOUT + 15000);
-      const sel = parsePages(r.text).find(p => p.selected);
+      const pages = parsePages(r.text);
+      const added = beforeIds ? pages.find(p => !beforeIds.has(p.id)) : null;
+      const sel = added || pages.find(p => p.selected);
       if (!sel) throw new Error('CCBagB 开了页面但没拿到页面编号');
       return sel.id;
     } catch (e) {

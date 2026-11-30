@@ -20,7 +20,14 @@ const hm = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}-${d.get
 const SESSION = {
   douyin: { label: '抖音', cookies: [['douyin.com', 'sessionid']] },
   bilibili: { label: 'B站', cookies: [['bilibili.com', 'SESSDATA']] },
-  xhs: { label: '小红书', cookies: [['xiaohongshu.com', 'access-token-creator.xiaohongshu.com'], ['xiaohongshu.com', 'galaxy_creator_session_id'], ['xiaohongshu.com', 'web_session']] },
+  xhs: { label: '小红书', cookies: [
+    ['xiaohongshu.com', 'access-token-creator.xiaohongshu.com'],
+    ['xiaohongshu.com', 'galaxy_creator_session_id'],
+    ['xiaohongshu.com', 'web_session'],
+    ['rednote.com', 'access-token-creator.rednote.com'],
+    ['rednote.com', 'galaxy_creator_session_id'],
+    ['rednote.com', 'web_session'],
+  ] },
   google: { label: 'Google（Flow / YouTube）', cookies: [['google.com', 'SID']] },
 };
 // 提前几天提醒：实测抖音 sessionid 一次登录管约 60 天（CCBagB 里 11-26 登录、01-25 到期），取一周，给用户留出周末不在的余量（C酱 定，交回「我加的」里写明）

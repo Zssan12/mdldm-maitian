@@ -36,11 +36,32 @@ export async function click(tabId, expr) {
 }
 // 认领已开着的页面（hub submit 用）；插件方式不支持
 export async function adoptTabs(re) { if (mode === 'plugin') throw new Error('插件方式不支持认领页面，请用专用 Chrome（driver: direct）'); return (await load()).shim.adoptTargets(re); }
-export async function withTab(url, fn, { wait = 8000 } = {}) {
+export async function findExistingTabs(match) {
+  if (mode === 'plugin') return [];
+  const shim = await shimMod();
+  return shim.findExistingTabs(match);
+}
+export async function releaseAdoptedTab(id) {
+  if (mode === 'plugin') return;
+  const shim = await shimMod();
+  shim.releaseAdoptedTab(id);
+}
+export async function withTab(url, fn, { wait = 8000, background = false, reuseMatch = null, reuseWait = 0 } = {}) {
   if (mode === 'plugin') return bridge.withTab(url, fn, { wait });
   const shim = await shimMod();
-  const t = await shim.chrome.tabs.create({ url, active: false });
-  try { await sleep(wait); return await fn(t.id); } finally { await shim.chrome.tabs.remove(t.id).catch(() => {}); }
+  if (reuseMatch) {
+    const existing = await shim.findExistingTab(reuseMatch).catch(() => null);
+    if (existing) {
+      try {
+        if (reuseWait > 0) await sleep(reuseWait);
+        return await fn(existing.id, { reused: true, url: existing.url });
+      } finally {
+        shim.releaseAdoptedTab(existing.id);
+      }
+    }
+  }
+  const t = await shim.chrome.tabs.create({ url, active: false, background });
+  try { await sleep(wait); return await fn(t.id, { reused: false, url }); } finally { await shim.chrome.tabs.remove(t.id).catch(() => {}); }
 }
 export async function busy() { if (mode !== 'plugin') return false; const j = await bridge.panel('job', [], 30000); return !!(j && j.running); }
 
@@ -165,9 +186,9 @@ export async function openTargetLogin(target, urls, { force = false } = {}) {
   return shim.withBrowser(target, () => openForLogin(urls), { stay: true, force });
 }
 
-export async function openTrafficLogin(target, { force = false } = {}) {
+export async function openTrafficLogin(target, { force = false, url: explicitUrl = '' } = {}) {
   if (mode === 'plugin') throw new Error('账号流量登录请使用 direct 模式（CCBagB）');
   const shim = await import('./chrome-shim.mjs');
-  const url = { douyin: 'https://creator.douyin.com/creator-micro/content/upload', xhs: 'https://creator.xiaohongshu.com/' }[target.platform] || 'https://member.bilibili.com/';
+  const url = explicitUrl || { douyin: 'https://creator.douyin.com/creator-micro/content/upload', xhs: 'https://creator.xiaohongshu.com/' }[target.platform] || 'https://member.bilibili.com/';
   return shim.withBrowser(target, () => openForLogin([url]), { stay: true, force });
 }

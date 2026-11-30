@@ -213,6 +213,39 @@ export async function runBrowserGroups(items, getTarget, fn) {
 export const launchChrome = async () => { await client.connect(); };
 export const bringToFront = () => bringCcbagWindowToFront();
 export const currentAccount = () => context.getStore()?.account || activeAccount();
+export async function listPages() {
+  return client.pages();
+}
+// 复用当前 CCBagB 号里已经打开的页面（按给定匹配器顺序挑最合适的），不新开标签、不抢前台、结束后不关原页
+export async function findExistingTab(matchers) {
+  const list = Array.isArray(matchers) ? matchers : [matchers];
+  const pages = await client.pages();
+  for (const m of list) {
+    const fn = typeof m === 'function' ? m : (p) => m.test(p.url);
+    const hit = pages.find(fn);
+    if (!hit) continue;
+    let id = [...tabs].find(([, t]) => t.pageId === hit.id)?.[0];
+    if (id == null) { id = nextTab++; tabs.set(id, { pageId: hit.id, reused: true }); }
+    return { id, url: hit.url, pageId: hit.id };
+  }
+  return null;
+}
+export async function findExistingTabs(match) {
+  const fn = typeof match === 'function' ? match : (p) => match.test(p.url);
+  const pages = await client.pages();
+  const out = [];
+  for (const p of pages) {
+    if (!fn(p)) continue;
+    let id = [...tabs].find(([, t]) => t.pageId === p.id)?.[0];
+    if (id == null) { id = nextTab++; tabs.set(id, { pageId: p.id, reused: true }); }
+    out.push({ id, url: p.url, pageId: p.id });
+  }
+  return out;
+}
+export function releaseAdoptedTab(id) {
+  const t = tabs.get(id);
+  if (t?.reused) tabs.delete(id);
+}
 export async function adoptTargets(re) {
   const out = [];
   for (const p of await client.pages()) {
@@ -262,8 +295,8 @@ export const chrome = {
   runtime: { id: 'publish-hub' },
   scripting: { executeScript: async () => { throw new Error('CCBagB 里不支持 scripting'); } },
   tabs: {
-    async create({ url, forHuman = false } = {}) {
-      const pageId = await client.newPage(url, { forHuman });
+    async create({ url, forHuman = false, background = false } = {}) {
+      const pageId = await client.newPage(url, { forHuman, background });
       const id = nextTab++; tabs.set(id, { pageId });
       return { id, url, windowId: 1 };
     },

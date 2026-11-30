@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import { CFG } from './feishu.mjs';
-import { db } from './db.mjs';
+import { db, getMeta, setMeta } from './db.mjs';
 import { accountTargets } from './account-targets.mjs';
 import { syncAccountTraffic } from './account-traffic.mjs';
 import { collectBilibiliVideos } from './account-bilibili.mjs';
 import { collectDouyinVideos } from './account-douyin.mjs';
 import { collectXhsVideos } from './account-xhs.mjs';
 import { verifyDouyinAccountIdentity, readDouyinPageIdentity } from './douyin-accounts.mjs';
+import { getXhsSiteOrigin, hasRememberedXhsSite, setXhsSiteOrigin, xhsAlternativeOrigin } from './xhs-accounts.mjs';
 import * as drv from './driver.mjs';
 
 const collectors = { bilibili: collectBilibiliVideos, douyin: collectDouyinVideos, xhs: collectXhsVideos };
@@ -32,6 +33,18 @@ export async function collectTraffic(skip = []) {
         const after = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
         if (before.uid && after.uid && before.uid !== after.uid) throw new Error('抖音登录账号在采集中变更，请重试');
         return { rows, uid: after.uid || before.uid || null };
+      }
+      if (target.platform === 'xhs') {
+        const origin = getXhsSiteOrigin(target.id, getMeta);
+        try {
+          return await collectors.xhs({ origin });
+        } catch (err) {
+          if (!/没有登录/.test(err?.message || '') || hasRememberedXhsSite(target.id, getMeta)) throw err;
+          const alt = xhsAlternativeOrigin(origin);
+          const rows = await collectors.xhs({ origin: alt });
+          setXhsSiteOrigin(target.id, alt, setMeta);
+          return rows;
+        }
       }
       if (target.platform !== 'bilibili') return collectors[target.platform]();
       const uid = await bilibiliUid();

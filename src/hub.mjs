@@ -32,7 +32,7 @@ import { learnOn, learnUrl, GROUP_URL } from './learn.mjs';
 import { validateProject } from './validate.mjs';
 import { checkProject, fixProject, preflightText } from './preflight.mjs';
 import { STORE_URL, pluginInfo } from './plugin.mjs';
-import { probePlatformLogin } from './login-status.mjs';
+import { probePlatformLogin, probeXhsLogin } from './login-status.mjs';
 import { xExisting, xSubmit, ytRows, ytSubmit, zszCourses, douyinTopics, igExisting, igSubmit, threadsExisting, threadsSubmit } from './checks.mjs';
 import {
   douyinTargets, resolveDouyinTarget, targetDisplayName, isDouyinTarget,
@@ -40,7 +40,7 @@ import {
   acquireDouyinLock, releaseDouyinLock, checkDouyinCooldown, recordDouyinRun,
   verifyDouyinAccountIdentity, readDouyinPageIdentity, serializeDouyinBatches,
 } from './douyin-accounts.mjs';
-import { xhsTargets, isXhsTarget } from './xhs-accounts.mjs';
+import { xhsTargets, isXhsTarget, XHS_REDNOTE_ORIGIN, getXhsSiteOrigin, xhsUrlsForOrigin } from './xhs-accounts.mjs';
 import { getTarget, getTargets } from './targets.mjs';
 import { activeGroups, resolveGroup, groupTargetIds, applyGroupToPlatforms } from './groups.mjs';
 import { backfillDouyinNickname } from './config-admin.mjs';
@@ -104,6 +104,7 @@ const hasCcbagAccount = (id) => {
   try { return !!ccbagAccountOf(getTarget(config, id)); } catch { return false; }
 };
 const LOGIN_PAGES = { wechat: 'https://mp.weixin.qq.com/', bilibili: 'https://member.bilibili.com/platform/upload/video/frame', xhs: 'https://creator.xiaohongshu.com/publish/publish?source=official&target=video', douyin: 'https://creator.douyin.com/creator-micro/content/upload', channels: 'https://channels.weixin.qq.com/platform/post/create', youtube: 'https://studio.youtube.com/', x: 'https://x.com/home', instagram: 'https://www.instagram.com/', threads: 'https://www.threads.com/', get zsz() { return SITE ? SITE.admin : ''; } };
+const loginPageFor = (id) => isXhsTarget(id) ? xhsUrlsForOrigin(getXhsSiteOrigin(id, getMeta)).login : LOGIN_PAGES[baseOf(id)];
 
 // 上传批次：config.batches 里没写到的平台（比如新接入的 Threads）排在最后单独一批，避免被漏掉
 const BATCHES = () => { const b = config.batches || []; const rest = ALL_IDS.filter(id => !b.flat().includes(id)); return rest.length ? [...b, rest] : b; };
@@ -516,9 +517,9 @@ async function collectMetrics(ep, health) {
         });
       } else if (isIsolatedTarget(t.platform)) {
         const target = getTarget(config, t.platform);
-        m = await drv.withTargetBrowser(target, () => fn({ url: t.url, p, detail: t.detail }));
+        m = await drv.withTargetBrowser(target, () => fn({ url: t.url, p, detail: t.detail, targetId: t.platform }));
       } else {
-        m = await drv.withDefaultBrowser(() => fn({ url: t.url, p, detail: t.detail }));
+        m = await drv.withDefaultBrowser(() => fn({ url: t.url, p, detail: t.detail, targetId: t.platform }));
       }
     } catch (e) { log(ep.id, t.platform, 'metrics-error', e.message); }
     if (!m) { if (health) health.unread = (health.unread || 0) + 1; lines.push(`${nameOf(t.platform)}：没读到`); continue; }
@@ -587,6 +588,14 @@ async function doctorOneDouyin(target) {
   }
 }
 
+async function doctorOneXhs(target) {
+  try {
+    return await drv.withTargetBrowser(target, () => probeXhsLogin(target.id, { getMetaFn: getMeta, setMetaFn: setMeta }));
+  } catch (e) {
+    return { ok: false, state: 'unknown', reason: e.message };
+  }
+}
+
 async function doctorOneIsolatedNonDouyin(target) {
   const base = target.platform || baseOf(target.id);
   try {
@@ -596,7 +605,7 @@ async function doctorOneIsolatedNonDouyin(target) {
       if (res.ok && base === 'bilibili') {
         try {
           nickname = await drv.withTab('https://api.bilibili.com/x/web-interface/nav', tab =>
-            drv.evaluate(tab, `(()=>{try{const x=JSON.parse((document.querySelector('pre')||document.body).textContent);return x.code===0&&x.data?.isLogin?String(x.data?.uname||''):''}catch{return ''}})()`), { wait: 2500 });
+            drv.evaluate(tab, `(()=>{try{const x=JSON.parse((document.querySelector('pre')||document.body).textContent);return x.code===0&&x.data?.isLogin?String(x.data?.uname||''):''}catch{return ''}})()`), { wait: 2500, background: true });
         } catch {}
       }
       return { ...res, nickname };
@@ -639,6 +648,7 @@ async function doctor(explicitIds = null) {
   await drv.runByBrowser(doctorItems, async ({ id, target }, groupErr) => {
     if (groupErr) { r[id] = { ok: false, state: 'unknown', reason: groupErr.message }; return; }
     if (isDouyinTarget(id)) r[id] = await doctorOneDouyin(target);
+    else if (isXhsTarget(id)) r[id] = await doctorOneXhs(target);
     else if (isIsolatedTarget(id)) r[id] = await doctorOneIsolatedNonDouyin(target);
     else {
       try { r[id] = await drv.withTargetBrowser(target, () => probePlatformLogin(id, LOGIN_PAGES[id])); }
@@ -648,7 +658,9 @@ async function doctor(explicitIds = null) {
 
   const lines = ids.map(id => {
     const res = r[id];
-    const nick = res?.nickname ? `（页面昵称：${res.nickname}）` : '';
+    const siteTag = res?.siteOrigin === XHS_REDNOTE_ORIGIN ? '海外版 rednote' : '';
+    const detail = [res?.nickname ? `页面昵称：${res.nickname}` : '', siteTag].filter(Boolean).join(' · ');
+    const nick = detail ? `（${detail}）` : '';
     if (res?.state === 'ok') return `${nameOf(id)}：✅ 已登录，账号核对正常${nick}`;
     if (res?.state === 'out') return `${nameOf(id)}：❌ ${res.reason || '未登录'}`;
     return `${nameOf(id)}：⚠️ 没确认登录：${res ? res.reason : '没有结果'}`;
@@ -659,7 +671,11 @@ async function doctor(explicitIds = null) {
     const res = r[id] || {};
     const state = res.state || 'unknown';
     setMeta(`login:${id}`, state);
-    setMeta(`loginReason:${id}`, state === 'ok' ? (res.nickname ? `已核对昵称：${res.nickname}` : '') : (res.reason || '没有结果'));
+    const okReason = [
+      res.nickname ? `已核对昵称：${res.nickname}` : '',
+      res.siteOrigin === XHS_REDNOTE_ORIGIN ? '海外版 rednote' : '',
+    ].filter(Boolean).join(' · ');
+    setMeta(`loginReason:${id}`, state === 'ok' ? okReason : (res.reason || '没有结果'));
     setMeta(`loginDay:${id}`, day);
     // 「实测昵称」只认这次核实到的；登出或没确认时清空，不拿旧昵称冒充当前登录
     setMeta(`loginNick:${id}`, state === 'ok' ? (res.nickname || '') : '');
@@ -826,7 +842,9 @@ async function daemon() {
       for (const id of config.keepAlive || []) {
         if (DISABLED.has(id) || !canPublish(id)) continue;
         if (!every(`keep:${id}`, (config.keepAliveMinutes || 60) * MIN)) continue;
-        const res = await drv.withDefaultBrowser(() => probePlatformLogin(id, LOGIN_PAGES[id])).catch(e => ({ ok: false, state: 'unknown', reason: e.message }));
+        const res = await drv.withDefaultBrowser(() => isXhsTarget(id)
+          ? probeXhsLogin(id, { getMetaFn: getMeta, setMetaFn: setMeta })
+          : probePlatformLogin(id, LOGIN_PAGES[id])).catch(e => ({ ok: false, state: 'unknown', reason: e.message }));
         const was = getMeta(`login:${id}`);
         if (res.state === 'ok' && was !== 'ok') { setMeta(`login:${id}`, 'ok'); setMeta(`loginReason:${id}`, ''); setMeta(`loginSince:${id}`, Date.now()); }
         if (res.state === 'out' && was !== 'out') {
@@ -1112,7 +1130,7 @@ try {
     if (!ids.length && !douyinOnly.length && !allIsoOther.length) throw new Error('没有可打开的平台（都被停用了？）');
     if (ids.length) {
       const p = pluginInfo(), needStore = ids.some(canPublish) && p.source !== 'local' && !p.dir;
-      await drv.openDefaultLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => LOGIN_PAGES[i])], { force });
+      await drv.openDefaultLogin([...(needStore ? [STORE_URL] : []), ...ids.map(i => loginPageFor(i))], { force });
       if (needStore) console.log(`第一步：在专用 Chrome 里的应用商店页面点「添加至 Chrome」，装上麦田发布助手（之后 Chrome 会自动更新它）`);
       console.log(`CCBagB 已打开 ${ids.length} 个平台页面，登录完运行 hub doctor 检查`);
     }
@@ -1123,7 +1141,7 @@ try {
     }
     for (const id of allIsoOther) {
       const target = getTarget(config, id);
-      await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]], { force });
+      await drv.openTargetLogin(target, [loginPageFor(id)], { force });
       console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，扫码登录后运行 hub doctor --only ${target.id}`);
     }
   }
@@ -1132,7 +1150,10 @@ try {
     const { currentAccountTargets } = await import('./account-collect.mjs');
     const target = currentAccountTargets().find(t => t.id === args[1] && ['bilibili', 'douyin', 'xhs'].includes(t.platform));
     if (!target) throw Object.assign(new Error('请选择已启用的 B站、抖音或小红书账号'), { quiet: true });
-    try { await drv.openTrafficLogin(target, { force: args.includes('--force') }); }
+    try {
+      const url = target.platform === 'xhs' ? xhsUrlsForOrigin(getXhsSiteOrigin(target.id, getMeta)).home : '';
+      await drv.openTrafficLogin(target, { force: args.includes('--force'), url });
+    }
     catch (e) { throw Object.assign(e, { quiet: true }); }
     console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页，请在 CCBagB 登录，随后运行 hub metrics-accounts`);
   }

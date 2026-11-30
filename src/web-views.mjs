@@ -94,7 +94,10 @@ export function platformList() {
         return mapMultiAccountRows(xhList, {
           platform: 'xhs', label: '小红书', groupOff, disabled,
           getVerifiedNick: tid => getMeta(`loginNick:${tid}`) || '',
-          extraFields: a => ({ nickname: a.nickname || '', note: a.note || '' }),
+          extraFields: a => {
+            const tid = a.id === 'default' ? 'xhs' : `xhs@${a.id}`;
+            return { nickname: a.nickname || '', note: a.note || '', siteOrigin: getMeta(`xhsSite:${tid}`) || '' };
+          },
         });
       }
     }

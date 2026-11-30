@@ -1,10 +1,11 @@
 // 粉丝采集：只读自己账号的粉丝数，每天一次。平台后台自带趋势的（B站 90 天、小红书 30 天、视频号 7 天、知识站 30 天）顺手补历史。
 import * as drv from './driver.mjs';
 import { num, TH_FOLLOWERS } from './metrics.mjs';
-import { db } from './db.mjs';
+import { db, getMeta } from './db.mjs';
 import { config } from './feishu.mjs';
 import { SITE } from './site.mjs';
 import { douyinTargets, verifyDouyinAccountIdentity, readDouyinPageIdentity } from './douyin-accounts.mjs';
+import { getXhsSiteOrigin, xhsUrlsForOrigin } from './xhs-accounts.mjs';
 import { getTargets } from './targets.mjs';
 
 const { evaluate, withTab, sleep } = drv;
@@ -27,8 +28,9 @@ export const followerCollectors = {
     const n = await withTab('https://creator.douyin.com/creator-micro/home', async (t) => { await sleep(3000); return evaluate(t, `${get('/web/api/media/user/info/')}.then(x=>x.user&&x.user.follower_count)`); });
     return n != null && { total: n, history: [] };
   },
-  async xhs() {
-    const r = await withTab('https://creator.xiaohongshu.com/statistics/fans-data', async (t) => { await sleep(3000); return evaluate(t, `${get('/api/galaxy/creator/data/fans/overall_new')}.then(x=>{const d=x.data.thirty,m=(a)=>Object.fromEntries((a||[]).map(i=>[i.date,i.count]));const g=m(d.rise_fans_list),l=m(d.leave_fans_list);return {total:d.fans_count,list:(d.fans_list||[]).map(i=>({date:i.date,total:i.count,gain:g[i.date],loss:l[i.date]}))}})`); });
+  async xhs(target = null) {
+    const fansUrl = xhsUrlsForOrigin(getXhsSiteOrigin(target?.id || 'xhs', getMeta)).fansData;
+    const r = await withTab(fansUrl, async (t) => { await sleep(3000); return evaluate(t, `${get('/api/galaxy/creator/data/fans/overall_new')}.then(x=>{const d=x.data.thirty,m=(a)=>Object.fromEntries((a||[]).map(i=>[i.date,i.count]));const g=m(d.rise_fans_list),l=m(d.leave_fans_list);return {total:d.fans_count,list:(d.fans_list||[]).map(i=>({date:i.date,total:i.count,gain:g[i.date],loss:l[i.date]}))}})`); }, { background: true });
     return r && r.total != null && { total: r.total, history: r.list.map(x => ({ day: dayOf(x.date), total: x.total, gain: x.gain ?? null, loss: x.loss ?? null })) };
   },
   async channels() {
@@ -119,7 +121,7 @@ export async function collectFollowers(only, skip = []) {
     for (const target of pTargets) {
       if (off.has(target.id)) continue;
       if (only && !only.includes(p) && !only.includes(target.id)) continue;
-      jobs.push({ target, run: fn });
+      jobs.push({ target, run: () => fn(target) });
     }
   }
   const exec = drv.runByBrowser

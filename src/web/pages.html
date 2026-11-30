@@ -33,25 +33,50 @@ let trafficGroup = 'all';
 let OFF = new Set(); // 系统页停用的平台（config.disabled，load() 从 health 读）
 const toasted = new Set();
 let doctorPrimed = false;
+let pendingDoctor = null;
+function activeDoctorJobs() {
+  const list = (O?.actions || []).filter(a => !a.done && a.type === 'doctor');
+  if (pendingDoctor && !list.length) return [pendingDoctor];
+  return list;
+}
+function isCheckingPlatform(targetId, groupId = '') {
+  return activeDoctorJobs().some(a => {
+    if (a.platform) return a.platform === targetId;
+    if (a.group) return groupId ? a.group === groupId : ((O?.groups || G?.groups || []).find(g => g.id === a.group)?.slots || []).some(s => s.targetId === targetId);
+    return true;
+  });
+}
+function isCheckingGroup(groupId) {
+  return activeDoctorJobs().some(a => !a.platform && (!a.group || a.group === groupId));
+}
+function isCheckingAll() {
+  return activeDoctorJobs().some(a => !a.platform && !a.group);
+}
 function doctorMsg(a, h) {
-  if (!a.ok) { const err = String(a.tail || '').split('\n').map(s => s.trim()).filter(Boolean).slice(-1)[0]; return `体检失败${err ? '：' + err : ''}`; }
-  const ps = (h.platforms || []).filter(p => !p.disabled && (!a.platform || p.id === a.platform));
+  if (!a.ok) { const err = String(a.tail || '').split('\n').map(s => s.trim()).filter(Boolean).slice(-1)[0]; return `检查失败${err ? '：' + err : ''}`; }
+  const groupSlots = a.group
+    ? new Set((((G?.groups || O?.groups || []).find(g => g.id === a.group)?.slots) || []).filter(s => !s.disabled).map(s => s.targetId))
+    : null;
+  const ps = (h.platforms || []).filter(p => !p.disabled && (!a.platform || p.id === a.platform) && (!groupSlots || groupSlots.has(p.id)));
   if (a.platform) {
     const p = (h.platforms || []).find(x => x.id === a.platform) || ps[0];
-    if (!p) return `${PN[a.platform] || a.platform}：体检完成`;
-    if (p.state === 'ok') return `${p.name || PN[p.id] || p.id}：已登录`;
-    if (p.state === 'out') return `${p.name || PN[p.id] || p.id}：未登录${p.reason ? ' · ' + p.reason : ''}`;
-    if (p.state === 'unknown') return `${p.name || PN[p.id] || p.id}：没确认登录${p.reason ? ' · ' + p.reason : ''}`;
-    return `${p.name || PN[p.id] || p.id}：还没检查到状态`;
+    if (!p) return `${PN[a.platform] || a.platform}：检查完成`;
+    const name = p.name || PN[p.id] || p.id;
+    const nick = p.verifiedNickname ? `（${p.verifiedNickname}）` : '';
+    if (p.state === 'ok') return `${name}：已登录${nick}`;
+    if (p.state === 'out') return `${name}：未登录${p.reason ? ' · ' + p.reason : ''}`;
+    if (p.state === 'unknown') return `${name}：没确认登录${p.reason ? ' · ' + p.reason : ''}`;
+    return `${name}：还没检查到状态`;
   }
   const ok = ps.filter(p => p.state === 'ok'), bad = ps.filter(p => p.state === 'out'), unsure = ps.filter(p => p.state === 'unknown');
-  if (!ps.length) return '体检完成';
-  if (!bad.length && !unsure.length) return `体检完成：${ok.length} 家全部已登录`;
+  if (!ps.length) return '检查完成';
+  const okNames = ok.map(p => `${p.name || PN[p.id] || p.id}${p.verifiedNickname ? `(${p.verifiedNickname})` : ''}`).join('、');
+  if (!bad.length && !unsure.length) return `检查完成：${ok.length} 家全部已登录${ok.length <= 4 && okNames ? `（${okNames}）` : ''}`;
   const parts = [];
-  if (ok.length) parts.push(`${ok.length} 家正常`);
-  if (bad.length) parts.push(`${bad.length} 家掉线（${bad.map(p => p.name || PN[p.id] || p.id).join('、')}）`);
+  if (ok.length) parts.push(`${ok.length} 家已登录`);
+  if (bad.length) parts.push(`${bad.length} 家未登录（${bad.map(p => p.name || PN[p.id] || p.id).join('、')}）`);
   if (unsure.length) parts.push(`${unsure.length} 家没确认（${unsure.map(p => p.name || PN[p.id] || p.id).join('、')}）`);
-  return `体检完成：${parts.join('，')}`;
+  return `检查完成：${parts.join('，')}`;
 }
 function loginMsg(a) {
   const lines = String(a.tail || '').split('\n').map(s => s.trim()).filter(Boolean);
@@ -80,7 +105,7 @@ const M = (e, p) => ((e.tasks.find(t => t.platform === p) || {}).m) || null;
 const isOffP = (p) => OFF.has(p) || OFF.has(String(p).split('@')[0]);
 const shownTasks = (e) => [...PL.map(p => e.tasks.find(t => t.platform === p)).filter(Boolean), ...e.tasks.filter(t => !PL.includes(t.platform) && (!isOffP(t.platform) || t.state === 'published' || t.url || (t.m && t.m.views != null)))];
 const trafficPL = (eps) => [...PL, ...[...OFF].filter(p => !PL.includes(p) && eps.some(x => M(x, p)))];
-const busy = () => O.actions.some(a => !a.done);
+const busy = () => !!pendingDoctor || O.actions.some(a => !a.done);
 const abtn = (a, text, cls = '', cf = '', label = '') => `<button type="button"${label ? ` aria-label="${esc(label)}"` : ''} class="btn ${cls}" ${busy() && !['mark', 'login', 'toggle-platform', 'review'].includes(a.type) ? 'disabled' : ''} data-act='${esc(JSON.stringify(a))}' data-confirm="${esc(cf)}">${text}</button>`;
 const tile = (lab, val, sub = '', tone = '') => `<div class="panel tile ${tone}"><div class="lab">${lab}</div><div class="val">${val}</div><div class="dl">${sub}</div></div>`;
 const sec = (t, note = '') => `<div class="sec"><h2>${t}</h2><span class="note">${note}</span></div>`;
@@ -509,8 +534,9 @@ function vGroups() {
   const data = G || { groups: O.groups || [], availableAccounts: { douyin: [], xhs: [], bilibili: [] }, knownChannels: ['#宣传', '#擦边', '#带货', '#宠物', '#日常'], accessUrls: O.accessUrls };
   const groups = data.groups || [], avail = data.availableAccounts || {};
   const knownCh = data.knownChannels || ['#宣传', '#擦边', '#带货', '#宠物', '#日常'];
-  const stChip = (s) => {
+  const stChip = (s, g) => {
     if (s.disabled) return '<span class="st-chip off"><i>–</i>未启用</span>';
+    if (isCheckingPlatform(s.targetId, g?.id || '')) return '<span class="st-chip checking"><i>◌</i>检查中…</span>';
     if (s.loginState === 'ok') return '<span class="st-chip published"><i>✓</i>已登录</span>';
     if (s.loginState === 'out') return '<span class="st-chip not_logged_in"><i>✕</i>未登录</span>';
     if (s.loginState === 'unknown') return '<span class="st-chip idle"><i>?</i>未确认</span>';
@@ -530,7 +556,7 @@ function vGroups() {
       <span class="g-plats" role="group" aria-label="${esc(g.name)}开启的平台"><i>开启的平台</i>${(g.slots || []).map(s => `<button type="button" class="g-plat${s.disabled ? '' : ' on'}" aria-pressed="${s.disabled ? 'false' : 'true'}" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="${s.disabled ? '1' : '0'}" data-label="${esc(g.name)}的${esc(s.platformName)}" title="${s.disabled ? '点一下启用' : '点一下暂不启用：跳过检查、采集、告警与发布'}">${esc(s.platformName)}</button>`).join('')}</span>
       <span class="note">${esc(g.note || g.id)}</span>
       <div class="btns" style="margin-left:12px">
-        ${hasActiveSlot ? abtn({ type: 'doctor', group: g.id }, '检查本组') + abtn({ type: 'login', group: g.id }, '打开本组登录页', 'pri') : '<button type="button" class="btn" disabled title="本组暂无已启用的平台">检查本组</button><button type="button" class="btn pri" disabled title="本组暂无已启用的平台">打开本组登录页</button>'}
+        ${hasActiveSlot ? abtn({ type: 'doctor', group: g.id }, isCheckingGroup(g.id) ? '检查中…' : '检查本组') + abtn({ type: 'login', group: g.id }, '打开本组登录页', 'pri') : '<button type="button" class="btn" disabled title="本组暂无已启用的平台">检查本组</button><button type="button" class="btn pri" disabled title="本组暂无已启用的平台">打开本组登录页</button>'}
       </div>
     </div>
     <div class="g-route-strip">
@@ -543,18 +569,18 @@ function vGroups() {
       <button type="button" class="btn g-route-btn" data-group-edit="${esc(g.id)}" data-group-edit-focus="rules">配置承接规则</button>
     </div>
     <div class="tw"><table><thead><tr><th>平台</th><th>绑定账号</th><th>核对昵称</th><th>登录状态</th><th class="n">粉丝</th><th class="n">作品</th><th class="n">累计播放</th><th>操作</th></tr></thead><tbody>
-      ${(g.slots || []).map(s => `<tr${s.disabled ? ' class="g-off"' : ''} data-slot-row="${esc(g.id)}:${esc(s.platform)}">
+      ${(g.slots || []).map(s => { const checking = !s.disabled && isCheckingPlatform(s.targetId, g.id); const reasonNote = !s.disabled && !checking && s.loginReason ? `<small class="g-slot-reason">${esc(s.loginReason)}</small>` : ''; return `<tr${s.disabled ? ' class="g-off"' : ''} data-slot-row="${esc(g.id)}:${esc(s.platform)}">
         <td>${logo(s.targetId)}${esc(s.platformName)}</td>
         <td><b>${esc(s.name)}</b> <small>${esc(s.targetId)}</small></td>
         <td>${esc(s.verifiedNickname || s.nickname || s.uid || '–')}</td>
-        <td>${stChip(s)}</td>
+        <td>${stChip(s, g)}${reasonNote}</td>
         <td class="n">${s.followers == null ? '–' : fmt(s.followers)}</td>
         <td class="n">${s.videosCount ? fmt(s.videosCount) : '–'}</td>
         <td class="n">${s.viewsTotal == null ? '–' : fmt(s.viewsTotal)}</td>
         <td><div class="btns">${s.disabled
           ? `<span class="g-offnote">已暂不启用 · 跳过检查采集</span><button type="button" class="btn pri" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="1" data-label="${esc(g.name)}的${esc(s.platformName)}">启用</button>`
-          : abtn({ type: 'doctor', platform: s.targetId }, '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录') + `<button type="button" class="btn" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="0" data-label="${esc(g.name)}的${esc(s.platformName)}" title="暂不启用后不检查登录、不采流量、不告警、不发布">暂不启用</button>`}</div></td>
-      </tr>`).join('')}
+          : abtn({ type: 'doctor', platform: s.targetId }, checking ? '检查中…' : '检查') + abtn({ type: 'login', platform: s.targetId }, '去登录') + `<button type="button" class="btn" data-plat-toggle="${esc(s.platform)}" data-group="${esc(g.id)}" data-acc="${esc(s.accountId)}" data-on="0" data-label="${esc(g.name)}的${esc(s.platformName)}" title="暂不启用后不检查登录、不采流量、不告警、不发布">暂不启用</button>`}</div></td>
+      </tr>`; }).join('')}
     </tbody></table></div>
   </div>`;
   }).join('') || '<div class="panel empty" style="height:100px">还没有矩阵分组，可以在下面一键创建</div>';
@@ -835,8 +861,9 @@ function matrixSummaryRow(groups, matrixRows) {
 
 function platformRow(p) {
   const name = p.name || PN[p.id] || p.id;
-  const [style, icon, state] = p.disabled ? ['off', '–', p.disabledByGroup ? '未启用' : '已停用'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : p.state === 'unknown' ? ['idle', '?', '未确认'] : ['idle', '?', '未检查'];
-  const note = p.disabled ? (p.disabledByGroup ? '已在账号分组里设为暂不启用，跳过体检、采集与告警' : '停用期间暂停体检和账号数据采集') : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
+  const checking = !p.disabled && isCheckingPlatform(p.id);
+  const [style, icon, state] = p.disabled ? ['off', '–', p.disabledByGroup ? '未启用' : '已停用'] : checking ? ['checking', '◌', '检查中…'] : p.state === 'ok' ? ['published', '✓', '已登录'] : p.state === 'out' ? ['not_logged_in', '✕', '未登录'] : p.state === 'unknown' ? ['idle', '?', '未确认'] : ['idle', '?', '未检查'];
+  const note = p.disabled ? (p.disabledByGroup ? '已在账号分组里设为暂不启用，跳过体检、采集与告警' : '停用期间暂停体检和账号数据采集') : checking ? '正在检查登录状态…' : p.reason || (p.day ? `上次检查 ${p.day}` : '还没检查过');
   const login = p.state === 'ok' ? '打开后台' : '去登录';
   const toggle = p.disabled ? '启用' : '停用';
   // Base platforms and explicitly actionable multi-Douyin accounts can run doctor/login.
@@ -849,7 +876,7 @@ function platformRow(p) {
       : '<i class="pl-fix pl-gap"></i>';
   return `<div class="prow pl-row${p.disabled ? ' off' : ''}">${logo(p.id)}<span class="pl-name">${esc(name)}<small class="pl-sub">${esc(note)}</small></span>
     <span class="pl-ctrl"><span class="st-chip ${style}"><i>${icon}</i>${state}</span>
-    ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, '检查', 'pl-fix', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
+    ${p.disabled || !canAct ? '' : abtn({type:'doctor', platform:p.id}, checking ? '检查中…' : '检查', 'pl-fix', '', '检查' + name) + abtn({type:'login', platform:p.id}, login, 'pl-login', '', login + ' · ' + name)}
     ${rightBtn}</span></div>`;
 }
 
@@ -983,7 +1010,7 @@ function vSystem() {
   return `<div class="h1">系统</div><p class="lead">z家的运行情况与账号设置。</p>
   <div class="grid g4">${tile('守护进程', '运行中', '开机自启，崩溃自动拉起', 'good')}${tile('发布工程目录', h.nas ? '可读' : '读不到', h.nas ? '工程目录可读' : '取链接和封面会失败', h.nas ? 'good' : 'bad')}${tile('专用浏览器', h.chrome ? '在线' : '没开', '各平台的登录都在这里', h.chrome ? 'good' : 'bad')}${tile('平台登录', platformSummary(h), lastCheck ? `最近检查 ${esc(lastCheck)}${lastCheck === today ? '（今天）' : ''}` : '点击「检查」可查看账号登录状态', /掉线/.test(platformSummary(h)) ? 'bad' : '')}</div>
   ${sec('平台', '登录、体检和常用操作；扫码要人在这台电脑前')}
-  <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
+  <div class="panel"><div class="btns" style="margin-bottom:4px">${abtn({ type: 'doctor' }, isCheckingAll() ? '检查中…' : '全部检查', 'pri')}${abtn({ type: 'login' }, '打开全部登录页')}${cur ? abtn({ type: 'sync', id: cur.id }, `取「${esc(cur.nick)}」的链接`) : ''}${abtn({ type: 'metrics' }, '采流量')}${abtn({ type: 'followers' }, '采粉丝')}</div>
     ${platRowsHtml || '<div class="empty">没有平台</div>'}</div>
   ${D ? `<details id="douyin-account-settings" class="panel settings-panel" ${douyinDirty ? 'open' : ''}><summary>抖音多账号设置（${(D.douyinAccounts || []).length} 个）</summary>${douyinSettingsHTML(D)}</details>` : ''}
   ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
@@ -1135,6 +1162,7 @@ async function load() {
   try {
     captureSiteDraft(); captureFsDraft();
     O = await api('/api/overview');
+    if (pendingDoctor && ((O.actions || []).some(a => a.type === 'doctor' && (!a.done || (a.startedAt && Date.parse(a.startedAt) >= pendingDoctor.startedAt - 2000))) || Date.now() - pendingDoctor.startedAt > 15000)) pendingDoctor = null;
     if (O.muse) MUSE = O.muse;
     MUSE_BK = await api('/api/muse-backup').catch(() => MUSE_BK);
     I = await api('/api/integrations').catch(() => null);
@@ -1168,7 +1196,11 @@ async function refreshAccountTraffic() {
   accountTraffic = latest;
   await render();
 }
-function poll() { clearInterval(timer); timer = setInterval(async () => { await load(); if (!busy()) { clearInterval(timer); timer = null; } }, 4000); }
+function poll() {
+  clearInterval(timer);
+  const stepMs = activeDoctorJobs().length ? 1500 : 4000;
+  timer = setInterval(async () => { await load(); if (!busy()) { clearInterval(timer); timer = null; } }, stepMs);
+}
 document.addEventListener('input', (e) => {
   if (e.target.closest?.('#settings-form')) settingsDirty = true;
   if (e.target.closest?.('#douyin-settings-form')) douyinDirty = true;
@@ -1492,8 +1524,20 @@ document.addEventListener('click', async (e) => {
       return;
     }
     const runAction = async (payload) => {
-      await postJson('/api/action', payload);
-      toast(payload.type === 'doctor' ? (payload.platform ? `开始检查${PN[payload.platform] || payload.platform}…` : '开始全部检查…')
+      if (payload.type === 'doctor') {
+        pendingDoctor = { type: 'doctor', platform: payload.platform || '', group: payload.group || '', startedAt: Date.now() };
+        if ('textContent' in b) b.textContent = '检查中…';
+        const rowChip = b.closest?.('tr, .pl-row')?.querySelector?.('.st-chip');
+        if (rowChip) { rowChip.className = 'st-chip checking'; rowChip.innerHTML = '<i>◌</i>检查中…'; }
+      }
+      try {
+        await postJson('/api/action', payload);
+      } catch (e) {
+        if (payload.type === 'doctor') pendingDoctor = null;
+        throw e;
+      }
+      const grpName = payload.group ? ((G?.groups || O?.groups || []).find(g => g.id === payload.group)?.name || payload.group) : '';
+      toast(payload.type === 'doctor' ? (payload.platform ? `检查中：${PN[payload.platform] || payload.platform}…` : payload.group ? `检查中：${grpName}…` : '开始全部检查…')
         : payload.type === 'login' ? `正在${payload.force ? '切号并' : ''}打开${payload.platform ? (PN[payload.platform] || payload.platform) : ''}登录页…`
         : '已开始，跑完会自动刷新');
       await load(); poll();
