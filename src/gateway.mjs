@@ -9,6 +9,7 @@ import { execFile, spawn } from 'node:child_process';
 import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-status.mjs';
 import { serviceHealth } from './service-health.mjs';
 import { todoData, spendData, progressData, closedLoginKeys } from './gateway-cards.mjs';
+import { resolveRoleQuotas, readCachedRoleQuota } from './role-quota.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
@@ -135,7 +136,7 @@ function lastActivity(dataDir) {
   } catch {}
   return out;
 }
-async function roles(c) {
+async function roles(c, opts = {}) {
   const tok = bridgeToken(c.bridgeConfig);
   let list = null, err = '';
   try {
@@ -144,13 +145,19 @@ async function roles(c) {
   } catch (e) { err = e.message; }
   if (!list) return { error: '桥的管理接口没连上：' + err, roles: [] };
   const act = lastActivity(c.bridgeData), now = Date.now();
+  const quotaByRole = await resolveRoleQuotas(list, { bridgeConfig: c.bridgeConfig, bridgeData: c.bridgeData, now, waitAll: !!opts.waitQuota });
   return {
     roles: list.map(r => {
       const cool = readJSON(path.join(c.bridgeData, 'quota-cooling', r.name + '.json')) || {};
       const until = Date.parse(cool.cooling_until || '');
-      const windows = (r.quota?.windows || []).map(w => ({ label: w.label || w.name, left: w.remaining_percent ?? (100 - w.used_percent), resetIn: w.reset_after_seconds }));
+      const q = quotaByRole[r.name] || { windows: [], quotaStatus: 'unsupported', quotaCachedAt: '', quotaStale: false, quotaError: '', quotaFailStreak: 0 };
       const cooling = Number.isFinite(until) && until > now ? cool.cooling_until : '';
-      return { name: r.name, display: r.display_name || r.name, model: r.conversation_model || r.model || '', online: !!r.online, busy: !!r.busy, paused: !!r.paused, task: r.current_task || '', windows, cooling, exhausted: !!cooling || windows.some(w => w.left <= 0), lastAt: act[r.name] || '' };
+      return {
+        name: r.name, display: r.display_name || r.name, model: r.conversation_model || r.model || '',
+        online: !!r.online, busy: !!r.busy, paused: !!r.paused, task: r.current_task || '',
+        windows: q.windows, quotaStatus: q.quotaStatus, quotaCachedAt: q.quotaCachedAt, quotaStale: q.quotaStale, quotaError: q.quotaError, quotaFailStreak: q.quotaFailStreak,
+        cooling, exhausted: !!cooling || q.windows.some(w => w.left <= 0), lastAt: act[r.name] || '',
+      };
     }),
   };
 }
@@ -161,11 +168,24 @@ const TTL = 30000;   // 来源：页面 30 秒刷一次，和看板刷新节奏�
 // extra.platforms：web.mjs 的平台登录列表（各号登录体检结果），给「要你动手」卡用
 export async function gatewayData(config, extra = {}) {
   const museJobs = config.muse?.enabled === false ? null : readMuseJobs(config.muse?.bridgeTasksPath || path.join(HOME, 'Applications', 'MuseBridge', 'tasks.json'));   // 本地文件，每次现读不进缓存
-  if (CACHE.v && Date.now() - CACHE.at < TTL) return { ...CACHE.v, museJobs };
+  if (CACHE.v && Date.now() - CACHE.at < TTL && !extra.waitQuota) {
+    const now = Date.now();
+    const freshRoles = (CACHE.v.roles || []).map(r => {
+      const q = readCachedRoleQuota(r, { now });
+      if (q.quotaStatus === 'unsupported') return r;
+      return {
+        ...r,
+        windows: q.windows, quotaStatus: q.quotaStatus, quotaCachedAt: q.quotaCachedAt,
+        quotaStale: q.quotaStale, quotaError: q.quotaError, quotaFailStreak: q.quotaFailStreak,
+        exhausted: !!r.cooling || q.windows.some(w => w.left <= 0),
+      };
+    });
+    return { ...CACHE.v, roles: freshRoles, museJobs };
+  }
   if (PENDING) return PENDING;
   const c = cfgOf(config);
   PENDING = (async () => {
-    const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c), serviceHealth(config),
+    const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c, { waitQuota: !!extra.waitQuota }), serviceHealth(config),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes).catch(e => ({ error: e.message }))]);
     const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile, skip: closedLoginKeys(config) }).catch(e => ({ error: e.message }));
     const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, todo, spend, progress: progressData(), ...rl };

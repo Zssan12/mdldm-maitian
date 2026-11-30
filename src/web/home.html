@@ -171,10 +171,18 @@ function roleCard(r) {
   const st = !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
   let q = '';
   if (r.cooling) q = `<div class="qnote red">额度用完，冷却到 ${esc(when(r.cooling))}</div>`;
-  if (r.windows.length) q += `<div class="mbars">${r.windows.map(w => leftBar(esc(w.label), w.left, `${Math.round(w.left)}%${w.resetIn ? `<small> · ${dur(w.resetIn)}后满</small>` : ''}`, `${w.label} 剩 ${w.left}%`)).join('')}</div>`;
-  else if (!r.cooling) q = '<div class="qnote">这个角色的接口不报剩余额度</div>';
+  if (r.windows.length) {
+    q += `<div class="mbars">${r.windows.map(w => leftBar(esc(w.label), w.left, `${Math.round(w.left)}%${w.resetIn ? `<small> · ${dur(w.resetIn)}后满</small>` : ''}`, `${w.label} 剩 ${w.left}%`)).join('')}</div>`;
+    if (r.quotaStale && r.quotaCachedAt) q += `<div class="qnote" title="沿用上次查到的额度">暂时查不到，沿用 ${esc(ago(r.quotaCachedAt))}查到的值</div>`;
+  } else if (r.quotaStatus === 'error') {
+    q += `<div class="qnote red" title="${esc(r.quotaError || '')}">查额度失败：${esc(r.quotaError || '持续查不到剩余额度')}</div>`;
+  } else if (r.quotaStatus === 'pending' || r.quotaStatus === 'retrying') {
+    q += `<div class="qnote">${r.quotaStatus === 'retrying' ? '暂时查不到剩余额度，稍后重试' : '正在查剩余额度…'}</div>`;
+  } else if (!r.cooling) {
+    q = '<div class="qnote">这个角色的接口不报剩余额度</div>';
+  }
   const task = r.busy ? r.task : (r.task && r.task !== '空闲' ? r.task : '');
-  return `<div class="panel rc s1${r.exhausted ? ' red' : ''}">
+  return `<div class="panel rc s1${r.exhausted || r.quotaStatus === 'error' ? ' red' : ''}">
     <div class="nm"><i class="dot ${st[0]}"></i><b>${esc(r.display)}</b><small title="${esc(r.model)}">${esc(r.model)}</small>${st[0] === 'ok' ? '' : `<span class="chip ${st[0]}">${st[1]}</span>`}</div>
     <div class="task" title="${esc(task)}">${task ? esc(task) : '<span style="color:var(--t3)">没在做事</span>'}</div>
     ${q}
@@ -390,12 +398,21 @@ function quotaCards(S, G, rs) {
   const cloud = `<div class="panel mc q"><div class="nm"><b>云端花费</b><small>${S?.at ? `${ago(S.at)}读的 · 一小时一读` : ''}</small></div>
     ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="qbars">${colab.join('')}${flowBars.join('')}${api}</div>
     ${ftParts.length ? `<div class="qft">${ftParts.join(' · ')}</div>` : ''}</div>`;
-  const ai = rs.flatMap(r => r.windows.length ? r.windows.map(w => leftRing(w.left, `${esc(r.display)} ${esc(w.label)}`, w.resetIn ? `${dur(w.resetIn)}后满` : '', `${r.display} ${w.label} 剩 ${w.left}%`))
+  const ai = rs.flatMap(r => r.windows.length ? r.windows.map(w => leftRing(w.left, `${esc(r.display)} ${esc(w.label)}`, w.resetIn ? `${dur(w.resetIn)}后满` : '', `${r.display} ${w.label} 剩 ${w.left}%${r.quotaStale && r.quotaCachedAt ? '（沿用 ' + ago(r.quotaCachedAt) + ' 查到的值）' : ''}`))
     : r.exhausted ? [leftRing(0, esc(r.display), r.cooling ? `${esc(when(r.cooling))} 恢复` : '用完', `${r.display} 额度用完${r.cooling ? '，冷却到 ' + when(r.cooling) : ''}`)] : []);
-  const mute = rs.filter(r => !r.windows.length && !r.exhausted).map(r => r.display);
+  const errRoles = rs.filter(r => !r.windows.length && r.quotaStatus === 'error');
+  const waitRoles = rs.filter(r => !r.windows.length && (r.quotaStatus === 'pending' || r.quotaStatus === 'retrying'));
+  const mute = rs.filter(r => !r.windows.length && !r.exhausted && !['error', 'pending', 'retrying'].includes(r.quotaStatus)).map(r => r.display);
+  const staleCount = rs.filter(r => r.windows.length && r.quotaStale).length;
+  const subNotes = [
+    errRoles.length ? `<div class="qnote red" title="${esc(errRoles.map(r => `${r.display}: ${r.quotaError}`).join('；'))}">${esc(errRoles.map(r => r.display).join('、'))} 查额度持续失败</div>` : '',
+    waitRoles.length ? `<div class="qnote">${esc(waitRoles.map(r => r.display).join('、'))} 正在查额度…</div>` : '',
+    staleCount ? `<div class="qnote">${staleCount} 个角色暂时查不到，沿用上次查到的额度</div>` : '',
+    mute.length ? `<div class="${ai.length ? 'qft' : 'qnote'}" title="${esc(mute.join('、'))} 的接口不报剩余额度">${esc(mute.join('、'))} 的接口不报剩余额度</div>` : '',
+  ].filter(Boolean).join('');
   const sub = `<div class="panel mc q"><div class="nm"><b>AI 订阅额度</b><small>各角色</small></div>
-    ${ai.length ? `<div class="rgs" style="--n:3">${ai.join('')}</div>` : '<div class="qnote">各角色的接口都不报剩余额度</div>'}
-    ${ai.length && mute.length ? `<div class="qft" title="${esc(mute.join('、'))} 的接口不报剩余额度">${esc(mute.join('、'))} 的接口不报剩余额度</div>` : ''}</div>`;
+    ${ai.length ? `<div class="rgs" style="--n:3">${ai.join('')}</div>` : ''}
+    ${subNotes}</div>`;
   const sv = (G.servers || []).filter(m => m.traffic && m.traffic.total);
   const next = sv.map(m => m.traffic.resetAt).filter(Boolean).sort()[0];
   const traf = `<div class="panel mc q"><div class="nm"><b>服务器流量</b><small>本月</small></div>
