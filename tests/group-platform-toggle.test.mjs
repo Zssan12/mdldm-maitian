@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import vm from 'node:vm';
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
@@ -130,4 +132,115 @@ test('group disabledPlatforms skips checks/traffic/publish/todo and persists tog
   assert.equal(r4.status, 200);
   const r4j = await r4.json();
   assert.deepEqual(r4j.groups.find(g => g.id === 'shop2').disabledPlatforms, ['xhs', 'bilibili']);
+});
+
+test('hub run and followers abort cleanly without falling back to default platforms when all platforms in group are disabled', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-grp-run-off-'));
+  try {
+    fs.cpSync(path.join(ROOT, 'src'), path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}');
+    fs.mkdirSync(path.join(dir, 'lib'));
+    fs.writeFileSync(path.join(dir, 'lib/publish.js'), '');
+    fs.writeFileSync(path.join(dir, 'lib/bundle.js'), 'export const validate = () => ({ errors: [], warnings: [] }), PLATFORMS = {}, len = s => String(s || "").length;');
+    const callsPath = path.join(dir, 'calls.jsonl');
+    fs.writeFileSync(path.join(dir, 'src/driver.mjs'), `
+      import fs from 'node:fs';
+      const call = (name, args) => fs.appendFileSync(process.env.TEST_CALLS, JSON.stringify({ name, args }) + '\\n');
+      export const mode = 'direct';
+      export async function ensure() { call('ensure', []); }
+      export async function close() {}
+      export async function busy() { return false; }
+      export async function sleep() {}
+      export async function withTab(url) { call('withTab', [url]); throw new Error('TEST_BROWSER_BLOCKED'); }
+      export async function evaluate() { throw new Error('TEST_BROWSER_BLOCKED'); }
+      export async function click() { throw new Error('TEST_BROWSER_BLOCKED'); }
+      export async function adoptTabs() { return []; }
+      export async function screenshot() { return Buffer.alloc(0); }
+      export async function checkLogin() { return {}; }
+      export async function links() { return {}; }
+      export async function openForLogin(urls) { call('openForLogin', urls); }
+      export async function runBatch(project, batch) { call('runBatch', batch); return {}; }
+    `);
+    fs.writeFileSync(path.join(dir, 'src/board.mjs'), 'export async function boardSync() { return null; } export async function syncSalesIfDue() { return null; }');
+
+    const projDir = path.join(dir, 'projects', 'ep-off');
+    fs.mkdirSync(projDir, { recursive: true });
+    const atom = (type) => { const b = Buffer.alloc(16); b.writeUInt32BE(16, 0); b.write(type, 4, 4, 'latin1'); return b; };
+    fs.writeFileSync(path.join(projDir, 'video.mp4'), Buffer.concat([atom('ftyp'), atom('moov'), atom('mdat')]));
+
+    const cfgPath = path.join(dir, 'config.json');
+    const dbPath = path.join(dir, 'hub.db');
+    fs.writeFileSync(cfgPath, JSON.stringify({
+      name: '全停用测试',
+      rootPath: path.join(dir, 'projects'),
+      pluginDir: dir,
+      chromeProfile: path.join(dir, 'chrome-prof'),
+      driver: 'direct',
+      douyinAccounts: [{ id: 'jieguang', name: '借光', enabled: true }],
+      xhsAccounts: [{ id: 'default', name: '借光', enabled: true }],
+      bilibiliAccounts: [{ id: 'default', name: '借光', enabled: true }],
+      groups: [
+        {
+          id: 'jieguang',
+          name: '借光组',
+          accounts: { douyin: 'jieguang', xhs: 'default', bilibili: 'default' },
+          disabledPlatforms: ['douyin', 'xhs', 'bilibili'],
+        },
+      ],
+    }, null, 2));
+
+    const env = { ...process.env, MAITIAN_CONFIG: cfgPath, MAITIAN_DB: dbPath, TEST_CALLS: callsPath, HUB_NO_WEB: '1', NODE_NO_WARNINGS: '1' };
+    const runHub = (...argv) => spawnSync(process.execPath, [path.join(dir, 'src/hub.mjs'), ...argv], { cwd: dir, env, encoding: 'utf8', timeout: 10000 });
+
+    // 1) --group 参数指定全停用分组：报错中止，不写任务、不回退默认平台（包含未分组平台 channels）
+    fs.writeFileSync(path.join(projDir, 'publish.json'), JSON.stringify({
+      id: 'ep-off',
+      name: '全停用测试期',
+      video: 'video.mp4',
+      platforms: {
+        douyin: { title: '抖音标题' },
+        xhs: { title: '小红书标题' },
+        bilibili: { title: 'B站标题' },
+        channels: { shortTitle: '视频号' },
+      },
+    }));
+    const rCli = runHub('run', projDir, '--group', 'jieguang');
+    assert.equal(rCli.status, 1);
+    assert.match(rCli.stderr, /分组「借光组」没有开启的平台/);
+
+    // 2) publish.json 自带 pj.group 指向全停用分组：同样报错中止
+    fs.writeFileSync(path.join(projDir, 'publish.json'), JSON.stringify({
+      id: 'ep-off',
+      name: '全停用测试期',
+      group: 'jieguang',
+      video: 'video.mp4',
+      platforms: {
+        douyin: { title: '抖音标题' },
+        xhs: { title: '小红书标题' },
+        bilibili: { title: 'B站标题' },
+        channels: { shortTitle: '视频号' },
+      },
+    }));
+    const rPj = runHub('run', projDir);
+    assert.equal(rPj.status, 1);
+    assert.match(rPj.stderr, /分组「借光组」没有开启的平台/);
+
+    // 3) followers --group 全停用分组：直接跳过，不拉起浏览器
+    const rFol = runHub('followers', '--group', 'jieguang');
+    assert.equal(rFol.status, 0, rFol.stderr);
+    assert.match(rFol.stdout, /分组「借光组」没有开启的平台，跳过粉丝采集/);
+
+    // 验证未写入任务/剧集，也未触发 driver ensure/runBatch
+    const db = new DatabaseSync(dbPath);
+    try {
+      assert.deepEqual(db.prepare('SELECT * FROM episodes').all(), []);
+      assert.deepEqual(db.prepare('SELECT * FROM tasks').all(), []);
+    } finally {
+      db.close();
+    }
+    const calls = fs.existsSync(callsPath) ? fs.readFileSync(callsPath, 'utf8').trim() : '';
+    assert.equal(calls, '');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

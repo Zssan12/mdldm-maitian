@@ -315,11 +315,10 @@ async function run() {
   const pj = loadProject(dir);
   const effectiveGroup = groupOpt || pj.group;
   if (effectiveGroup) {
+    const gTargets = groupTargetIds(config, effectiveGroup);
+    if (!gTargets.length) throw new Error(`分组「${resolveGroup(config, effectiveGroup).name}」没有开启的平台`);
     pj.platforms = applyGroupToPlatforms(config, pj.platforms, effectiveGroup);
-    if (groupOpt && !only) {
-      const gTargets = groupTargetIds(config, groupOpt);
-      if (gTargets.length) only = gTargets;
-    }
+    if (groupOpt && !only) only = gTargets;
   }
   // 支持用 --douyin <账号id/名称> 或 publish.json 的 douyinAccount 把标准 douyin 键定向到指定抖音号
   const requestedDouyin = douyinOpt || pj.douyinAccount || pj.platforms?.douyin?.account;
@@ -1190,8 +1189,12 @@ try {
   else if (cmd === 'followers') {
     const groupOpt = opt('--group');
     const only = opt('--only') ? opt('--only').split(',') : (groupOpt ? groupTargetIds(config, groupOpt) : null);
-    await drv.ensure();
-    console.log(JSON.stringify(await collectFollowers(only, opt('--skip') ? opt('--skip').split(',') : []), null, 1));
+    if (groupOpt && !opt('--only') && (!only || !only.length)) {
+      console.log(`分组「${resolveGroup(config, groupOpt).name}」没有开启的平台，跳过粉丝采集`);
+    } else {
+      await drv.ensure();
+      console.log(JSON.stringify(await collectFollowers(only, opt('--skip') ? opt('--skip').split(',') : []), null, 1));
+    }
   }
   else if (cmd === 'daemon') await daemon();
   else if (cmd === 'web') { const { startWeb } = await import('./web.mjs'); startWeb(); await new Promise(() => {}); }
