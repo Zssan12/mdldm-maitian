@@ -222,12 +222,15 @@ export function matchDefaultGroup(cfg = {}, { channel = '', session = '', topic 
   const list = activeGroups(cfg);
   if (!list.length) return null;
 
+  // 合并 config.autoremake.channelLabels 与调用方传入的映射，避免只传两参时漏掉配置里的真实频道 ID
+  const effectiveLabels = { ...(cfg?.autoremake?.channelLabels || {}), ...(channelLabels || {}) };
+
   // 1) 来源频道精确匹配（支持 #频道名、频道名、discord:ID 互通）
-  const srcChannelKeys = expandChannelKeys([channel, session], channelLabels);
+  const srcChannelKeys = expandChannelKeys([channel, session], effectiveLabels);
   if (srcChannelKeys.size) {
     for (const g of list) {
       for (const rawCh of g.channels || []) {
-        const gKeys = expandChannelKeys([rawCh], channelLabels);
+        const gKeys = expandChannelKeys([rawCh], effectiveLabels);
         for (const k of gKeys) {
           if (srcChannelKeys.has(k)) {
             return { group: g, matchedBy: 'channel', matchedValue: rawCh };

@@ -119,6 +119,11 @@ class Project:
         return str(src.get('channel') or src.get('source_channel') or src.get('channel_name') or '').strip()
 
     @property
+    def source_session(self) -> str:
+        src = self.cfg.get('source') or {}
+        return str(src.get('session') or src.get('source_session') or src.get('channel_id') or '').strip()
+
+    @property
     def source_topic(self) -> str:
         src = self.cfg.get('source') or {}
         return str(src.get('topic') or self.cfg.get('topic') or '').strip()

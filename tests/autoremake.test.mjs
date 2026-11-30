@@ -260,3 +260,122 @@ test('分组默认承接频道/题材映射：频道优先、题材兜底、未�
   assert.ok(fullView.groupDetails.find(g => g.id === 'hao2').channels.includes('#擦边'));
   assert.ok(fullView.knownChannels.includes('#宠物'));
 });
+
+test('真实 Discord 频道 ID 映射、工作区溯源父频道、动态同步与未开始状态不误报跑完了', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { matchDefaultGroup } = await import('../src/groups.mjs');
+  const { config } = await import('../src/feishu.mjs');
+
+  // 1) 单传真实频道 ID（不传字面 #宠物 / #带货）即可命中对应账号分组
+  const petById = matchDefaultGroup(config, { session: 'discord:1576632548283514922' }, R.channelLabelMap(config));
+  assert.equal(petById?.group?.id, 'hao3', '宠物频道真实 ID 应命中芝麻和橘子');
+  const petByBare = matchDefaultGroup(config, { channel: '1576632548283514922' }, R.channelLabelMap(config));
+  assert.equal(petByBare?.group?.id, 'hao3', '纯数字宠物频道 ID 应命中芝麻和橘子');
+  const shopById = matchDefaultGroup(config, { session: 'discord:1573738471820886016' }, R.channelLabelMap(config));
+  assert.equal(shopById?.group?.id, 'hao4', '带货频道真实 ID 应命中小商品带货');
+  const sexyById = matchDefaultGroup(config, { session: 'discord:1575406014088347759' }, R.channelLabelMap(config));
+  assert.equal(sexyById?.group?.id, 'hao2', '擦边频道真实 ID 应命中小羽毛');
+  const promoById = matchDefaultGroup(config, { session: 'discord:1571341010225729617' }, R.channelLabelMap(config));
+  assert.equal(promoById?.group?.id, 'g1', '宣传频道真实 ID 应命中测试组');
+
+  // 只传 2 参调用 matchDefaultGroup(cfg, query) 时也会读 cfg.autoremake.channelLabels
+  const cfgWithLabels = { ...config, autoremake: { ...(config.autoremake || {}), channelLabels: { 'discord:1576632548283514922': '#宠物', 'discord:1573738471820886016': '#带货' } } };
+  assert.equal(matchDefaultGroup(cfgWithLabels, { session: 'discord:1576632548283514922' })?.group?.id, 'hao3');
+  assert.equal(matchDefaultGroup(cfgWithLabels, { session: 'discord:1573738471820886016' })?.group?.id, 'hao4');
+
+  // 2) 通过 createTask 只传真实频道 ID 创建任务，自动落对组且不把全 pending 误报为 done
+  const spEmpty = fakeSpawn(0);
+  const tPetReal = R.createTask({ url: 'https://v.douyin.com/pet-real-id/', title: '猫爬架测试', sourceSession: 'discord:1576632548283514922' }, { spawnFn: spEmpty });
+  await tPetReal.job;
+  assert.equal(tPetReal.group, 'hao3');
+  assert.equal(tPetReal.sourceChannel, '#宠物');
+  const vPetReal = R.tasksView().tasks.find(x => x.id === tPetReal.id);
+  assert.equal(vPetReal.group, 'hao3');
+  assert.equal(vPetReal.sourceChannel, '#宠物');
+  assert.equal(vPetReal.state, 'pending', '8 环全未开始时退出码 0 绝不能标成 done（跑完了）');
+  assert.notEqual(vPetReal.state, 'done');
+
+  // 3) 校验 deriveTaskState 四种状态边界：全未开始 -> pending；部分完成 -> waiting；全部 8 环完成 -> done；有失败 -> failed
+  assert.equal(R.deriveTaskState({}, 0).state, 'pending');
+  assert.equal(R.deriveTaskState({ source: { status: 'completed' }, breakdown: { status: 'completed' } }, 0).state, 'waiting');
+  const allDoneStages = Object.fromEntries(R.STAGES.map(([k]) => [k, { status: 'completed' }]));
+  assert.equal(R.deriveTaskState(allDoneStages, 0).state, 'done');
+  assert.equal(R.deriveTaskState({ source: { status: 'completed' }, plan: { status: 'failed', note: '缺素材' } }, 0).state, 'failed');
+
+  // adoptTask 登记未开始的旧项目时也不误报 done
+  const unstartedDir = path.join(dir, 'unstarted-legacy');
+  fs.mkdirSync(path.join(unstartedDir, 'artifacts'), { recursive: true });
+  const unstartedFile = path.join(unstartedDir, 'project.json');
+  fs.writeFileSync(unstartedFile, JSON.stringify({ name: 'unstarted', workdir: unstartedDir, source: { url: 'https://v.douyin.com/unstarted-1/' }, publish: {} }));
+  const adoptedUnstarted = R.adoptTask(unstartedFile);
+  assert.equal(adoptedUnstarted.state, 'pending');
+
+  // 4) 工作区频道自动溯源回父业务频道（team_workspaces.json）
+  const wsFile = path.join(dir, 'team_workspaces.json');
+  fs.writeFileSync(wsFile, JSON.stringify({
+    parents: {
+      'discord:1576632548283514922': [{ name: '工作区99', id: '1599999999999999999' }],
+    },
+  }));
+  config.autoremake.workspacesFile = wsFile;
+  const tFromWs = R.createTask({ url: 'https://v.douyin.com/from-ws-pet/', title: '工作区发起宠物复刻', sourceSession: 'discord:1599999999999999999' }, { noRun: true });
+  assert.equal(tFromWs.sourceSession, 'discord:1576632548283514922');
+  assert.equal(tFromWs.sourceChannel, '#宠物');
+  assert.equal(tFromWs.group, 'hao3');
+  assert.equal(tFromWs.state, 'pending');
+
+  // 5) CLI 真实入口 `hub.mjs remake-create` 自动读取环境变量 CC_SESSION_KEY 与 CC_PROJECT
+  const cliOut = execFileSync(process.execPath, [
+    path.resolve('src/hub.mjs'), 'remake-create', 'https://v.douyin.com/cli-shop-id/',
+    '--title', 'CLI带货频道自动分组测试', '--local', '--no-run', '--json',
+  ], {
+    env: {
+      ...process.env,
+      CC_SESSION_KEY: 'discord:1573738471820886016',
+      CC_PROJECT: 'gjiang',
+    },
+    encoding: 'utf8',
+  });
+  const cliRes = JSON.parse(cliOut);
+  assert.equal(cliRes.ok, true);
+  assert.equal(cliRes.sourceChannel, '#带货');
+  assert.equal(cliRes.sourceSession, 'discord:1573738471820886016');
+  assert.equal(cliRes.group, 'hao4');
+  assert.equal(cliRes.groupSource, 'auto_channel');
+  assert.equal(cliRes.state, 'pending');
+  const vCli = R.tasksView().tasks.find(x => x.id === cliRes.id);
+  assert.equal(vCli.owner.project, 'gjiang');
+  assert.equal(vCli.group, 'hao4');
+
+  // 6) 动态从 BotHouse sessions 接口发现新业务频道（跳过工作区和论坛任务贴）
+  const fakeBridgeToml = path.join(dir, 'bridge.toml');
+  fs.writeFileSync(fakeBridgeToml, '[management]\nport = 9820\ntoken = "tok"\n');
+  const prevSkip = process.env.MAITIAN_SKIP_BRIDGE_ROLES;
+  delete process.env.MAITIAN_SKIP_BRIDGE_ROLES;
+  try {
+    const dynMap = await R.refreshBridgeChannels({
+      ...config,
+      gateway: { bridgeConfig: fakeBridgeToml },
+    }, {
+      force: true,
+      fetchFn: async () => ({
+        ok: true,
+        json: async () => ({
+          data: {
+            sessions: [
+              { session_key: 'discord:1588888888888888888', chat_name: '萌宠新频道' },
+              { session_key: 'discord:1588888888888888889', chat_name: '工作区21' },
+              { session_key: 'discord:1588888888888888890', chat_name: '#1559 补修复刻页频道映射' },
+            ],
+          },
+        }),
+      }),
+    });
+    assert.equal(dynMap['discord:1588888888888888888'], '#萌宠新频道');
+    assert.equal(dynMap['discord:1588888888888888889'], undefined, '工作区频道不写入常规频道标签');
+    assert.equal(dynMap['discord:1588888888888888890'], undefined, '论坛任务贴不写入常规频道标签');
+    assert.equal(R.formatSourceChannel('', 'discord:1588888888888888888', config), '#萌宠新频道');
+  } finally {
+    process.env.MAITIAN_SKIP_BRIDGE_ROLES = prevSkip;
+  }
+});

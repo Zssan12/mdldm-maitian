@@ -8,6 +8,7 @@
 //   hub mark <id> <平台> <状态> [备注] [--url 链接]   人工改状态
 //   hub submit <id> <instagram|threads|youtube|x>      中控卡住时，把已填好的发帖页单独提交一次（先查重）
 //   hub adopt <工程目录>                         登记一期已发过的（不上传）
+//   hub remake-create <视频链接> [--title ...] [--channel ...] [--session ...] [--topic ...] [--group ...] [--no-run]   在频道里发起复刻任务（默认自动带 CC_SESSION_KEY 匹配目标分组）
 //   hub metrics [id]                            采集流量并发日报
 //   hub metrics-login <bilibili[@账号]>         打开指定 B站账号的流量浏览器
 //   hub preflight <工程目录|期id> [--fix]       发布前成片体检；--fix 一键转合规版并改 publish.json
@@ -1064,6 +1065,51 @@ try {
     else { const n = scanPlans(); console.log(`扫描完成，新登记 ${n.length} 期${n.length ? '：' + n.join('、') : ''}`); }
   }
   else if (cmd === 'remake-adopt') { const t = (await import('./autoremake.mjs')).adoptTask(args[1] || ''); console.log(`已登记复刻任务 #${t.id}：${t.title}`); }   // 命令行跑过的复刻项目登记进 z家「复刻」页
+  else if (cmd === 'remake-create') {   // 机器人在频道里发起自动复刻任务：默认自动带当前频道 CC_SESSION_KEY 与负责 bot CC_PROJECT，按频道/题材自动填目标分组
+    const url = args[1] && !args[1].startsWith('--') ? args[1] : (opt('--url') || '');
+    if (!url) throw new Error('用法：node src/hub.mjs remake-create <视频链接> [--title 标题] [--channel 频道] [--session discord:ID] [--topic 题材] [--group 分组] [--lead bot] [--why 说明] [--no-run] [--local] [--json]');
+    const sourceSession = opt('--session') || process.env.CC_SESSION_KEY || '';
+    const sourceChannel = opt('--channel') || '';
+    const leadProj = opt('--lead') || process.env.CC_PROJECT || '';
+    const payload = {
+      action: 'create',
+      url,
+      title: opt('--title') || '',
+      platform: opt('--platform') || null,
+      postId: opt('--post-id') || null,
+      why: opt('--why') || '',
+      topic: opt('--topic') || '',
+      group: opt('--group') || '',
+      sourceChannel,
+      sourceSession,
+      ...(leadProj ? { lead: { project: leadProj, ...(sourceSession ? { session: sourceSession } : {}), ...(sourceChannel ? { channel: sourceChannel } : {}) } } : {}),
+      noRun: args.includes('--no-run'),
+    };
+    let resObj;
+    if (args.includes('--local')) {
+      const R = await import('./autoremake.mjs');
+      await R.refreshBridgeChannels();
+      const t = R.createTask(payload, { noRun: payload.noRun });
+      if (!payload.noRun && t.job) await t.job;
+      resObj = { ok: true, id: t.id, existed: !!t.existed, state: t.state || '', group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '', sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '' };
+    } else {
+      const base = (opt('--url-base') || process.env.MAITIAN_URL || `http://127.0.0.1:${config.web?.port || 8787}`).replace(/\/+$/, '');
+      const key = opt('--key') || process.env.MAITIAN_KEY || config.web?.key || '';
+      const headers = { 'content-type': 'application/json', ...(key ? { cookie: `mt_key=${key}` } : {}) };
+      // 来源：沿用本机回环管理接口短超时（15 秒足够建单和启动子进程）
+      const r = await fetch(`${base}/api/autoremake`, { method: 'POST', headers, body: JSON.stringify(payload), signal: AbortSignal.timeout(15000) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(data.error || `z家 接口返回 HTTP ${r.status}`);
+      resObj = data;
+    }
+    if (args.includes('--json')) {
+      console.log(JSON.stringify(resObj, null, 2));
+    } else {
+      const grpName = resObj.group ? ((activeGroups(config).find(g => g.id === resObj.group)?.name || resObj.group) + ` (${resObj.group})`) : '待指定';
+      const srcLabel = resObj.sourceChannel || resObj.sourceSession || '未标注频道';
+      console.log(`${resObj.existed ? '已存在复刻任务' : '已建复刻任务'} #${resObj.id}｜来源：${srcLabel}｜目标分组：${grpName}${resObj.groupSource ? ` [${resObj.groupSource}]` : ''}｜状态：${resObj.state || 'running'}`);
+    }
+  }
   else if (cmd === 'adopt') {   // 把已经发过的一期登记进来（不上传），按标题去各平台取链接
     const dir = path.resolve(args[1] || ''), pj = loadProject(dir), ep = { id: pj.id, episode: pj.episode, name: pj.name, dir, schedule: pj.schedule || null };
     upsertEpisode(ep); saveSnapshot(ep.id, pj); for (const id of Object.keys(pj.platforms).filter(canPublish)) if (!getTask(ep.id, id)) setTask(ep.id, id, DISABLED.has(id) ? 'skipped' : 'pending', DISABLED.has(id) ? '已在系统里停用' : '登记的往期');

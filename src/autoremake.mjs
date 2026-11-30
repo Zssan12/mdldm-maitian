@@ -32,6 +32,10 @@ export const MAX_REF_BYTES = 10 * 1024 * 1024;
 export const MAX_REFS_PER_FEEDBACK = 9;
 // 来源：沿用 gateway.mjs 角色查询缓存，每 30 秒刷新一次 bothouse 角色与模型状态
 const ROLES_CACHE_TTL_MS = 30 * 1000;
+// 来源：沿用 ROLES_CACHE_TTL_MS 缓存策略，每 60 秒同步一次 bothouse 频道映射
+const CHANNELS_CACHE_TTL_MS = 60 * 1000;
+// 来源：常规 Discord 业务频道名长度上限（跳过长标题论坛/任务贴，实测常规频道 2–8 字）
+const MAX_REGULAR_CHANNEL_NAME_LEN = 24;
 // 来源：沿用 discord.mjs 发送超时 30 秒
 const DISPATCH_TIMEOUT_MS = 30 * 1000;
 
@@ -45,18 +49,94 @@ export const BOT_PROFILES = {
   cursor: { project: 'cursor', display: 'Cursor', short: 'Cu', color: '#475569', color2: '#334155', defaultModel: 'grok-4.7' },
 };
 const BOT_ORDER = ['cjiang', 'gjiang', 'gge', 'deep', 'devin', 'cursor'];
-// 来源：本机 Discord 频道 ID 友好名（config.json discord.session 与日常协作频道）
+// 来源：本服 BotHouse 真实 Discord 频道 ID 映射（/api/v1/projects/*/sessions 实测，2026-11-30 核对）
 export const CHANNEL_LABELS = {
   'discord:1571341010225729617': '#宣传',
   'discord:1575406014088347759': '#擦边',
-  'discord:1571417792706777109': '#日常',
+  'discord:1576632548283514922': '#宠物',
+  'discord:1573738471820886016': '#带货',
+  'discord:1571417792706777109': '#ai剧',
+  'discord:1569342964713394216': '#社媒',
+  'discord:1574368451563356273': '#知识',
+  'discord:1573941731982844045': '#羊毛',
+  'discord:1576434277053239396': '#创业',
 };
-// 来源：用户 11-30 拍板方案与日常协作产线频道建议
-const SUGGESTED_CHANNELS = ['#宣传', '#擦边', '#带货', '#宠物', '#日常'];
+// 来源：本服实际业务与内容产线频道建议
+const SUGGESTED_CHANNELS = ['#宣传', '#擦边', '#宠物', '#带货', '#ai剧', '#社媒', '#知识'];
 const SAFE_REF_ID = /^[a-zA-Z0-9._-]+$/;
 
+let bridgeChannelsCache = { at: 0, map: {} };
+
+function workspacesFileOf(cfg = config) {
+  if (cfg.autoremake?.workspacesFile) return cfg.autoremake.workspacesFile;
+  const g = cfg.gateway || {};
+  const bridgeHome = g.bridgeHome || path.join(os.homedir(), '.cc-connect-maomao');
+  return path.join(bridgeHome, 'data', 'team_workspaces.json');
+}
+
+// 工作区频道（如 工作区20）映射回发起它的父业务频道（如 #擦边）；非工作区频道原样返回
+export function resolveParentSession(session = '', cfg = config) {
+  const raw = String(session || '').trim();
+  if (!raw) return '';
+  const bareId = raw.replace(/^discord:/i, '').replace(/^#/, '');
+  if (!/^\d{6,}$/.test(bareId)) return raw;
+  const canonical = `discord:${bareId}`;
+  const explicitFile = cfg.autoremake?.workspacesFile;
+  if (!explicitFile && (process.env.MAITIAN_SKIP_BRIDGE_CHANNELS === '1' || process.env.MAITIAN_SKIP_BRIDGE_ROLES === '1')) {
+    return canonical;
+  }
+  const wsFile = workspacesFileOf(cfg);
+  try {
+    const doc = JSON.parse(fs.readFileSync(wsFile, 'utf8'));
+    const parents = doc?.parents && typeof doc.parents === 'object' ? doc.parents : {};
+    for (const [parentSess, items] of Object.entries(parents)) {
+      if (!Array.isArray(items)) continue;
+      if (items.some(item => String(item?.id || '').trim() === bareId)) {
+        return parentSess;
+      }
+    }
+  } catch {}
+  return canonical;
+}
+
+export async function refreshBridgeChannels(cfg = config, { fetchFn = fetch, force = false } = {}) {
+  if (!force && Date.now() - bridgeChannelsCache.at < CHANNELS_CACHE_TTL_MS && Object.keys(bridgeChannelsCache.map).length) {
+    return bridgeChannelsCache.map;
+  }
+  const info = bridgeManagementInfo(cfg);
+  if (!info || process.env.MAITIAN_SKIP_BRIDGE_CHANNELS === '1' || process.env.MAITIAN_SKIP_BRIDGE_ROLES === '1') {
+    return bridgeChannelsCache.map;
+  }
+  const projects = [...new Set([cfg.discord?.project, 'cjiang', 'gjiang'].filter(Boolean))];
+  const next = { ...bridgeChannelsCache.map };
+  let updated = false;
+  for (const proj of projects) {
+    try {
+      // 来源：沿用 fetchBridgeRoles 的本机回环接口短超时（1500ms）
+      const r = await fetchFn(`${info.url}/api/v1/projects/${encodeURIComponent(proj)}/sessions`, {
+        headers: info.token ? { authorization: 'Bearer ' + info.token } : {},
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!r.ok) continue;
+      const j = await r.json();
+      const sessions = j?.data?.sessions;
+      if (!Array.isArray(sessions)) continue;
+      for (const s of sessions) {
+        const sk = String(s?.session_key || '').trim();
+        const cn = String(s?.chat_name || '').trim();
+        if (!/^discord:\d{6,}$/.test(sk) || !cn) continue;
+        if (/^(工作区|⏰|#\d+\s|\d{6,}$)/.test(cn) || cn.length > MAX_REGULAR_CHANNEL_NAME_LEN) continue;
+        next[sk] = normalizeChannelValue(cn);
+        updated = true;
+      }
+    } catch {}
+  }
+  if (updated) bridgeChannelsCache = { at: Date.now(), map: next };
+  return bridgeChannelsCache.map;
+}
+
 export function channelLabelMap(cfg = config) {
-  return { ...CHANNEL_LABELS, ...(cfg.autoremake?.channelLabels || {}) };
+  return { ...CHANNEL_LABELS, ...bridgeChannelsCache.map, ...(cfg.autoremake?.channelLabels || {}) };
 }
 
 export function formatSourceChannel(channel = '', session = '', cfg = config) {
@@ -64,14 +144,20 @@ export function formatSourceChannel(channel = '', session = '', cfg = config) {
   const rawCh = String(channel || '').trim();
   const rawSess = String(session || '').trim();
   if (rawCh) {
+    const resolvedCh = resolveParentSession(rawCh, cfg);
     if (labels[rawCh]) return labels[rawCh];
-    if (/^\d{6,}$/.test(rawCh) && labels[`discord:${rawCh}`]) return labels[`discord:${rawCh}`];
+    if (labels[resolvedCh]) return labels[resolvedCh];
+    const bareCh = rawCh.replace(/^discord:/i, '').replace(/^#/, '');
+    if (/^\d{6,}$/.test(bareCh) && labels[`discord:${bareCh}`]) return labels[`discord:${bareCh}`];
     return normalizeChannelValue(rawCh);
   }
   if (rawSess) {
+    const resolvedSess = resolveParentSession(rawSess, cfg);
     if (labels[rawSess]) return labels[rawSess];
-    if (/^\d{6,}$/.test(rawSess) && labels[`discord:${rawSess}`]) return labels[`discord:${rawSess}`];
-    return rawSess.startsWith('discord:') ? '#' + rawSess.slice('discord:'.length) : normalizeChannelValue(rawSess);
+    if (labels[resolvedSess]) return labels[resolvedSess];
+    const bareSess = resolvedSess.replace(/^discord:/i, '').replace(/^#/, '');
+    if (/^\d{6,}$/.test(bareSess) && labels[`discord:${bareSess}`]) return labels[`discord:${bareSess}`];
+    return resolvedSess.startsWith('discord:') ? '#' + resolvedSess.slice('discord:'.length) : normalizeChannelValue(resolvedSess);
   }
   return '';
 }
@@ -191,9 +277,10 @@ function botList(liveRoles = {}, cfg = config) {
 function resolveOwner(row, proj, liveRoles = {}, cfg = config) {
   const raw = proj?.owner && typeof proj.owner === 'object' ? proj.owner : {};
   const d = cfg.discord || {};
+  const labels = channelLabelMap(cfg);
   const project = raw.project || cfg.autoremake?.owner?.project || d.project || 'cjiang';
   const session = raw.session || cfg.autoremake?.owner?.session || d.session || '';
-  const channel = raw.channel || cfg.autoremake?.owner?.channel || CHANNEL_LABELS[session] || (session ? session.replace(/^discord:/, '#') : '');
+  const channel = raw.channel || cfg.autoremake?.owner?.channel || labels[session] || formatSourceChannel('', session, cfg);
   const prof = botProfile(project, liveRoles, { display: raw.display, model: raw.model });
   return {
     ...prof,
@@ -260,7 +347,39 @@ const children = new Map();
 export function stopAll(signal = 'SIGTERM') { for (const c of children.values()) { try { c.kill(signal); } catch {} } }
 process.on('exit', () => stopAll());   // hub.mjs 的 shutdown 最后走 process.exit
 
-// 建任务：写一份 project.json（原片换成这条作品，其余照模板），按「显式指定 → 来源频道 → 题材关键词」自动填目标分组，马上开跑
+// 按 state.json 各环真实状态与退出码推导任务状态：只有全部 8 环 completed 才算 done（跑完了），
+// 若退出码 0 但全部环仍为 pending（例如假桩或空跑退出），标成 pending（未开始）而不是误报「跑完了」
+export function deriveTaskState(st = {}, exitCode = 0) {
+  const entries = STAGES.map(([k, name]) => ({
+    key: k,
+    name,
+    status: st?.[k]?.status || 'pending',
+    note: st?.[k]?.note || '',
+  }));
+  const failedStage = entries.find(s => s.status === 'failed');
+  const waitingStage = entries.find(s => s.status === 'awaiting_human');
+  if (exitCode !== 0) {
+    const [state, what] = EXIT[exitCode] || ['failed', `退出码 ${exitCode}`];
+    const at = failedStage || waitingStage;
+    return { state, detail: at ? `${what}：${at.name}——${at.note || at.status}` : what };
+  }
+  if (failedStage) {
+    return { state: 'failed', detail: `有一环失败了：${failedStage.name}——${failedStage.note || failedStage.status}` };
+  }
+  if (waitingStage) {
+    return { state: 'waiting', detail: `等你：${waitingStage.name}——${waitingStage.note || waitingStage.status}` };
+  }
+  const completedCount = entries.filter(s => s.status === 'completed').length;
+  if (completedCount === STAGES.length) {
+    return { state: 'done', detail: '跑完了' };
+  }
+  if (completedCount > 0) {
+    return { state: 'waiting', detail: `已完成 ${completedCount}/${STAGES.length} 环，点「继续跑」接着跑` };
+  }
+  return { state: 'pending', detail: '还没开始跑（各环仍未开始），点「继续跑」启动' };
+}
+
+// 建任务：写一份 project.json（原片换成这条作品，其余照模板），按「显式指定 → 来源频道 → 题材关键词」自动填目标分组，默认马上开跑（传 noRun: true 仅建单不启子进程）
 export function createTask({
   url, title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null,
   group = '', sourceChannel = '', source_channel = '', channel = '',
@@ -272,13 +391,22 @@ export function createTask({
   if (old) {
     const oldPj = projOf(old);
     const oldSrc = resolveTaskSource(oldPj, config);
-    return { ...old, group: oldPj.publish?.group || null, sourceChannel: oldSrc.sourceChannel, existed: true };
+    return {
+      ...old,
+      group: oldPj.publish?.group || null,
+      groupSource: oldPj.publish?.group_source || '',
+      groupMatched: oldPj.publish?.group_matched || '',
+      sourceChannel: oldSrc.sourceChannel,
+      sourceSession: oldSrc.sourceSession,
+      existed: true,
+    };
   }
   const tpl = readJ(template());
   if (!tpl) throw new Error('读不到复刻模板项目：' + template());
-  const rawSession = String(sourceSession || source_session || session || lead?.session || '').trim();
-  const rawChannel = String(sourceChannel || source_channel || channel || lead?.channel || '').trim();
-  const resolvedChannel = formatSourceChannel(rawChannel, rawSession, config);
+  const rawInputSession = String(sourceSession || source_session || session || (lead && typeof lead === 'object' ? lead.session : '') || '').trim();
+  const resolvedSession = resolveParentSession(rawInputSession, config);
+  const rawChannel = String(sourceChannel || source_channel || channel || (lead && typeof lead === 'object' ? lead.channel : '') || '').trim();
+  const resolvedChannel = formatSourceChannel(rawChannel, resolvedSession, config);
   const cleanTopics = normalizeGroupRuleList(topics ?? topic, 'topic');
   const cleanTopic = String(topic || '').trim() || cleanTopics.join('、');
 
@@ -295,7 +423,7 @@ export function createTask({
   } else {
     const hit = matchDefaultGroup(config, {
       channel: resolvedChannel,
-      session: rawSession,
+      session: resolvedSession,
       topic: cleanTopic,
       topics: cleanTopics,
       title,
@@ -308,17 +436,25 @@ export function createTask({
     }
   }
 
+  const noRun = deps.noRun === true;
+  const initState = noRun ? 'pending' : 'running';
+  const initDetail = noRun ? '已建任务，点「继续跑」启动' : '建好了，准备下原片';
   const r = db.prepare('INSERT INTO autoremake_tasks (url, title, platform, post_id, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(url, title, platform, postId, 'running', '建好了，准备下原片', nowIso(), nowIso());
+    .run(url, title, platform, postId, initState, initDetail, nowIso(), nowIso());
   const id = Number(r.lastInsertRowid), name = `remake-${id}`, dir = path.join(tasksDir(), name);
   const keep = Object.fromEntries(Object.entries(tpl).filter(([k]) => !['name', 'workdir', 'source', 'breakdown', 'tone_override', '_tone_source', 'owner'].includes(k)));
-  const ownerCfg = lead && typeof lead === 'object' ? lead : resolveOwner(null, {}, rolesCache.map, config);
+  const ownerCfg = lead && typeof lead === 'object'
+    ? { ...botProfile(lead.project || config.discord?.project || 'cjiang', rolesCache.map, lead), session: lead.session || '', channel: lead.channel || '' }
+    : (typeof lead === 'string' && lead.trim())
+      ? { ...botProfile(lead.trim(), rolesCache.map), session: '', channel: '' }
+      : resolveOwner(null, {}, rolesCache.map, config);
   const sourceObj = {
     url, title, platform, post_id: postId, owner, stats,
-    picked_by: resolvedChannel ? 'channel' : 'zjia',
+    picked_by: (resolvedChannel || resolvedSession) ? 'channel' : 'zjia',
     why: why || (resolvedChannel ? `${resolvedChannel} 发起复刻` : 'z家 对标页点了「自动复刻」'),
     ...(resolvedChannel ? { channel: resolvedChannel } : {}),
-    ...(rawSession ? { session: rawSession } : {}),
+    ...(resolvedSession ? { session: resolvedSession } : {}),
+    ...(rawInputSession && rawInputSession !== resolvedSession ? { workspace_session: rawInputSession } : {}),
     ...(cleanTopic ? { topic: cleanTopic } : {}),
     ...(cleanTopics.length ? { topics: cleanTopics } : {}),
   };
@@ -327,16 +463,25 @@ export function createTask({
       project: ownerCfg.project,
       display: ownerCfg.display,
       model: ownerCfg.model,
-      session: rawSession || ownerCfg.session,
+      session: resolvedSession || ownerCfg.session,
       channel: resolvedChannel || ownerCfg.channel,
     },
     source: sourceObj,
     breakdown: {}, publish: basePublish, _template: template() };
   writeJ(path.join(dir, 'project.json'), project);
   setRow(id, { project: path.join(dir, 'project.json') });
-  start(id, [], deps);
+  let started = null;
+  if (!noRun) started = start(id, [], deps);
   const created = getRow(id);
-  return { ...created, group: basePublish.group || null, sourceChannel: resolvedChannel };
+  return {
+    ...created,
+    ...(started?.job ? { job: started.job } : {}),
+    group: basePublish.group || null,
+    groupSource: basePublish.group_source || '',
+    groupMatched: basePublish.group_matched || '',
+    sourceChannel: resolvedChannel,
+    sourceSession: resolvedSession,
+  };
 }
 
 // 登记一个已经在命令行跑过的项目（例如第一期黑猫），不重跑
@@ -346,9 +491,9 @@ export function adoptTask(projectFile) {
   const brief = readJ(path.join(pj.workdir, 'artifacts', 'research_brief.json'), {}) || {};
   const url = pj.source?.url || brief.url || 'file://' + file;
   const st = readJ(path.join(pj.workdir, 'artifacts', 'state.json'), {}).stages || {};
-  const wait = STAGES.find(([k]) => st[k]?.status === 'awaiting_human');
+  const derived = deriveTaskState(st, 0);
   db.prepare('INSERT OR IGNORE INTO autoremake_tasks (url, title, platform, project, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
-    .run(url, brief.title || pj.source?.why || pj.name, pj.source?.platform || null, file, wait ? 'waiting' : 'done', wait ? `等你：${wait[1]}——${st[wait[0]].note}` : '命令行跑过', nowIso(), nowIso());
+    .run(url, brief.title || pj.source?.why || pj.name, pj.source?.platform || null, file, derived.state, derived.detail, nowIso(), nowIso());
   return db.prepare('SELECT * FROM autoremake_tasks WHERE url=?').get(url);
 }
 
@@ -368,10 +513,8 @@ export function start(id, extra = [], { spawnFn = spawn } = {}) {
     child.on('error', (e) => { setRow(row.id, { state: 'failed', detail: '起不来：' + e.message }); ok(); });
     child.on('exit', (code) => {
       const st = readJ(path.join(artOf(row), 'state.json'), {}).stages || {};
-      const waiting = code === 0 && STAGES.some(([k]) => st[k]?.status === 'awaiting_human');   // 停下等人确认时流水线正常退出 0，等不等人看 state
-      const [state, what] = waiting ? ['waiting', '等你'] : EXIT[code] || ['failed', `退出码 ${code}`];
-      const at = STAGES.find(([k]) => ['awaiting_human', 'failed'].includes(st[k]?.status));
-      setRow(row.id, { state, detail: at ? `${what}：${at[1]}——${st[at[0]].note || st[at[0]].status}` : what });
+      const derived = deriveTaskState(st, code);
+      setRow(row.id, { state: derived.state, detail: derived.detail });
       ok();
     });
   }).finally(() => { jobs.delete(row.id); children.delete(row.id); });
@@ -645,7 +788,7 @@ export async function submitFeedback({ id, stage = '', shots = [], comment = '',
     color2: targetProfile.color2,
     model: targetProfile.model,
     session: taskOwner.session || cfg.discord?.session || '',
-    channel: taskOwner.channel || CHANNEL_LABELS[cfg.discord?.session || ''] || '',
+    channel: taskOwner.channel || channelLabelMap(cfg)[cfg.discord?.session || ''] || '',
   };
 
   const doc = readRevisions(row);
@@ -809,6 +952,6 @@ export function tasksView(liveRoles = rolesCache.map) {
   };
 }
 export async function tasksViewAsync() {
-  const liveRoles = await fetchBridgeRoles(config);
+  const [liveRoles] = await Promise.all([fetchBridgeRoles(config), refreshBridgeChannels(config)]);
   return tasksView(liveRoles);
 }

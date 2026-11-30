@@ -686,12 +686,23 @@ async function handle(req, res) {
     const a = await readJson(req);
     try {
       if (a.action === 'create') {
+        await R.refreshBridgeChannels();
         const t = R.createTask({
           url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead,
           group: a.group, sourceChannel: a.sourceChannel, source_channel: a.source_channel, channel: a.channel,
           sourceSession: a.sourceSession, source_session: a.source_session, session: a.session, topic: a.topic, topics: a.topics,
+        }, { noRun: a.noRun === true });
+        return send(res, 200, {
+          ok: true,
+          id: t.id,
+          existed: !!t.existed,
+          state: t.state || '',
+          group: t.group || null,
+          groupSource: t.groupSource || '',
+          groupMatched: t.groupMatched || '',
+          sourceChannel: t.sourceChannel || '',
+          sourceSession: t.sourceSession || '',
         });
-        return send(res, 200, { ok: true, id: t.id, existed: !!t.existed, group: t.group || null, sourceChannel: t.sourceChannel || '' });
       }
       if (a.action === 'feedback') {
         const rev = await R.submitFeedback({ id: Number(a.id), stage: a.stage, shots: a.shots, comment: a.comment, refs: a.refs, assignee: a.assignee, by: a.by || '用户' });

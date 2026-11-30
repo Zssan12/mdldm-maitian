@@ -1488,7 +1488,7 @@ addEventListener('resize', () => after());
 load(); setInterval(() => { if (!timer && !document.hidden && !document.querySelector('details[open], dialog[open]')) load(); }, 60000);
 // ---------- 自动复刻流水线 ----------
 const RM_ST = { pending: ['未开始', ''], running: ['在跑', 'run'], awaiting_human: ['等你', 'wait'], completed: ['完成', 'ok'], failed: ['失败', 'bad'], stopped: ['停了', ''] };
-const RM_TASK = { running: ['在跑', 'run'], waiting: ['等你', 'wait'], done: ['跑完了', 'ok'], failed: ['失败', 'bad'] };
+const RM_TASK = { pending: ['未开始', ''], running: ['在跑', 'run'], waiting: ['等你', 'wait'], done: ['跑完了', 'ok'], failed: ['失败', 'bad'] };
 const RM_REV_ST = { dispatching: ['转交中', 'run'], dispatched: ['已转交', 'run'], in_progress: ['处理中', 'run'], done: ['已完成', 'ok'], dispatch_failed: ['转交失败', 'bad'], failed: ['失败', 'bad'] };
 const rmDrafts = {};
 let rmReqSeq = 0;

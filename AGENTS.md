@@ -30,6 +30,8 @@ node src/hub.mjs status [id] [--logs]
 node src/hub.mjs sync <id> [--only a,b]
 node src/hub.mjs mark <id> <平台> <状态> [备注] [--url 链接]
 node src/hub.mjs adopt <工程目录>               # 登记已发过的期，不上传
+node src/hub.mjs remake-create <视频链接> [--title 标题] [--topic 题材] [--group 分组] [--no-run]  # 频道里发起复刻任务（自动带 CC_SESSION_KEY 匹配目标账号分组）
+node src/hub.mjs remake-adopt <project.json>    # 登记命令行跑过的复刻项目
 node src/hub.mjs metrics [id]
 node src/hub.mjs metrics-accounts [--skip a,b]
 node src/hub.mjs followers

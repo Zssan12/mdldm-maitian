@@ -37,6 +37,11 @@ $PY -m autoremake status projects/blackcat-1129.json         # 各环状态，�
 
 ## 第二期：从 z家 一键跑
 
+- **频道发起入口（带 `CC_SESSION_KEY` 自动分组）**：机器人在 Discord 业务频道里发起复刻时，运行：
+  ```bash
+  node src/hub.mjs remake-create "<视频链接>" --title "<标题>" [--topic "<题材>"] [--group "<分组>"]
+  ```
+  命令会自动带上环境变量 `CC_SESSION_KEY`（来源频道，工作区自动溯源父频道）与 `CC_PROJECT`（负责 AI）发往运行中的 z家 `/api/autoremake`，自动匹配对应目标账号分组；直接调 `POST /api/autoremake`（`action: "create"`）时同样传 `sourceSession: "$CC_SESSION_KEY"`。
 - 环 0：z家 对标页的作品卡、拆解卡上点「自动复刻」→ 照 `projects/blackcat-1129.json` 当模板写一份 project.json（只换原片），source 只有链接时用 watchvid 下原片。
 - 环 1：没有人工的制作方式复核答案时，Muse 看每镜关键帧自动答（`breakdown.auto_review`）。
 - 环 6：Muse 按原片标题、全片基调和复盘经验清单最上面几期写文案；封面取人脸分最高那镜；**没确认就停在 awaiting_human，不往任何平台发**；确认后 `hub plan` 登记，国内平台照原流程停在平台上等人点发布。
