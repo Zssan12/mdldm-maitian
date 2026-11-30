@@ -148,7 +148,12 @@ export class CCBagClient {
       throw e;
     }
   }
-  closePage(pageId) { return this.call('close_page', { pageId }); }
+  async closePage(pageId) {
+    const r = await this.call('close_page', { pageId });
+    // 关最后一页时工具只回这句文字、不标 isError（11-30 实测），要当失败抛出，调用方才会退回 about:blank
+    if (/last open page cannot be closed/i.test(r.text)) throw new Error('CCBagB 最后一页关不了');
+    return r;
+  }
   navigate(pageId, url, initScript) { return this.call('navigate_page', { pageId, type: 'url', url, ...(initScript ? { initScript } : {}) }, CALL_TIMEOUT); }
   // 在页面里求一个 JS 表达式的值（等价 Runtime.evaluate + awaitPromise + returnByValue）
   async evaluate(pageId, expression) {
