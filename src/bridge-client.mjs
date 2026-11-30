@@ -4,6 +4,33 @@ import os from 'node:os';
 import path from 'node:path';
 
 const HOME = os.homedir();
+const COLAB_ACCT_DIR_RE = /^\.colab-acct(\d+)-home$/;
+
+/** 自动发现本机 Colab 账号主目录：主目录在前，其后按编号升序排列 .colab-acct<N>-home 目录。 */
+export function discoverColabHomes(homeDir = HOME) {
+  const found = [];
+  try {
+    for (const entry of fs.readdirSync(homeDir, { withFileTypes: true })) {
+      const m = entry.name.match(COLAB_ACCT_DIR_RE);
+      if (!m) continue;
+      const fullPath = path.join(homeDir, entry.name);
+      const isDir = entry.isDirectory() || (entry.isSymbolicLink() && (() => {
+        try { return fs.statSync(fullPath).isDirectory(); } catch { return false; }
+      })());
+      if (isDir) found.push({ num: Number(m[1]), name: entry.name, path: fullPath });
+    }
+  } catch {
+    return [homeDir];
+  }
+  found.sort((a, b) => (a.num - b.num) || a.name.localeCompare(b.name));
+  return [homeDir, ...found.map(item => item.path)];
+}
+
+/** 将 Colab 主目录路径转为展示名（主目录显示「主号」，其余去掉 .colab- 前缀与 -home 后缀）。 */
+export function colabAccountLabel(homePath, primaryHome = HOME) {
+  const tag = path.basename(homePath);
+  return tag === path.basename(primaryHome) ? '主号' : tag.replace(/^\.colab-|-home$/g, '');
+}
 
 /** 安全读取 JSON 文件，读取或解析失败返回 fallback。 */
 export function readJsonFile(file, fallback = null) {
@@ -12,7 +39,7 @@ export function readJsonFile(file, fallback = null) {
 }
 
 /** 解析 z家 网关与 Bothouse 桥路径及基础配置。 */
-export function bridgeConfigOf(config = {}) {
+export function bridgeConfigOf(config = {}, { homeDir = HOME } = {}) {
   const g = config.gateway || {};
   const bridgeHome = g.bridgeHome || path.join(HOME, '.cc-connect-maomao');
   return {
@@ -30,7 +57,7 @@ export function bridgeConfigOf(config = {}) {
       user: (g.win || {}).user || 'zxy',
       name: (g.win || {}).name || 'Win3060 笔记本',
     }, // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
-    colabHomes: g.colabHomes || [HOME, path.join(HOME, '.colab-acct2-home')],
+    colabHomes: Array.isArray(g.colabHomes) ? g.colabHomes : discoverColabHomes(homeDir),
     boardFile: g.boardFile || path.join(bridgeHome, 'team', 'board.jsonl'), // 桥的任务板（BOARD_DIR）
   };
 }

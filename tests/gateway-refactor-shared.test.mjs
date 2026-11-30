@@ -128,3 +128,38 @@ test('account-common shares port/profile reservation across bilibili, douyin, an
   assert.equal(list.length, 1);
   assert.equal(resolveSocialTarget([{ id: 'xhs@x2', accountId: 'x2', shortName: 'X2', name: '小红书 · X2' }], 'X2', { emptyError: 'empty', notFoundLabel: '小红书账号' }).id, 'xhs@x2');
 });
+
+test('discoverColabHomes auto-discovers and numerically sorts .colab-acct*-home dirs, with explicit config override and fallback', async (t) => {
+  const { discoverColabHomes, bridgeConfigOf, colabAccountLabel } = await import('../src/bridge-client.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-colab-home-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  // 无扩展目录时仅返回主目录；不存在的目录也安全回退
+  assert.deepEqual(discoverColabHomes(home), [home]);
+  assert.deepEqual(discoverColabHomes(path.join(home, 'missing')), [path.join(home, 'missing')]);
+
+  // 创建多个账号目录（含两位数编号）以及非账号目录/普通文件干扰项
+  fs.mkdirSync(path.join(home, '.colab-acct10-home'));
+  fs.mkdirSync(path.join(home, '.colab-acct3-home'));
+  fs.mkdirSync(path.join(home, '.colab-acct2-home'));
+  fs.mkdirSync(path.join(home, '.colab-render'));
+  fs.mkdirSync(path.join(home, '.colab-watchdog'));
+  fs.writeFileSync(path.join(home, '.colab-acct4-home'), 'not-a-dir');
+
+  const expected = [
+    home,
+    path.join(home, '.colab-acct2-home'),
+    path.join(home, '.colab-acct3-home'),
+    path.join(home, '.colab-acct10-home'),
+  ];
+  assert.deepEqual(discoverColabHomes(home), expected);
+  assert.deepEqual(bridgeConfigOf({}, { homeDir: home }).colabHomes, expected);
+
+  // 显式 config.gateway.colabHomes 优先
+  const custom = [path.join(home, '.colab-acct3-home')];
+  assert.deepEqual(bridgeConfigOf({ gateway: { colabHomes: custom } }, { homeDir: home }).colabHomes, custom);
+
+  // 展示名：主目录为「主号」，扩展目录为 acctN
+  assert.equal(colabAccountLabel(home, home), '主号');
+  assert.equal(colabAccountLabel(path.join(home, '.colab-acct3-home'), home), 'acct3');
+});

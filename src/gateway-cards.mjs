@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { episodes, getTasks, getMeta, setMeta } from './db.mjs';
 import { ROOT as CCBAG_ROOT, accountsTable } from './ccbag.mjs';
 import { notifyDiscord } from './discord.mjs';
-import { readJsonFile } from './bridge-client.mjs';
+import { readJsonFile, colabAccountLabel } from './bridge-client.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args, opts = {}) => new Promise((ok) => execFile(cmd, args, { timeout: 20000, ...opts }, (e, out) => ok(e ? null : String(out))));   // 来源：实测 colab usage 3.6 秒、sqlite3 读一个资料夹不到 0.1 秒，留余量
@@ -153,7 +153,7 @@ export function monthUsed(id, balance, now = Date.now()) {
 }
 async function colabBalances(homes, now) {
   return Promise.all(homes.map(async (h) => {
-    const tag = path.basename(h), label = tag === path.basename(HOME) ? '主号' : tag.replace(/^\.colab-|-home$/g, '');
+    const tag = path.basename(h), label = colabAccountLabel(h, HOME);
     const out = await run('colab', ['usage'], { env: { ...process.env, HOME: h } });
     const m = out && out.match(/Current balance:\s*([\d.]+)/);
     if (!m) return { label, error: '读不到余额（colab 命令行没登录或连不上）' };

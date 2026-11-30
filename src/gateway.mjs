@@ -10,7 +10,7 @@ import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-s
 import { serviceHealth } from './service-health.mjs';
 import { todoData, spendData, progressData, closedLoginKeys } from './gateway-cards.mjs';
 import { resolveRoleQuotas, readCachedRoleQuota } from './role-quota.mjs';
-import { bridgeConfigOf, bridgeToken, fetchBridgeJson, readJsonFile } from './bridge-client.mjs';
+import { bridgeConfigOf, bridgeToken, fetchBridgeJson, readJsonFile, colabAccountLabel } from './bridge-client.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
@@ -57,7 +57,7 @@ function colabCards(homes) {
       if (!s || typeof s !== 'object') continue;
       const line = [...log].reverse().find(l => l.includes(ep) && l.includes('util=')) || '';
       const m = line.match(/（([^）]+)）\s+util=([\d.]+)/), hrs = line.match(/开了 ([\d.]+) 小时/), at = line.match(/^(\d\d-\d\d \d\d:\d\d)/);
-      cards.push({ name: ep, kind: 'colab', online: true, gpu: m ? m[1] : '', util: m ? +m[2] : null, hours: hrs ? +hrs[1] : null, diskUsed: s.disk_used || null, seenAt: at ? at[1] : '', activeAt: s.active_at || '', account: tag === path.basename(HOME) ? '主号' : tag.replace(/^\.colab-|-home$/g, '') });
+      cards.push({ name: ep, kind: 'colab', online: true, gpu: m ? m[1] : '', util: m ? +m[2] : null, hours: hrs ? +hrs[1] : null, diskUsed: s.disk_used || null, seenAt: at ? at[1] : '', activeAt: s.active_at || '', account: colabAccountLabel(h, HOME) });
     }
   }
   return cards;
