@@ -121,7 +121,7 @@
 .svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));padding:0;overflow:hidden}
 .sv{display:flex;flex-direction:column;gap:6px;padding:14px 16px 12px;min-width:0;box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)}
 .sv.red{background:var(--crit-bg);box-shadow:-1px 0 0 var(--line),0 -1px 0 var(--line)}.sv .nm b{font-size:14px;font-weight:650}.sv .sub{margin-top:0}.sv .ft{margin-top:auto;font-size:12px}
-/* v10：环和条搭配——机器卡左边一个大环看现在的负载，右边几条看容量；额度块里订阅用环、花费和流量用条；角色卡里的订阅窗口用条 */
+/* v10：环和条搭配——机器卡左边一个大环看现在的 CPU 占用，右边几条看容量；额度块里订阅用环、花费和流量用条；角色卡里的订阅窗口用条 */
 .mach{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 16px;align-items:center;padding-top:4px}
 .mach .rg>b{font-size:12.5px}.mbars{display:flex;flex-direction:column;gap:10px;min-width:0}
 .qbars{display:flex;flex-direction:column;gap:13px;padding:8px 0 6px}.q .mrow{font-size:12.5px}.q .mrow>b{font-size:13.5px}.q .mtr{height:8px}
@@ -138,6 +138,7 @@
 const GB = (n) => n == null ? '–' : n >= 1e12 ? (n / 1e12).toFixed(1) + ' TB' : (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
 const dur = (s) => s == null ? '' : s >= 86400 ? Math.floor(s / 86400) + ' 天' : s >= 3600 ? Math.floor(s / 3600) + ' 小时' : Math.max(1, Math.round(s / 60)) + ' 分钟';
 const tone = (left) => left <= 10 ? 'low' : left <= 30 ? 'mid' : '';   // 剩一成内标红、三成内标橙（看图用，不影响逻辑）
+const pairGiB = (used, total) => `${(used / 2 ** 30).toFixed(1)}/${Math.round(total / 2 ** 30)} GB`;   // 本机内存按 1024 进位，和 Stats、关于本机一致（24 GB）
 // 圆环格：r 是 ring() 画好的环，name/sub 由调用方先转义
 const rg = (r, name, sub = '', title = '', cls = '') => `<div class="rg ${cls}"${title ? ` title="${esc(title)}"` : ''}>${r}<b>${name}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
 const rgOff = (name, sub, title = '') => rg(ring(0, { tone: 'off', mid: '–' }), esc(name), esc(sub), title, 'dim');
@@ -197,15 +198,14 @@ function roleCard(r) {
 function machineCard(m) {
   const sub = m.kind === 'mac' ? '本机' : m.kind === 'win' ? 'Tailscale' : m.kind === 'server' ? (m.country ? m.country.toUpperCase() + ' · 服务器' : '服务器') : '';
   if (!m.online) return `<div class="panel mc"><div class="nm"><i class="dot bad"></i><b>${esc(m.name)}</b><small>${sub}</small></div><div class="off">离线${m.note ? '：' + esc(m.note) : ''}</div></div>`;
-  // 左边一个大环看现在的负载（本机没有 CPU 百分比，用负载 ÷ 核数画），右边几条看容量：内存、硬盘、流量
+  // 左边一个大环看现在的 CPU 占用，右边几条看容量：内存、硬盘、流量
   const big = (p, lab, sub, title) => rg(ring(p, { tone: p >= 90 ? 'low' : p >= 75 ? 'mid' : 'u', mid: `${Math.round(p)}<i>%</i>`, size: 'xl' }), lab, sub, title);
-  const cpu = m.cpu != null ? big(Math.min(100, m.cpu), 'CPU', '', `CPU ${m.cpu.toFixed(0)}%`)
-    : m.load != null && m.cpus ? big(Math.min(100, m.load / m.cpus * 100), '负载', `${m.load.toFixed(1)} / ${m.cpus} 核`, `负载 ${m.load.toFixed(1)}，${m.cpus} 核`)
+  const cpu = m.cpu != null ? big(Math.min(100, m.cpu), 'CPU', '', `CPU ${m.cpu.toFixed(0)}%${m.kind === 'mac' && m.load != null ? `，负载 ${m.load.toFixed(1)}（排队和运行的线程数，不是占用）` : ''}`)
     : rg(ring(0, { tone: 'off', mid: '–', size: 'xl' }), 'CPU', '不上报', '', 'dim');
   const t = m.traffic;
   const traf = t && t.total ? useBar('流量', t.used, t.total, `用 ${GB(t.used)}<small> / ${GB(t.total)}</small>`, `本月流量 · 套餐 ${GB(t.total)}，用 ${GB(t.used)}，剩 ${GB(Math.max(0, t.total - t.used))}，${when(t.resetAt)} 重置`) : '';
   return `<div class="panel mc"><div class="nm"><i class="dot ok"></i><b>${esc(m.name)}</b><small>${sub}${m.uptime ? ' · 开机 ' + dur(m.uptime) : ''}</small></div>
-    <div class="mach">${cpu}<div class="mbars">${useBar('内存', m.memUsed, m.memTotal)}${useBar('硬盘', m.diskUsed, m.diskTotal)}${traf}</div></div></div>`;
+    <div class="mach">${cpu}<div class="mbars">${m.kind === 'mac' ? useBar('内存', m.memUsed, m.memTotal, pairGiB(m.memUsed, m.memTotal), `内存 ${pairGiB(m.memUsed, m.memTotal)}`) : useBar('内存', m.memUsed, m.memTotal)}${useBar('硬盘', m.diskUsed, m.diskTotal)}${traf}</div></div></div>`;
 }
 function colabCard(c) {
   const u = c.util != null ? Math.round(c.util * 100) : null;

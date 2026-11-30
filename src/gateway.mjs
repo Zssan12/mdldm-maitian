@@ -13,17 +13,34 @@ import { resolveRoleQuotas, readCachedRoleQuota } from './role-quota.mjs';
 import { bridgeConfigOf, bridgeToken, fetchBridgeJson, readJsonFile, colabAccountLabel } from './bridge-client.mjs';
 
 const HOME = os.homedir();
-const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
+const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，vm_stat/df 实测不到 1 秒
 
 // ---- 本机 ----
+// CPU 占用：两次系统计数器的差（和 Stats、活动监视器同一来源）。负载是排队数，不是占用，不能拿来画环
+export function cpuPct(a, b) {
+  const sum = (cs) => cs.reduce((t, c) => { const all = Object.values(c.times).reduce((x, y) => x + y, 0); return { all: t.all + all, idle: t.idle + c.times.idle }; }, { all: 0, idle: 0 });
+  const x = sum(a), y = sum(b), all = y.all - x.all;
+  return all > 0 ? Math.max(0, Math.min(100, (1 - (y.idle - x.idle) / all) * 100)) : null;   // 来源：百分比
+}
+const CPU_SAMPLE_MS = 3000;   // 来源：实测 3 秒差值不抖，且和同一轮里 4.7 秒的 Win SSH 并行，不拖慢接口
+async function macCpu() {
+  const a = os.cpus();
+  await new Promise(ok => setTimeout(ok, CPU_SAMPLE_MS));
+  return cpuPct(a, os.cpus());
+}
+// 内存已用，照 Stats 的算法：App（匿名 − 可清除）+ 固定 + 压缩器占用；可回收的文件缓存不算
+export function macMemUsed(out) {
+  const n = (k) => +((out || '').match(new RegExp(k + '[^:\\n]*:\\s*(\\d+)')) || [])[1];
+  const page = +((out || '').match(/page size of (\d+) bytes/) || [])[1];
+  const used = (n('Anonymous pages') - n('Pages purgeable') + n('Pages wired down') + n('Pages occupied by compressor')) * page;
+  return Number.isFinite(used) ? used : null;
+}
 async function macStat(macName) {
-  const [mp, df] = await Promise.all([run('memory_pressure', ['-Q']), run('df', ['-k', '/System/Volumes/Data'])]);
-  const free = mp && +(mp.match(/free percentage:\s*(\d+)/) || [])[1];
+  const [vm, df, cpu] = await Promise.all([run('vm_stat', []), run('df', ['-k', '/System/Volumes/Data']), macCpu()]);
   const d = df && df.trim().split('\n').pop().split(/\s+/);
-  const total = os.totalmem();
   return {
-    name: macName, kind: 'mac', online: true,
-    memTotal: total, memUsed: Number.isFinite(free) ? Math.round(total * (100 - free) / 100) : null,
+    name: macName, kind: 'mac', online: true, cpu,
+    memTotal: os.totalmem(), memUsed: macMemUsed(vm),
     diskTotal: d ? +d[1] * 1024 : null, diskUsed: d ? +d[2] * 1024 : null, uptime: os.uptime(), load: os.loadavg()[0], cpus: os.cpus().length,
   };
 }
