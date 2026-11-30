@@ -19,6 +19,7 @@
 <div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
 <script src="/static/mt.js"></script>
 <script src="/static/muse-invite.js"></script>
+<script src="/static/motion.js"></script>
 <script>
 let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
@@ -1080,6 +1081,7 @@ async function render(forceSettingsRender = false) {
   const xhsSettingsOpen = key === 'system' && $('#xhs-account-settings')?.open;
   // 整页重画时把同一个地址的视频节点原样搬回去：不然每次刷新（60 秒一次，后台有动作时 4 秒一次）播放器被拆掉重建，正在看的预览从头重下（11-30「预览特别卡」）
   const playing = new Map([...app.querySelectorAll('video[src]')].map(v => [v.getAttribute('src'), v]));
+  window.zjMotion?.snapshotRails(app);
   app.innerHTML = topbar(O, key) + body;
   for (const v of app.querySelectorAll('video[src]')) { const old = playing.get(v.getAttribute('src')); if (old) { v.replaceWith(old); playing.delete(v.getAttribute('src')); } }
   if (trendSettingsOpen && $('#trend-settings')) $('#trend-settings').open = true;
@@ -1087,6 +1089,10 @@ async function render(forceSettingsRender = false) {
   if (douyinSettingsOpen && $('#douyin-account-settings')) $('#douyin-account-settings').open = true;
   if (xhsSettingsOpen && $('#xhs-account-settings')) $('#xhs-account-settings').open = true;
   after();
+  const pageRouteKey = 'p:' + (h.startsWith('#/ep/') ? h : key);
+  const isRefresh = render._lastRoute === pageRouteKey;
+  render._lastRoute = pageRouteKey;
+  window.zjMotion?.enhance(app, { routeKey: pageRouteKey, isRefresh });
   if (fsDraft != null) { const wh = $('#fs-webhook'); if (wh) wh.value = fsDraft; }
   const anchor = h.startsWith('#/ep/') ? '' : h.slice(2).split('#')[1];
   if (anchor && anchorShown !== h) { const el = document.getElementById(anchor); if (el) { anchorShown = h; el.scrollIntoView({ block: 'start' }); } }
@@ -1524,8 +1530,10 @@ function rmRedraw() {
   if (!(location.hash || '').startsWith('#/remake') || !RM) return;
   const app = $('#app');
   const playing = new Map([...app.querySelectorAll('video[src]')].map(v => [v.getAttribute('src'), v]));
+  window.zjMotion?.snapshotRails(app);
   app.innerHTML = topbar(O, 'remake') + vRemake();
   for (const v of app.querySelectorAll('video[src]')) { const old = playing.get(v.getAttribute('src')); if (old) { v.replaceWith(old); playing.delete(v.getAttribute('src')); } }
+  window.zjMotion?.enhance(app, { routeKey: 'p:remake', isRefresh: true });
 }
 async function loadRemake() {
   const seq = ++rmReqSeq;
@@ -1832,7 +1840,7 @@ function vRemake() {
       </div>
       <a class="rm-cfg-link" href="/p#/groups">配置频道 → 账号映射 ›</a>
     </div>
-    ${sections.length > 1 ? `<div class="rm-jump-bar">${sections.map(s => `<button type="button" class="rm-jump-pill${s.isPending ? ' pending' : ''}" data-rm-jump-grp="${esc(s.key)}|${esc(s.domId)}">${esc(s.title)}<i>${s.tasks.length}</i></button>`).join('')}</div>` : ''}
+    ${sections.length > 1 ? `<div class="rm-jump-bar zj-rail" data-zj-rail="rm-jump">${sections.map(s => `<button type="button" class="rm-jump-pill${s.isPending ? ' pending' : ''}" data-rm-jump-grp="${esc(s.key)}|${esc(s.domId)}">${esc(s.title)}<i>${s.tasks.length}</i></button>`).join('')}</div>` : ''}
   </div>`;
   const sectionsHtml = sections.map(s => {
     const collapsed = !!rmCollapsed[s.key];

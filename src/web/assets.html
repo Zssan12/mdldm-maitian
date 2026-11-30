@@ -105,8 +105,8 @@
   .cleanup-sel-link:hover{border-color:var(--accent);background:var(--accent-bg)}
   .btn.suc,.btn.dang{box-shadow:none!important}.btn.suc{background:var(--good-bg)!important;color:var(--good)}.btn.suc:hover{background:var(--good-bg)}
   .btn.dang{background:var(--crit-bg)!important;color:var(--crit)}.btn.dang:hover{background:var(--crit-bg)}
-  .modal-backdrop{position:fixed;inset:0;background:rgba(16,20,28,.58);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
-  .modal-backdrop.open{display:flex}
+  .modal-backdrop{position:fixed;inset:0;background:rgba(16,20,28,.58);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;z-index:50;padding:16px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--dur-mid,260ms) var(--ease-out,ease),visibility var(--dur-mid,260ms)}
+  .modal-backdrop.open{opacity:1;visibility:visible;pointer-events:auto}
   .upload-modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:520px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
   .upload-modal label{font-size:12px;font-weight:600;color:var(--t2)}
   .upload-modal select,.upload-modal input[type=text]{font:inherit;font-size:15px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2);background:var(--card);width:100%;box-sizing:border-box}
@@ -166,7 +166,7 @@
   <div id="backendAlert" class="assets-alert hidden"></div>
 
   <div class="assets-subnav">
-    <div class="subtabs" role="tablist" aria-label="素材管理视图">
+    <div class="subtabs zj-rail" data-zj-rail="assets-tabs" role="tablist" aria-label="素材管理视图">
       <button type="button" class="subtab on" data-tab="latest">最新待看 <span id="unwatchedBadge" class="subtab-badge zero">0</span></button>
       <button type="button" class="subtab" data-tab="media">全部素材</button>
       <button type="button" class="subtab" data-tab="projects">项目视图</button>
@@ -426,6 +426,7 @@
 </div>
 
 <script src="/static/mt.js"></script>
+<script src="/static/motion.js"></script>
 <script>
 const API_BASE = '/assets/api';
 const QUICK_STAGES = ['', '高清成片', '低清预览', '原片素材', '透明叠加层', '角色参考', '质检拼图', '配乐音效'];
@@ -569,6 +570,8 @@ async function renderTopbar() {
   try {
     const O = await api('/api/overview');
     byId('mtTopbar').innerHTML = topbar(O, 'assets');
+    window.zjMotion?.enhance(document.querySelector('.page'), { routeKey: 'assets:shell', isRefresh: !!renderTopbar._done });
+    renderTopbar._done = true;
   } catch {}
 }
 
@@ -898,6 +901,8 @@ async function loadTimeline() {
   ` : '';
   if (byId('tlPgPrev')) byId('tlPgPrev').onclick = () => { if (state.tlPage > 1) { state.tlPage--; loadTimeline(); } };
   if (byId('tlPgNext')) byId('tlPgNext').onclick = () => { if (state.tlPage < totalPages) { state.tlPage++; loadTimeline(); } };
+  window.zjMotion?.enhance(byId('timelineGroups'), { routeKey: 'assets:tl:' + state.tlPage, isRefresh: !!loadTimeline._seen?.[state.tlPage] });
+  (loadTimeline._seen ||= {})[state.tlPage] = true;
 }
 
 async function loadMedia() {

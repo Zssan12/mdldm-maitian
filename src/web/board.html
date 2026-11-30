@@ -398,7 +398,7 @@ function groupSectionHTML(groups, accessUrls) {
       <div class="group-pills">${pills}</div>
       <div class="groups-actions"><a href="/p#/groups">分组管理 ›</a></div>
     </div>
-    <div class="group-grid">${cards}</div>
+    <div class="group-grid zj-rail" data-zj-rail="board-groups">${cards}</div>
   </section>`;
 }
 function museTime(ts) {
@@ -496,7 +496,7 @@ function museSectionHTML(muse) {
         <a href="/p#/system#muse-accounts">详情 ›</a>
       </div>
     </div>
-    <div class="muse-grid">${cards}</div>
+    <div class="muse-grid zj-rail" data-zj-rail="board-muse">${cards}</div>
   </section>`;
 }
 function accessStripHTML(accessUrls) {
@@ -511,6 +511,7 @@ function accessStripHTML(accessUrls) {
   return `<div class="panel access-bar"><strong>多设备访问</strong>${items.map(x => `<button type="button" class="access-chip" data-copy-url="${esc(x.url)}" title="点击复制">${esc(x.label)}：${esc(x.url)}</button>`).join('')}<span>${accessUrls.keyRequired ? '首次打开需带口令参数（系统页可查说明）' : ''}</span></div>`;
 }
 function render() {
+  window.zjMotion?.snapshotRails($('#screen'));
   const eps = O.episodes, days = O.site.days, h = O.health, now = Date.now();
   // 停用的平台、未启用的知识站都不在大屏显示
   const off = new Set((h.platforms || []).filter(p => p.disabled).map(p => p.id));
@@ -590,7 +591,7 @@ function render() {
   ${O.siteOn && !O.siteSalesOnly ? `  <a class="panel strip" href="/p#/convert"><h3>${esc(PN.zsz)} · 近 7 天</h3><span>新注册<b>${fmt(sum(l7, 'reg'))}</b></span><span>新会员<b>${fmt(sum(l7, 'vip'))}</b></span><span>订单<b>${fmt(sum(l7, 'orders'))}</b></span><span>收入<b>¥${fmt(sum(l7, 'revenue'))}</b></span>
     <span class="feedline">${f0 ? `最近动态：${pad(new Date(f0.ts).getHours())}:${pad(new Date(f0.ts).getMinutes())} ${f0.nick ? '「' + esc(f0.nick) + '」' : ''}${esc(f0.platform)} ${esc(f0.action)}${f0.result ? ' · ' + esc(f0.result) : ''}` : ''}</span><span class="go">转化详情 ›</span></a>` : ''}
 `;
-  draw(); tick(); fixTabs(); const h0 = document.querySelector('.hero h2'), busy0 = fitH(); const dur0 = (h0 && parseFloat(getComputedStyle(h0).getPropertyValue('--dur'))) || 12; PAUSE = Date.now() + (busy0 ? Math.max(9000, dur0 * 1000 + 1500) : 9000); if (!render.done) { render.done = true; countUp(); }
+  draw(); tick(); fixTabs(); const h0 = document.querySelector('.hero h2'), busy0 = fitH(); const dur0 = (h0 && parseFloat(getComputedStyle(h0).getPropertyValue('--dur'))) || 12; PAUSE = Date.now() + (busy0 ? Math.max(9000, dur0 * 1000 + 1500) : 9000); const isRefresh = !!render.done; if (!render.done) { render.done = true; countUp(); } window.zjMotion?.enhance($('#screen'), { routeKey: 'board', isRefresh });
 }
 function draw() { if (!O) return; const ins = document.querySelector('.ins'); if (ins && innerWidth > 1100) { [...ins.children].forEach(c => c.style.display = ''); for (let k = ins.children.length - 1; k > 0 && ins.scrollHeight > ins.clientHeight + 2; k--) ins.children[k].style.display = 'none'; } const el = $('#c-fans'); if (!el) return; drawFans(el, daysBack(30), Object.fromEntries(O.episodes.filter(e => e.schedule).map(e => [e.schedule.slice(0, 10), e.nick]))); }
 function countUp() {
@@ -660,6 +661,7 @@ document.addEventListener('click', async (e) => {
   }
 });
 </script>
+<script src="/static/motion.js"></script>
 <script src="/static/gedit.js"></script>
 </body>
 </html>

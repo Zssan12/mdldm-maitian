@@ -126,6 +126,7 @@
 <div class="page" id="app"><div class="empty" style="height:60vh">加载中…</div></div>
 <script src="/static/mt.js"></script>
 <script src="/static/muse-invite.js"></script>
+<script src="/static/motion.js"></script>
 <script>
 const GB = (n) => n == null ? '–' : n >= 1e12 ? (n / 1e12).toFixed(1) + ' TB' : (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
 const dur = (s) => s == null ? '' : s >= 86400 ? Math.floor(s / 86400) + ' 天' : s >= 3600 ? Math.floor(s / 3600) + ' 小时' : Math.max(1, Math.round(s / 60)) + ' 分钟';
@@ -433,11 +434,13 @@ function progressCard(P, G) {
     <div class="kv2"><span>渲染</span><div>${render}</div></div>
     <div class="kv2"><span>待发</span><div>${wait}</div></div></div>`;
 }
-let O = null, G = null;
+let O = null, G = null, homeHydrated = false;
 function render() {
   const app = $('#app');
+  window.zjMotion?.snapshotRails(app);
+  const quickMenu = window.zjMotion?.buildQuickMenuHTML ? `<div class="zj-hmenu" data-zj-hmenu><button type="button" class="btn zj-hmenu-btn" data-zj-hmenu-btn aria-expanded="false">快捷导航 ▾</button><div class="zj-hmenu-panel align-right">${window.zjMotion.buildQuickMenuHTML({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl })}</div></div>` : '';
   const head = `<div class="gw-head"><div><div class="h1">总览</div><time>更新于 ${when(G.at)}，每 30 秒自动刷新</time></div>
-    <div class="btns">${G.bothouseUrl ? '<a class="btn pri" href="/go/bothouse" target="_blank" rel="noopener">打开 bothouse ↗</a>' : ''}${G.inspirationUrl ? `<a class="btn" href="${safeUrl(G.inspirationUrl)}" target="_blank" rel="noopener">灵感收藏箱 ↗</a>` : ''}${G.nezhaUrl ? `<a class="btn" href="${safeUrl(G.nezhaUrl)}" target="_blank" rel="noopener">服务器监控面板 ↗</a>` : ''}<a class="btn" href="/">内容大屏</a><a class="btn" href="/assets">素材库</a></div></div>`;
+    <div class="btns">${G.bothouseUrl ? '<a class="btn pri" href="/go/bothouse" target="_blank" rel="noopener">打开 bothouse ↗</a>' : ''}${G.inspirationUrl ? `<a class="btn" href="${safeUrl(G.inspirationUrl)}" target="_blank" rel="noopener">灵感收藏箱 ↗</a>` : ''}${G.nezhaUrl ? `<a class="btn" href="${safeUrl(G.nezhaUrl)}" target="_blank" rel="noopener">服务器监控面板 ↗</a>` : ''}<a class="btn" href="/">内容大屏</a><a class="btn" href="/assets">素材库</a>${quickMenu}</div></div>`;
   const ORDER = ['cjiang', 'gge', 'gjiang', 'deep', 'cursor', 'devin'], rs = [...(G.roles || [])].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));   // 顺序沿用桥 /projects 的登记顺序
   const roles = G.error ? `<div class="panel gw-err">${esc(G.error)}</div>` : `<div class="g6 role-grid">${rs.map(roleCard).join('')}</div>`;
   const red = rs.filter(r => r.exhausted).length, busy = rs.filter(r => r.busy).length;
@@ -465,6 +468,10 @@ function render() {
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +
     sec('sec-quota', '额度', '环和条画的都是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
     sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是现在的负载，条是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
+  const isRefresh = homeHydrated;
+  homeHydrated = true;
+  window.zjMotion?.enhance(app, { routeKey: 'home', isRefresh });
+  window.zjMotion?.syncHomeSticky({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl, todoCount: tn, museRunning: mOk ? m.running.length : 0, svcBad });
 }
 async function load() {
   try {
