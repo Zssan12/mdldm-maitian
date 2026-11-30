@@ -34,8 +34,9 @@ export const MAX_REFS_PER_FEEDBACK = 9;
 const ROLES_CACHE_TTL_MS = 30 * 1000;
 // 来源：沿用 ROLES_CACHE_TTL_MS 缓存策略，每 60 秒同步一次 bothouse 频道映射
 const CHANNELS_CACHE_TTL_MS = 60 * 1000;
-// 来源：常规 Discord 业务频道名长度上限（跳过长标题论坛/任务贴，实测常规频道 2–8 字）
-const MAX_REGULAR_CHANNEL_NAME_LEN = 24;
+// 来源：常规 Discord 文字频道名长度上限与字符集（Discord 频道名不含空格和句子标点，实测本服频道 1–12 字）
+const MAX_REGULAR_CHANNEL_NAME_LEN = 16;
+const REGULAR_CHANNEL_NAME_RE = /^[\p{L}\p{N}_-]+$/u;
 // 来源：沿用 discord.mjs 发送超时 30 秒
 const DISPATCH_TIMEOUT_MS = 30 * 1000;
 
@@ -125,7 +126,7 @@ export async function refreshBridgeChannels(cfg = config, { fetchFn = fetch, for
         const sk = String(s?.session_key || '').trim();
         const cn = String(s?.chat_name || '').trim();
         if (!/^discord:\d{6,}$/.test(sk) || !cn) continue;
-        if (/^(工作区|⏰|#\d+\s|\d{6,}$)/.test(cn) || cn.length > MAX_REGULAR_CHANNEL_NAME_LEN) continue;
+        if (/^(工作区|\d{6,}$)/.test(cn) || cn.length > MAX_REGULAR_CHANNEL_NAME_LEN || !REGULAR_CHANNEL_NAME_RE.test(cn)) continue;
         next[sk] = normalizeChannelValue(cn);
         updated = true;
       }
