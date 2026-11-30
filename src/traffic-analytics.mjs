@@ -19,6 +19,8 @@ const RECENT_SAMPLE_COUNT = 3;
 const MIN_TREND_VIDEOS = 4;
 // 来源：爆款判定至少达到本号中位数的 1.5 倍（或高播放高互动），方便跨量级账号横向识别亮点
 const HIT_MEDIAN_RATIO = 1.5;
+// 来源：排除 1-10 次极小样本导致的 100% 虚高互动率，沿用 board.html ref.views > 50 口径
+const MIN_RATE_VIEWS = 50;
 // 来源：沿用 account-traffic.mjs 每日历史 30 天窗口
 const HISTORY_DAYS = 30;
 // 来源：页面和 AI 提示词展示头尾各 8 条代表样本，信息够全且页面紧凑
@@ -293,7 +295,7 @@ function buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, s
   }
 
   // 3. 高互动账号 vs 条均播放
-  const withVideos = accounts.filter(a => a.videoCount > 0 && a.viewsTotal > 0);
+  const withVideos = accounts.filter(a => a.videoCount > 0 && a.viewsTotal >= MIN_RATE_VIEWS);
   if (withVideos.length >= 2) {
     const bestEng = [...withVideos].sort((a, b) => (b.engagementRate || 0) - (a.engagementRate || 0))[0];
     const bestAvg = [...withVideos].sort((a, b) => (b.avgViews || 0) - (a.avgViews || 0))[0];

@@ -262,7 +262,7 @@ function vTraffic() {
 function vTrafficScheduleStrip(schedule) {
   if (!schedule) return '';
   const slots = (schedule.days || []).slice(0, 5).map(d => `<span class="ta-slot${d.done ? ' done' : ''}" title="${esc(d.done ? `已完成于 ${when(d.doneAt)}` : `计划随机时间 ${d.time}`)}">${esc(d.day.slice(5))} · ${esc(d.time)}${d.done ? ' ✓' : ''}</span>`).join('');
-  return `<div class="ta-sched"><span>自动采集：<b>${schedule.enabled ? '已开启' : '未开启'}</b>（${esc(schedule.frequency || '每天 1 次随机时间')}，窗口 ${esc(schedule.window || '09:00–21:00')}）</span><div class="ta-sched-days">${slots}</div></div>`;
+  return `<div class="ta-sched"><span>自动采集：<b>${schedule.enabled ? '已开启' : '未开启'}</b> · ${esc(schedule.frequency || '每天 1 次随机时间')}（${esc(schedule.window || '09:00–21:00')}）</span><div class="ta-sched-days">${slots}</div></div>`;
 }
 
 function vTrafficAiPanel(ai, runningAi, lastAi) {

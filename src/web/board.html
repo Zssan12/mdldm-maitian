@@ -287,6 +287,7 @@ function insights(cur, ref) {
   // 7 账号作品与 Muse 每日总结（无发布工程或工程结论不足时自动接管大屏分析区）
   const ta = O.trafficAnalytics;
   if (ta) {
+    const hasFanGain = out.some(x => x.includes('>涨粉<'));
     const ai = ta.ai?.latest;
     if (ai?.headline && out.length < 6) {
       const s0 = ai.suggestions?.[0];
@@ -294,6 +295,7 @@ function insights(cur, ref) {
     }
     for (const item of ta.insights || []) {
       if (out.length >= 6) break;
+      if (hasFanGain && item.tag === '涨粉') continue;
       add(item.kind || '', item.tag || '分析', item.text);
     }
   }
