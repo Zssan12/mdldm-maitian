@@ -10,8 +10,8 @@ process.env.MAITIAN_CONFIG = path.join(tmp, 'config.json');
 process.env.MAITIAN_DB = path.join(tmp, 'hub.db');
 fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify({ web: { port: 0, key: 'test' }, rootPath: tmp }));
 
-const { loginExpiries, closedLoginKeys, pushLoginExpiry, waitingForUser, monthUsed, todoData, progressData, flowCredits, parseFlowCredits, spendData, EXPIRY_WARN_DAYS } = await import('../src/gateway-cards.mjs');
-const { db } = await import('../src/db.mjs');
+const { loginExpiries, closedLoginKeys, pushLoginExpiry, waitingForUser, monthUsed, todoData, progressData, flowCredits, parseFlowCredits, spendData, monthStartTick, EXPIRY_WARN_DAYS } = await import('../src/gateway-cards.mjs');
+const { db, setMeta } = await import('../src/db.mjs');
 test.after(() => { db.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
 
 const NOW = Date.parse('2026-11-29T13:00:00+08:00');
@@ -76,13 +76,31 @@ test('等你拍板：只认任务板里去向是用户的提问，待办里的�
   assert.equal(waitingForUser(path.join(tmp, 'nope.jsonl')), null);
 });
 
-test('本月已用：本月第一次读数做底，充值后从充值后重记', () => {
-  assert.deepEqual(monthUsed('colab:t', 300, NOW).used, 0);
-  assert.equal(monthUsed("colab:t", 280.5, NOW + 3600e3).used, 19.5);
-  assert.equal(monthUsed("colab:t", 500, NOW + 7200e3).used, 0);
-  assert.equal(monthUsed("colab:t", 450, NOW + 10800e3).used, 50);
-  // 下个月重新起底
+test('本月已用：逐次下降累加，回升不清零，换月重新起底，旧记录接着算', () => {
+  assert.equal(monthUsed('colab:t', 300, NOW).used, 0);
+  assert.equal(monthUsed('colab:t', 280.5, NOW + 3600e3).used, 19.5);
+  assert.deepEqual(monthUsed('colab:t', 500, NOW + 7200e3), { used: 19.5, added: 219.5, since: new Date(NOW).toISOString() });
+  assert.equal(monthUsed('colab:t', 450, NOW + 10800e3).used, 69.5);
   assert.equal(monthUsed('colab:t', 440, Date.parse('2026-12-01T10:00:00+08:00')).used, 0);
+  setMeta('spendBase:colab:old:2026-11', JSON.stringify({ balance: 2493.9, at: '2026-11-01T00:00:00.000Z' }));
+  assert.deepEqual(monthUsed('colab:old', 2493.75, NOW), { used: 0.15, added: 0, since: '2026-11-01T00:00:00.000Z' });
+});
+
+test('共用号按配置标出来，没配的不标', () => {
+  const raw = JSON.stringify({ status: 'ok', profiles: [{ profile: 'p1', authenticated: true, credits: 10 }, { profile: 'p2', authenticated: true, credits: 10 }] });
+  assert.deepEqual(parseFlowCredits(raw, NOW, ['flow:p1']).accounts.map(a => a.shared), [true, false]);
+});
+
+test('换月记起点：1 号读全了就不再读，没读全下轮再读，别的日子不读', async () => {
+  const bad = { colab: [{ error: 'x' }], flow: { accounts: [] } }, ok = { colab: [{ balance: 1 }], flow: { accounts: [{ balance: 1 }] } };
+  const first = Date.parse('2026-12-01T00:05:00+08:00');
+  let n = 0; const read = (v) => async () => { n++; return v; };
+  await monthStartTick([], { now: NOW, read: read(ok) });
+  assert.equal(n, 0);
+  await monthStartTick([], { now: first, read: read(bad) });
+  await monthStartTick([], { now: first, read: read(ok) });
+  await monthStartTick([], { now: first, read: read(ok) });
+  assert.equal(n, 2);
 });
 
 test('要你动手：没登录/没确认的号、停用的不算；Muse 待登录列出', async () => {

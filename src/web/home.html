@@ -383,13 +383,17 @@ function todoCard(T) {
   const note = T.waiting == null ? '<div class="qnote">任务板读不到，等你拍板的活没列上</div>' : '';
   return `<div class="panel mc td s3${n ? ' red' : ''}" id="sec-todo"><div class="nm"><b>要你动手</b>${n ? `<span class="cnt">${n}</span>` : ''}<small>${n ? '点一行去处理' : ''}${T.warnDays ? `${n ? ' · ' : ''}登录提前 ${T.warnDays} 天提醒` : ''}</small></div>${n ? groups.map(([h, rows]) => `<div class="td-g">${h}</div>${rows.join('')}`).join('') : '<div class="td-ok">✓ 现在没有要你动手的事</div>'}${note}</div>`;
 }
+// 和朋友共用的号（config.gateway.sharedAccounts）：已用是整个账号的，写明合计
+const usedLab = (c) => c.shared ? '共用号本月合计用' : '本月用';
+const pts = (n) => n.toLocaleString('en-US');   // 悬停里不取整，Colab 有小数
+const usedTip = (name, c) => `${name} 剩 ${pts(c.balance)} 积分，本月${c.shared ? '整个账号合计用了' : '已用'} ${pts(c.used)}（${c.shared ? '和朋友共用，两边用的都算；' : ''}从 ${when(c.since)} 起按余额下降累加，估算${c.added ? `；期间余额回升 ${pts(c.added)}` : ''}）`;
 // 「额度」三张卡：云端花费（Colab 积分、Flow 积分、生图生视频）、AI 订阅、服务器流量；环一律画剩余
 function quotaCards(S, G, rs) {
   const colab = !S || S.error ? [] : S.colab.map(c => {
     if (c.error) return barOff('Colab ' + c.label, c.error, c.error);
-    // Colab 积分没有总量，条按「剩余 ÷（剩余 + 本月已用）」画
+    // Colab、Flow 查不到套餐总量，条按「剩余 ÷（剩余 + 本月已用）」画，也就是本月起点加回升的总数里还剩多少
     const all = c.balance + c.used, left = all ? c.balance / all * 100 : 100;
-    return leftBar('Colab ' + esc(c.label), left, `剩 ${Math.round(c.balance)} 积分<small> · 本月用 ${c.used}</small>`, `${c.label} 剩 ${c.balance} 积分，本月已用 ${c.used}（从 ${when(c.since)} 起记）`);
+    return leftBar('Colab ' + esc(c.label), left, `剩 ${Math.round(c.balance)} 积分<small> · ${usedLab(c)} ${pts(c.used)}</small>`, usedTip(c.label, c));
   });
   const flowData = S?.flow;
   const flowList = Array.isArray(flowData?.accounts) ? flowData.accounts : [];
@@ -398,7 +402,7 @@ function quotaCards(S, G, rs) {
         const name = flowList.length > 1 ? `Flow ${f.label}` : 'Flow';
         if (f.error) return barOff(name, f.error, `${f.email || f.label}：${f.error}`);
         const all = f.balance + f.used, left = all ? f.balance / all * 100 : (f.balance > 0 ? 100 : 0);
-        return leftBar(esc(name), left, `剩 ${fmt(f.balance)} 积分<small> · 本月用 ${fmt(f.used)}</small>`, `${f.email || f.label} 剩 ${fmt(f.balance)} 积分，本月已用 ${fmt(f.used)}（从 ${when(f.since)} 起记）`);
+        return leftBar(esc(name), left, `剩 ${fmt(f.balance)} 积分<small> · ${usedLab(f)} ${fmt(f.used)}</small>`, usedTip(f.email || f.label, f));
       });
   const a = S?.api;
   const api = !a ? barOff('生图生视频', '读不到') : a.error ? barOff('生图生视频', a.error, a.error)

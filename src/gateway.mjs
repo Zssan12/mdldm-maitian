@@ -181,7 +181,7 @@ export async function gatewayData(config, extra = {}) {
   PENDING = (async () => {
     const startedAt = Date.now();
     const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c, { waitQuota: !!extra.waitQuota }), serviceHealth(config),
-      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes).catch(e => ({ error: e.message }))]);
+      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes, Date.now(), { shared: c.sharedAccounts }).catch(e => ({ error: e.message }))]);
     const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile, skip: closedLoginKeys(config) }).catch(e => ({ error: e.message }));
     const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, todo, spend, progress: progressData(), ...rl };
     CACHE = { at: startedAt, v }; return { ...v, museJobs };

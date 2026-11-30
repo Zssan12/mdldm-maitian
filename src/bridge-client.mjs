@@ -58,6 +58,7 @@ export function bridgeConfigOf(config = {}, { homeDir = HOME } = {}) {
       name: (g.win || {}).name || 'Win3060 笔记本',
     }, // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
     colabHomes: Array.isArray(g.colabHomes) ? g.colabHomes : discoverColabHomes(homeDir),
+    sharedAccounts: Array.isArray(g.sharedAccounts) ? g.sharedAccounts : [], // 和别人共用的号，如 colab:acct3、flow:<gflow 配置名>
     boardFile: g.boardFile || path.join(bridgeHome, 'team', 'board.jsonl'), // 桥的任务板（BOARD_DIR）
   };
 }

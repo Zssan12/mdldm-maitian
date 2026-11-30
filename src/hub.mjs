@@ -757,10 +757,14 @@ async function daemon() {
     setInterval(healthTick, 5 * 60000).unref();   // 来源：沿用守护主循环每轮 5 分钟
     setTimeout(healthTick, 60000).unref();   // 启动 1 分钟后先看一次，等素材服务拉起
     // 平台号登录快过期：读 CCBagB 各号的登录凭证到期时间，跟服务健康同一个节奏
-    const { loginExpiries, pushLoginExpiry, closedLoginKeys } = await import('./gateway-cards.mjs');
+    const { loginExpiries, pushLoginExpiry, closedLoginKeys, monthStartTick } = await import('./gateway-cards.mjs');
     const expiryTick = () => loginExpiries({ skip: closedLoginKeys(config) }).then(rows => pushLoginExpiry(rows)).catch(e => console.error('登录快过期提醒出错：' + e.message));
     setInterval(expiryTick, 5 * 60000).unref();   // 来源：沿用上面服务健康推送 5 分钟
     setTimeout(expiryTick, 60000).unref();
+    // Colab、Flow 本月用量的起点：换月后读一次余额，和上面同一个节奏去看
+    const { bridgeConfigOf } = await import('./bridge-client.mjs');
+    const spendTick = () => { const c = bridgeConfigOf(config); return monthStartTick(c.colabHomes, { shared: c.sharedAccounts }).catch(e => console.error('换月记余额出错：' + e.message)); };
+    setInterval(spendTick, 5 * 60000).unref();   // 来源：沿用守护主循环每轮 5 分钟
   }
   // 灵感收藏箱：抖音收藏补存视频本体，单独定时器，下载慢也不拖主循环
   if (!process.env.HUB_NO_INSPIRATION) {

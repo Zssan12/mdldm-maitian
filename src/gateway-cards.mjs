@@ -143,22 +143,27 @@ export async function todoData({ platforms = [], museQuota = null, boardFile, sk
 }
 
 // ---- 花了多少钱 ----
-// Colab：colab usage 报的余额；本月已用 = 本月第一次读到的余额 − 现在（中途充值就从充值后重记）
+// Colab、Flow 只报账号余额：本月已用 = 相邻两次读数每次下降的量累加（整个账号的，谁用的都算）；回升（充值、返还、失败退回）单独记，不清掉已用。
+// 两次读数之间先回升再用掉会互相抵消，是估算
 const monthKey = (now) => { const d = new Date(now); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const round2 = (n) => Math.round(n * 100) / 100;   // 来源：沿用原来的两位小数，colab usage 就报两位
+const spendKey = (id, now) => `spendBase:${id}:${monthKey(now)}`;
+const readBase = (id, now) => { try { return JSON.parse(getMeta(spendKey(id, now)) || 'null'); } catch { return null; } };
 export function monthUsed(id, balance, now = Date.now()) {
-  const key = `spendBase:${id}:${monthKey(now)}`;
-  let base = null; try { base = JSON.parse(getMeta(key) || 'null'); } catch {}
-  if (!base || balance > base.balance) { base = { balance, at: new Date(now).toISOString() }; setMeta(key, JSON.stringify(base)); }
-  return { used: Math.round((base.balance - balance) * 100) / 100, since: base.at };
+  // 旧记录只有 balance/at：当时的 balance 就是本月起点
+  const b = readBase(id, now) || { balance, at: new Date(now).toISOString() };
+  const diff = balance - (b.last ?? b.balance), used = round2((b.used || 0) + Math.max(0, -diff)), added = round2((b.added || 0) + Math.max(0, diff));
+  setMeta(spendKey(id, now), JSON.stringify({ ...b, last: balance, used, added }));
+  return { used, added, since: b.at };
 }
-async function colabBalances(homes, now) {
+async function colabBalances(homes, now, shared) {
   return Promise.all(homes.map(async (h) => {
     const tag = path.basename(h), label = colabAccountLabel(h, HOME);
     const out = await run('colab', ['usage'], { env: { ...process.env, HOME: h } });
     const m = out && out.match(/Current balance:\s*([\d.]+)/);
     if (!m) return { label, error: '读不到余额（colab 命令行没登录或连不上）' };
     const balance = +m[1];
-    return { label, balance, ...monthUsed(`colab:${tag}`, balance, now) };
+    return { label, balance, shared: shared.includes(`colab:${label}`), ...monthUsed(`colab:${tag}`, balance, now) };
   }));
 }
 // 生图生视频接口（NewAPI 中转）：令牌本月用量和额度。凭据只在本进程里读，不进页面
@@ -185,7 +190,7 @@ const FLOW_URL = 'https://labs.google/fx/tools/flow';
 const GFLOW_TIMEOUT_MS = 25000;   // 来源：实测 gflow credits list --json 约 9.4 秒返回（经代理走页面读取），留余量
 const runRaw = (cmd, args, opts = {}) => new Promise((ok) => execFile(cmd, args, { timeout: GFLOW_TIMEOUT_MS, ...opts }, (e, out, err) => ok({ ok: !e, stdout: String(out || ''), stderr: String(err || '') })));
 // Google Flow：本机 gflow-cli 只读查各已存账号积分（--lease-wait 0：正生视频占着配置时不阻塞等待）
-export function parseFlowCredits(raw, now = Date.now()) {
+export function parseFlowCredits(raw, now = Date.now(), shared = []) {
   let d = null;
   try { d = JSON.parse(String(raw || '').trim()); } catch {}
   if (!d || typeof d !== 'object') return { href: FLOW_URL, error: '读不到积分（gflow 命令行没返回）' };
@@ -202,23 +207,34 @@ export function parseFlowCredits(raw, now = Date.now()) {
       return { label, email: p.email || '', error: p.error || 'Flow 登录态已失效' };
     }
     const balance = p.credits;
-    return { label, email: p.email || '', balance, ...monthUsed(`flow:${p.profile || p.email || 'default'}`, balance, now) };
+    return { label, email: p.email || '', balance, shared: shared.includes(`flow:${label}`), ...monthUsed(`flow:${p.profile || p.email || 'default'}`, balance, now) };
   });
   return { href: FLOW_URL, accounts };
 }
-export async function flowCredits(now = Date.now(), execGflow = () => runRaw('gflow', ['--lease-wait', '0', 'credits', 'list', '--json'])) {
+export async function flowCredits(now = Date.now(), execGflow = () => runRaw('gflow', ['--lease-wait', '0', 'credits', 'list', '--json']), shared = []) {
   const r = await execGflow();
   if (!r || (!r.stdout && !r.ok)) return { href: FLOW_URL, error: '读不到积分（gflow 命令行连不上或超时）' };
-  return parseFlowCredits(r.stdout, now);
+  return parseFlowCredits(r.stdout, now, shared);
 }
 let SPEND = { at: 0, v: null };
-const SPEND_TTL = 60 * 60e3;   // 来源：用户 11-29「colab之类的没必要10min一读吧」，改成一小时一读；只在有人打开总览时才读
+const SPEND_TTL = 60 * 60e3;   // 来源：用户 11-29「colab之类的没必要10min一读吧」，改成一小时一读；有人打开总览时才读，另外换月由守护进程读一次当本月起点
 export async function spendData(homes, now = Date.now(), opts = {}) {
-  if (SPEND.v && now - SPEND.at < SPEND_TTL && !opts.readFlow) return SPEND.v;
-  const [colab, api, flow] = await Promise.all([colabBalances(homes, now), mediaApiUsage(now), flowCredits(now, opts.readFlow)]);
+  if (SPEND.v && now - SPEND.at < SPEND_TTL && monthKey(SPEND.at) === monthKey(now) && !opts.readFlow) return SPEND.v;
+  const shared = opts.shared || [];
+  const [colab, api, flow] = await Promise.all([colabBalances(homes, now, shared), mediaApiUsage(now), flowCredits(now, opts.readFlow, shared)]);
   const v = { at: new Date(now).toISOString(), colab, api, flow };
   if (!opts.readFlow) SPEND = { at: now, v };
   return v;
+}
+
+// 换月记起点：1 号当天守护进程读一次，不等有人打开总览；没读全（如 Flow 正占着）就当天再读，读取本身仍受一小时一读管着。
+// 只在 1 号读，哪个号一直读不到也不会整月每小时去开 gflow
+export async function monthStartTick(homes, { shared = [], now = Date.now(), read = spendData } = {}) {
+  const started = JSON.parse(getMeta('spendMonthStart') || 'null');
+  if (started === monthKey(now) || new Date(now).getDate() !== 1) return false;
+  const v = await read(homes, now, { shared });
+  if (v.colab.every(c => !c.error) && Array.isArray(v.flow?.accounts) && v.flow.accounts.every(a => !a.error)) setMeta('spendMonthStart', JSON.stringify(monthKey(now)));
+  return true;
 }
 
 // ---- 片子做到哪了 ----
