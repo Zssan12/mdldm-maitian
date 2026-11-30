@@ -422,10 +422,13 @@ function museChip(kind, state, label) {
   return `<span class="st-chip idle"><i>${state === 'unconfigured' ? '–' : '◌'}</i>${esc(label)}</span>`;
 }
 function museQuotaText(a) {
-  if (a.error) return `<span class="muse-err" title="${esc(a.error)}">${esc(a.error)}</span>`;
+  if (a.error) {
+    const err = String(a.error).replace(/(\/Users\/|\/home\/|~\/)\S+/g, '…');
+    return `<span class="muse-err" title="${esc(err)}">${esc(err)}</span>`;
+  }
   const parts = [];
   if (a.workState === 'busy' && a.activeTaskId) {
-    parts.push(`正在跑 ${a.activeTaskId}${a.activeTaskProgress != null ? ` (${a.activeTaskProgress}%)` : ''}`);
+    parts.push(`正在生成${a.activeTaskProgress != null ? ` (${a.activeTaskProgress}%)` : ''}`);
   }
   if (a.quota) {
     const q = a.quota;

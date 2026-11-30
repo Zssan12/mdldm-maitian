@@ -289,7 +289,7 @@ test('Web /api/muse-accounts endpoint and board.html / pages.html render 5 accou
 
   const pageSrc = fs.readFileSync(path.join(ROOT, 'src/web/mt.js'), 'utf8') + '\n'
     + fs.readFileSync(path.join(ROOT, 'src/web/pages.html'), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1].replace(/^load\(\); setInterval[^\n]*/m, '');
-  const appEl = { innerHTML: '' };
+  const appEl = { innerHTML: '', querySelectorAll: () => [] };
   const pCtx = vm.createContext({
     location: { hash: '#/system', search: '' }, setInterval() {}, clearInterval() {}, setTimeout() {}, addEventListener() {},
     confirm: () => true,
@@ -556,4 +556,84 @@ test('collectMuseAccountsStatus hides stale failed task error once slot is healt
   assert.doesNotMatch(html, /muse\.ai 页面加载或网关就绪超时/);
   assert.match(html, /赠送剩 10 亿/);
   assert.match(html, /最近失败/);
+});
+
+test('home.html and pages.html hide Muse recent completed/failed list, task keys, and local paths', () => {
+  const mtJs = fs.readFileSync(path.join(ROOT, 'src/web/mt.js'), 'utf8');
+  const inviteJs = fs.readFileSync(path.join(ROOT, 'src/web/muse-invite.js'), 'utf8');
+  const homeScript = fs.readFileSync(path.join(ROOT, 'src/web/home.html'), 'utf8')
+    .match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^csRender\(\); csLoad\(\); load\(\); setInterval[^\n]*/m, '');
+  const makeEl = () => ({ className: '', innerHTML: '', dataset: {}, querySelector: () => ({ addEventListener() {} }), querySelectorAll: () => [], addEventListener() {}, contains: () => false });
+  const hCtx = vm.createContext({
+    console, Date, Math, Set, Map, Object, Array, Number, String, Boolean, JSON,
+    setInterval() {}, clearInterval() {}, addEventListener() {},
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    document: { createElement: makeEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, body: { append() {} } },
+  });
+  hCtx.window = hCtx;
+  vm.runInContext(mtJs, hCtx);
+  vm.runInContext(inviteJs, hCtx);
+  vm.runInContext(homeScript, hCtx);
+  hCtx.__jobs = {
+    ok: true,
+    running: [{ id: 'img_1', kind: '图片', status: 'running', project: 'autoremake-blackcat-1130-v3-kf_s10_c02', account: 'Muse-3', createdAt: Date.now() - 60000, error: '' }],
+    queued: [],
+    today: { completed: 5, failed: 2, videos: 3, capped: false },
+    recent: [{ id: 'img_2', kind: '图片', status: 'failed', project: 'autoremake-blackcat-1130-v3-kf_s10_c02', account: 'Muse-5', createdAt: Date.now() - 120000, error: 'Muse 未返回媒体附件' }],
+  };
+  hCtx.__quota = [
+    { slot: 1, label: 'Muse-1', loginState: 'ok', loginLabel: '已登录', bonusUsedPct: 2, bonusLeft: '300 亿', fetchedAt: Date.now(), invite: { code: 'ABC123', usesLeft: 10 } },
+  ];
+  const homeHtml = vm.runInContext('museCards(__jobs, __quota)', hCtx);
+  assert.doesNotMatch(homeHtml, /最近完成和失败|autoremake-blackcat-1130-v3-kf_s10_c02|Muse 未返回媒体附件/);
+  assert.match(homeHtml, /正在生成和排队/);
+  assert.match(homeHtml, /Muse-3/);
+  assert.match(homeHtml, /每个号赠送额度/);
+  assert.match(homeHtml, /剩 300 亿/);
+
+  const pagesScript = fs.readFileSync(path.join(ROOT, 'src/web/pages.html'), 'utf8')
+    .match(/<script>([\s\S]*?)<\/script>/)[1]
+    .replace(/^load\(\); setInterval[^\n]*/m, '');
+  const pCtx = vm.createContext({
+    console, Date, Math, Set, Map, Object, Array, Number, String, Boolean, JSON,
+    location: { hash: '#/system', search: '' },
+    setInterval() {}, clearInterval() {}, setTimeout() {}, addEventListener() {},
+    fetch: async () => ({ ok: true, json: async () => ({}) }),
+    document: { createElement: makeEl, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, body: { append() {} } },
+  });
+  pCtx.window = pCtx;
+  vm.runInContext(mtJs, pCtx);
+  vm.runInContext(inviteJs, pCtx);
+  vm.runInContext(pagesScript, pCtx);
+  pCtx.__sysMuse = {
+    summary: { total: 5, configured: 5, readyOrLoggedIn: 5, windowOpen: 1, proxyOk: 5, proxyConfigured: 5, busy: 1 },
+    bridge: { ok: true, pool: true },
+    aliasmode: { apiUp: true },
+    manifest: { found: true },
+    accounts: [
+      {
+        slot: 1, name: 'Muse-1', env: 'ccbag', envLabel: 'CCBaga-B',
+        loginState: 'ok', loginLabel: '已登录', workState: 'busy', workLabel: '忙碌中',
+        profileId: 'automation-profile', debugPort: 39642, onVirtualScreen: true,
+        activeTaskId: 'img_secret_123', activeTaskProgress: 40,
+        lastTask: { id: 'img_old_456', status: 'failed' },
+        proxy: { host: '127.0.0.1', port: 17897, reachable: true, latencyMs: 1, nodeName: 'Oracle' },
+        quota: { plan: 'Free plan', bonusLeft: '300 亿' },
+        error: 'ccbag-browser MCP socket unavailable: /Users/xinyangzhai/.claude/ccbag-browser/automation-run/mcp.sock',
+      },
+      {
+        slot: 2, name: 'Muse-2', env: 'aliasmode', envLabel: 'AliasMode',
+        loginState: 'ok', loginLabel: '已登录', workState: 'idle', workLabel: '空闲',
+        profileId: '6h0btp86', proxy: { host: '127.0.0.1', port: 17902, reachable: true, nodeName: '新加坡' },
+        quota: { plan: '免费版', bonusLeft: '28 亿' },
+        error: 'Muse 未返回媒体附件，回复内容：I cannot attach it',
+      },
+    ],
+  };
+  const sysHtml = vm.runInContext('museSystemSectionHTML(__sysMuse)', pCtx);
+  assert.doesNotMatch(sysHtml, /automation-profile|6h0btp86|CDP :39642|img_secret_123|img_old_456|最近任务|清单|\/Users\/|Muse 未返回媒体附件/);
+  assert.match(sysHtml, /正在生成 \(40%\)/);
+  assert.match(sysHtml, /浏览器未连上/);
+  assert.match(sysHtml, /赠送剩 300 亿/);
 });
