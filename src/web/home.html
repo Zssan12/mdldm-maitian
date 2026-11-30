@@ -75,6 +75,13 @@
 .td-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px;color:var(--t1);text-decoration:none}
 .td-g+.td-row{border-top:0}.td-row .p{min-width:0}.td-row .p b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.td-row .p small{display:block;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .td-row em{font-style:normal;font-size:12px;color:var(--accent);white-space:nowrap}
+.td-row-dc{display:flex;align-items:center;gap:0;padding:0}
+.td-main{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;flex:1;min-width:0;padding:7px 0;color:inherit;text-decoration:none}
+.td-web{flex:none;display:inline-flex;align-items:center;justify-content:center;width:0;height:22px;margin-left:0;border-radius:6px;color:var(--t3);opacity:0;overflow:hidden;pointer-events:none;transition:width .16s ease,opacity .16s ease,margin-left .16s ease,color .15s ease,background .15s ease}
+.td-web svg{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.td-row-dc:hover .td-web,.td-row-dc:focus-within .td-web{width:22px;margin-left:4px;opacity:.68;pointer-events:auto}
+.td-web:hover,.td-web:focus-visible{opacity:1;color:var(--t1);background:var(--fill)}
+@media(hover:none),(pointer:coarse){.td-web{width:24px;height:24px;margin-left:4px;opacity:.42;pointer-events:auto}}
 .td-ok{font-size:13px;color:var(--good);padding:4px 0 8px}
 .kv2{display:grid;grid-template-columns:84px minmax(0,1fr);gap:4px 12px;align-items:baseline;font-size:13px;line-height:20px;padding:10px 0;border-top:1px solid var(--line)}.mc .nm+.kv2{border-top:0}
 .kv2>span{color:var(--t2)}.kv2>div{min-width:0;color:var(--t1);display:flex;flex-direction:column;gap:2px}.kv2 b{font-weight:600}.kv2.dim>span{color:var(--t3)}
@@ -355,7 +362,12 @@ function museCards(m, quota) {
 // 「要你动手」：等你拍板的活、没登录或快过期的平台号、Muse/Flow 登录
 function todoCard(T) {
   if (!T || T.error) return `<div class="panel gw-err s3" id="sec-todo">要你动手的事读不到：${esc(T?.error || '没有数据')}</div>`;
-  const row = (chip, tone, name, sub, href, act = '去处理') => `<a class="td-row" href="${esc(href || '#')}"${/^https?:/.test(href || '') ? ' target="_blank" rel="noopener"' : ''}><span class="chip ${tone}">${chip}</span><span class="p"><b>${esc(name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</span><em>${act} ›</em></a>`;
+  const row = (chip, tone, name, sub, href, act = '去处理') => {
+    const dc = discordLinks(href);
+    const body = `<span class="chip ${tone}">${chip}</span><span class="p"><b>${esc(name)}</b>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</span><em>${act} ›</em>`;
+    if (!dc) return `<a class="td-row" href="${esc(href || '#')}"${/^https?:/.test(href || '') ? ' target="_blank" rel="noopener"' : ''}>${body}</a>`;
+    return `<div class="td-row td-row-dc"><a class="td-main" href="${esc(dc.app)}">${body}</a><a class="td-web" href="${esc(dc.web)}" target="_blank" rel="noopener" title="用 Discord 网页版打开" aria-label="用 Discord 网页版打开"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25"/><path d="M1.9 8h12.2M8 1.75c1.9 1.75 1.9 10.75 0 12.5M8 1.75c-1.9 1.75-1.9 10.75 0 12.5"/></svg></a></div>`;
+  };
   const groups = [];
   if (T.waiting?.length) groups.push(['等你拍板', T.waiting.map(w => row('等你', 'busy', `#${w.id} ${w.name}`, `${w.question || ''}${w.since ? ` · 等了 ${dur((Date.now() - Date.parse(w.since)) / 1000)}` : ''}`, w.href, '去回复'))]);
   // 体检没读到证据的号（多是 CCBagB 正忙没切过去）不一定要人动手，并成一行，不挤掉真掉线的
