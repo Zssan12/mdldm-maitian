@@ -1,111 +1,31 @@
 // 抖音多账号模型、身份核对（防发错号）、跨号防重视频指纹与串行调度锁
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import {
+  ID_RE,
+  MAX_NAME_LEN,
+  MAX_NICK_LEN,
+  MAX_NOTE_LEN,
+  homePath,
+  normalizeSocialAccounts,
+  resolveSocialTarget,
+} from './account-common.mjs';
 
-const ID_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
-const UID_RE = /^[1-9]\d{0,24}$/;
-const PORT_BASE = 21000; // 来源：避开常用低端口与默认 9333，并留出独立高位端口段
-const PORT_SPAN = 28000; // 来源：21000..48999 落在安全非特权端口区间内
 const FINGERPRINT_CHUNK_BYTES = 65536; // 来源：64KB 头尾采样兼顾大视频计算速度与唯一性
-const MAX_NAME_LEN = 40; // 沿用 targets.mjs 账号名称长度上限
-const MAX_NICK_LEN = 60; // 抖音创作者昵称校验长度上限（来源：抖音昵称规则留余量）
-const MAX_NOTE_LEN = 200; // 账号定位/备注长度上限（来源：本机账号表备注实用上限）
 const DEFAULT_LOCK_TTL_MS = 30 * 60000; // 串行锁最长占用 30 分钟，防止异常中断死锁
-
-const homePath = p => path.resolve(String(p).replace(/^~(?=\/|$)/, os.homedir()));
 
 export const isDouyinTarget = (id) => id === 'douyin' || String(id || '').startsWith('douyin@');
 export const douyinAccountIdOf = (targetId) => targetId === 'douyin' ? 'default' : (String(targetId || '').startsWith('douyin@') ? String(targetId).slice(7) : null);
 export const douyinTargetId = (accountId) => accountId === 'default' ? 'douyin' : `douyin@${accountId}`;
 
-function deterministicPort(accountId, taken) {
-  let salt = 0;
-  for (let i = 0; i < 64; i++) {
-    const key = salt === 0 ? `douyin:${accountId}` : `douyin:${accountId}#${salt}`;
-    const port = PORT_BASE + (createHash('sha256').update(key).digest().readUInt16BE() % PORT_SPAN);
-    if (!taken.has(port)) return port;
-    salt++;
-  }
-  throw new Error(`无法为抖音账号 ${accountId} 分配独立调试端口`);
-}
-
-function collectReservedResources(cfg) {
-  const ports = new Set([cfg.chromePort || 9333]);
-  const defaultProfile = homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile');
-  const profiles = new Set([defaultProfile]);
-  for (const [list, suffix] of [[cfg.bilibiliAccounts || [], 'accounts'], [cfg.xhsAccounts || [], 'xhs']]) {
-    for (const a of list) {
-      if (!a || !a.id || a.id === 'default') continue;
-      const key = suffix === 'xhs' ? `xhs:${a.id}` : String(a.id);
-      const base = suffix === 'xhs' ? PORT_BASE : 20000;
-      const span = suffix === 'xhs' ? PORT_SPAN : 30000;
-      const p = a.chromePort ?? (base + createHash('sha256').update(key).digest().readUInt16BE() % span);
-      const dir = homePath(a.chromeProfile || `${defaultProfile}-${suffix}/${a.id}`);
-      ports.add(p);
-      profiles.add(dir);
-    }
-  }
-  return { ports, profiles, defaultPort: cfg.chromePort || 9333, defaultProfile };
-}
-
 export function douyinAccountsOf(cfg = {}) {
-  const list = cfg.douyinAccounts;
-  if (list === undefined || list === null) return [];
-  if (!Array.isArray(list)) throw new Error('抖音账号列表无效');
-  if (!list.length) return [];
-
-  const { ports: reservedPorts, profiles: reservedProfiles, defaultPort, defaultProfile } = collectReservedResources(cfg);
-  const ids = new Set(), uids = new Set();
-  const usedPorts = new Set(reservedPorts), usedProfiles = new Set(reservedProfiles);
-
-  const sorted = [...list].sort((a, b) => (a?.id === 'default' ? -1 : b?.id === 'default' ? 1 : 0));
-  return sorted.map(a => {
-    if (!a || typeof a.id !== 'string' || !ID_RE.test(a.id) || ids.has(a.id)) {
-      throw new Error('抖音账号标识无效或重复（只允许小写字母、数字、连字符和下划线）');
-    }
-    ids.add(a.id);
-    if (typeof a.name !== 'string' || !a.name.trim() || a.name.trim().length > MAX_NAME_LEN) {
-      throw new Error('抖音账号名称应为 1–40 个字符');
-    }
-    if ((a.enabled !== undefined && typeof a.enabled !== 'boolean') || (a.removed !== undefined && typeof a.removed !== 'boolean')) {
-      throw new Error('抖音账号启用状态无效');
-    }
-    const nickname = typeof a.nickname === 'string' ? a.nickname.trim() : '';
-    if (nickname.length > MAX_NICK_LEN) throw new Error('抖音期望昵称过长');
-    const note = typeof a.note === 'string' ? a.note.trim() : '';
-    if (note.length > MAX_NOTE_LEN) throw new Error('抖音账号备注过长');
-    const uid = a.uid == null ? '' : String(a.uid).trim();
-    if (uid && (!UID_RE.test(uid) || uids.has(uid))) throw new Error('抖音账号 UID 无效或重复');
-    if (uid) uids.add(uid);
-
-    const isDefault = a.id === 'default';
-    const chromePort = isDefault ? defaultPort : (a.chromePort ?? deterministicPort(a.id, usedPorts));
-    const chromeProfile = isDefault ? defaultProfile : homePath(a.chromeProfile || `${defaultProfile}-douyin/${a.id}`);
-    if (!Number.isInteger(chromePort) || chromePort < 1024 || chromePort > 65535) {
-      throw new Error('抖音账号调试端口无效');
-    }
-    if (!isDefault) {
-      if (usedPorts.has(chromePort)) throw new Error('抖音账号调试端口与其他账号冲突');
-      if (usedProfiles.has(chromeProfile)) throw new Error('抖音账号不能共用浏览器资料目录');
-      usedPorts.add(chromePort);
-      usedProfiles.add(chromeProfile);
-    }
-    const ccbagAccount = typeof a.ccbagAccount === 'string' ? a.ccbagAccount.trim() : '';
-    return {
-      ...a,
-      id: a.id,
-      name: a.name.trim(),
-      nickname,
-      uid,
-      note,
-      ccbagAccount,
-      enabled: a.enabled !== false && !a.removed,
-      removed: !!a.removed,
-      chromePort,
-      chromeProfile,
-    };
+  return normalizeSocialAccounts(cfg, cfg.douyinAccounts, {
+    platform: 'douyin',
+    label: '抖音',
+    suffix: 'douyin',
+    hasUid: true,
+    hasCcbag: true,
   });
 }
 
@@ -171,13 +91,11 @@ export function douyinTargets(cfg = {}) {
 }
 
 export function resolveDouyinTarget(cfg, spec) {
-  const list = douyinTargets(cfg);
-  if (!list.length) throw new Error('抖音平台已停用或没有启用的抖音账号');
-  if (!spec) return list[0];
-  const s = String(spec).trim();
-  const hit = list.find(t => t.id === s || t.accountId === s || t.shortName === s || t.name === s || t.ccbagAccount === s);
-  if (!hit) throw new Error(`找不到已启用的抖音账号：${s}（现有：${list.map(t => `${t.id}(${t.shortName || t.name})`).join('、')}）`);
-  return hit;
+  return resolveSocialTarget(douyinTargets(cfg), spec, {
+    emptyError: '抖音平台已停用或没有启用的抖音账号',
+    notFoundLabel: '抖音账号',
+    matchCcbag: true,
+  });
 }
 
 const BASE_NAMES = {

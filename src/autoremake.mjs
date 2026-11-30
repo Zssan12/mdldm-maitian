@@ -13,6 +13,7 @@ import { config } from './feishu.mjs';
 import { review, LESSONS_PATH } from './review.mjs';
 import { activeGroups, resolveGroup, matchDefaultGroup, normalizeChannelValue, normalizeChannelKey, normalizeGroupRuleList } from './groups.mjs';
 import { getTargets } from './targets.mjs';
+import { bridgeConfigOf, readBridgeManagement, fetchBridgeJson, readJsonFile } from './bridge-client.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 来源：流水线的环顺序和名字，同 pipeline/autoremake/core.py STAGES
@@ -70,9 +71,7 @@ let bridgeChannelsCache = { at: 0, map: {} };
 
 function workspacesFileOf(cfg = config) {
   if (cfg.autoremake?.workspacesFile) return cfg.autoremake.workspacesFile;
-  const g = cfg.gateway || {};
-  const bridgeHome = g.bridgeHome || path.join(os.homedir(), '.cc-connect-maomao');
-  return path.join(bridgeHome, 'data', 'team_workspaces.json');
+  return path.join(bridgeConfigOf(cfg).bridgeHome, 'data', 'team_workspaces.json');
 }
 
 // 工作区频道（如 工作区20）映射回发起它的父业务频道（如 #擦边）；非工作区频道原样返回
@@ -104,7 +103,7 @@ export async function refreshBridgeChannels(cfg = config, { fetchFn = fetch, for
   if (!force && Date.now() - bridgeChannelsCache.at < CHANNELS_CACHE_TTL_MS && Object.keys(bridgeChannelsCache.map).length) {
     return bridgeChannelsCache.map;
   }
-  const info = bridgeManagementInfo(cfg);
+  const info = readBridgeManagement(cfg);
   if (!info || process.env.MAITIAN_SKIP_BRIDGE_CHANNELS === '1' || process.env.MAITIAN_SKIP_BRIDGE_ROLES === '1') {
     return bridgeChannelsCache.map;
   }
@@ -112,25 +111,20 @@ export async function refreshBridgeChannels(cfg = config, { fetchFn = fetch, for
   const next = { ...bridgeChannelsCache.map };
   let updated = false;
   for (const proj of projects) {
-    try {
-      // 来源：沿用 fetchBridgeRoles 的本机回环接口短超时（1500ms）
-      const r = await fetchFn(`${info.url}/api/v1/projects/${encodeURIComponent(proj)}/sessions`, {
-        headers: info.token ? { authorization: 'Bearer ' + info.token } : {},
-        signal: AbortSignal.timeout(1500),
-      });
-      if (!r.ok) continue;
-      const j = await r.json();
-      const sessions = j?.data?.sessions;
-      if (!Array.isArray(sessions)) continue;
-      for (const s of sessions) {
-        const sk = String(s?.session_key || '').trim();
-        const cn = String(s?.chat_name || '').trim();
-        if (!/^discord:\d{6,}$/.test(sk) || !cn) continue;
-        if (/^(工作区|\d{6,}$)/.test(cn) || cn.length > MAX_REGULAR_CHANNEL_NAME_LEN || !REGULAR_CHANNEL_NAME_RE.test(cn)) continue;
-        next[sk] = normalizeChannelValue(cn);
-        updated = true;
-      }
-    } catch {}
+    // 来源：沿用 fetchBridgeRoles 的本机回环接口短超时（1500ms）
+    const res = await fetchBridgeJson(cfg, `/api/v1/projects/${encodeURIComponent(proj)}/sessions`, {
+      baseUrl: info.url, token: info.token, timeoutMs: 1500, fetchFn,
+    });
+    const sessions = res.ok ? res.data?.data?.sessions : null;
+    if (!Array.isArray(sessions)) continue;
+    for (const s of sessions) {
+      const sk = String(s?.session_key || '').trim();
+      const cn = String(s?.chat_name || '').trim();
+      if (!/^discord:\d{6,}$/.test(sk) || !cn) continue;
+      if (/^(工作区|\d{6,}$)/.test(cn) || cn.length > MAX_REGULAR_CHANNEL_NAME_LEN || !REGULAR_CHANNEL_NAME_RE.test(cn)) continue;
+      next[sk] = normalizeChannelValue(cn);
+      updated = true;
+    }
   }
   if (updated) bridgeChannelsCache = { at: Date.now(), map: next };
   return bridgeChannelsCache.map;
@@ -200,50 +194,29 @@ function resolveTaskSource(proj = {}, cfg = config) {
 }
 
 let rolesCache = { at: 0, map: {} };
-function bridgeManagementInfo(cfg = config) {
-  const g = cfg.gateway || {};
-  const bridgeHome = g.bridgeHome || path.join(os.homedir(), '.cc-connect-maomao');
-  const bridgeConfig = g.bridgeConfig || path.join(bridgeHome, 'config.toml');
-  try {
-    const t = fs.readFileSync(bridgeConfig, 'utf8');
-    const sec = t.split(/^\[management\]\s*$/m)[1] || '';
-    const block = sec.split(/^\[/m)[0] || '';
-    const tok = (block.match(/^\s*token\s*=\s*"([^"]*)"/m) || [])[1] || '';
-    const port = (block.match(/^\s*port\s*=\s*(\d+)/m) || [])[1] || '9820';
-    return { url: (g.management || `http://127.0.0.1:${port}`).replace(/\/+$/, ''), token: tok };
-  } catch {
-    return null;
-  }
-}
 
 async function fetchBridgeRoles(cfg = config) {
   if (Date.now() - rolesCache.at < ROLES_CACHE_TTL_MS && Object.keys(rolesCache.map).length) return rolesCache.map;
   // 隔离单测里通常不配 gateway 且不想等真实管理端口：没配置文件时直接返回空
-  const info = bridgeManagementInfo(cfg);
+  const info = readBridgeManagement(cfg);
   if (!info || process.env.MAITIAN_SKIP_BRIDGE_ROLES === '1') return rolesCache.map;
-  try {
-    // 来源：沿用 gateway.mjs 本机回环接口短超时（这里缩到 1500ms 避免拖慢复刻页）
-    const r = await fetch(info.url + '/api/v1/roles', {
-      headers: info.token ? { authorization: 'Bearer ' + info.token } : {},
-      signal: AbortSignal.timeout(1500),
-    });
-    const j = await r.json();
-    const list = j?.data?.roles;
-    if (Array.isArray(list)) {
-      const m = {};
-      for (const x of list) {
-        if (!x?.name) continue;
-        m[x.name] = {
-          project: x.name,
-          display: x.display_name || BOT_PROFILES[x.name]?.display || x.name,
-          model: x.conversation_model || x.model || BOT_PROFILES[x.name]?.defaultModel || '',
-          online: !!x.online,
-          busy: !!x.busy,
-        };
-      }
-      rolesCache = { at: Date.now(), map: m };
+  // 来源：沿用 gateway.mjs 本机回环接口短超时（这里缩到 1500ms 避免拖慢复刻页）
+  const res = await fetchBridgeJson(cfg, '/api/v1/roles', { baseUrl: info.url, token: info.token, timeoutMs: 1500 });
+  const list = res.ok ? res.data?.data?.roles : null;
+  if (Array.isArray(list)) {
+    const m = {};
+    for (const x of list) {
+      if (!x?.name) continue;
+      m[x.name] = {
+        project: x.name,
+        display: x.display_name || BOT_PROFILES[x.name]?.display || x.name,
+        model: x.conversation_model || x.model || BOT_PROFILES[x.name]?.defaultModel || '',
+        online: !!x.online,
+        busy: !!x.busy,
+      };
     }
-  } catch {}
+    rolesCache = { at: Date.now(), map: m };
+  }
   return rolesCache.map;
 }
 

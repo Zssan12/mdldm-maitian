@@ -7,10 +7,10 @@ import { db, getMeta, setMeta } from './db.mjs';
 import { notifyDiscord } from './discord.mjs';
 import { resolveMediaHubUrl } from './media-hub-proxy.mjs';
 import { accountTargets } from './account-targets.mjs';
+import { readJsonFile } from './bridge-client.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：沿用 gateway.mjs 本机命令 8 秒超时
-const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const probeValue = (probe, fallback) => probe === undefined ? fallback() : (typeof probe === 'function' ? probe() : probe);
 const isoMs = (v) => Number.isFinite(+v) && +v > 0 ? new Date(+v).toISOString() : '';
 const isoSec = (v) => Number.isFinite(+v) && +v > 0 ? new Date(+v * 1000).toISOString() : '';
@@ -77,7 +77,7 @@ function metricsHealth(config = {}, now = Date.now()) {
 }
 
 function renderLockFile(lockDir, name) {
-  const h = readJSON(path.join(lockDir, name));
+  const h = readJsonFile(path.join(lockDir, name));
   if (!h?.at) return h;
   const at = new Date(h.at);
   return { ...h, at: Number.isNaN(+at) ? '' : at.toISOString() };
@@ -89,7 +89,7 @@ async function renderQueueHealth(probe) {
   const lastRun = renderLockFile(lockDir, 'last-run.json');
   const out = await probeValue(probe, () => run(bin, ['--status']));
   if (!out) return card('render-queue', '渲染排队', 'bad', lastRun?.at || '', '本机重渲染单锁', 'render-lock 状态读不到', '/home');
-  const holder = readJSON(path.join(lockDir, 'holder.json'));
+  const holder = readJsonFile(path.join(lockDir, 'holder.json'));
   const busy = /^占用中/m.test(out);
   const known = busy || /^空闲/m.test(out);
   const detail = busy ? `占用中${holder?.since ? `，${holder.since} 起` : ''}` : /^空闲/m.test(out) ? '空闲，没有重渲染在跑' : out.trim().split('\n')[0];
@@ -103,7 +103,7 @@ const MUSE_FAIL_STREAK = 3;   // 来源：实测 11-29 MuseBridge 最近 200 条
 function museHealth(config) {
   const f = config.muse?.bridgeTasksPath || path.join(HOME, 'Applications', 'MuseBridge', 'tasks.json');
   if (!fs.existsSync(f)) return card('muse', 'Muse', 'warn', '', 'MuseBridge 任务记录', '没找到 Muse 任务记录', '/home');
-  const raw = readJSON(f);
+  const raw = readJsonFile(f);
   if (!raw) return card('muse', 'Muse', 'bad', '', 'MuseBridge 任务记录', '读 Muse 任务记录失败', '/home');
   const done = Object.values(raw).filter(t => t?.status === 'completed' || t?.status === 'failed').sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0));
   const lastOk = done.find(t => t.status === 'completed');

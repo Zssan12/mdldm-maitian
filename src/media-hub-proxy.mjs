@@ -1,17 +1,11 @@
 // 麦田媒体素材服务反向代理：将 /assets/api/* 安全透传到本机回环 127.0.0.1:8790 的 media-asset-hub
 import http from 'node:http';
 import https from 'node:https';
+import { sendJson, sameOriginOk } from './http-utils.mjs';
 
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PATCH']);
 const FORWARD_REQ_HEADERS = ['content-type', 'content-length', 'range', 'if-range', 'if-modified-since', 'if-none-match', 'accept'];
 const FORWARD_RES_HEADERS = ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'etag', 'last-modified', 'content-disposition'];
-
-function sendJson(res, status, payload) {
-  if (res.headersSent || res.writableEnded) return;
-  const body = JSON.stringify(payload);
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(body);
-}
 
 /** 解析媒体素材管理后端地址（优先环境变量，其次 config.mediaHub，默认本机回环 8790）。 */
 export function resolveMediaHubUrl(config = {}) {
@@ -34,14 +28,6 @@ export async function fetchFinalAssets({ project = '', stackKey = '', config = {
   if (!res.ok) throw new Error(`媒体素材定稿查询失败: HTTP ${res.status}`);
   const data = await res.json();
   return Array.isArray(data.finals) ? data.finals : [];
-}
-
-function sameOriginOk(req) {
-  if (req.headers['sec-fetch-site'] === 'cross-site') return false;
-  const origin = req.headers.origin;
-  if (!origin) return true;
-  const proto = req.headers['x-forwarded-proto'] || (req.socket?.encrypted || /https/.test(req.headers['cf-visitor'] || '') ? 'https' : 'http');
-  return origin === `${proto}://${req.headers.host}`;
 }
 
 /**

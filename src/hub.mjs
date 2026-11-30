@@ -35,15 +35,16 @@ import { STORE_URL, pluginInfo } from './plugin.mjs';
 import { probePlatformLogin } from './login-status.mjs';
 import { xExisting, xSubmit, ytRows, ytSubmit, zszCourses, douyinTopics, igExisting, igSubmit, threadsExisting, threadsSubmit } from './checks.mjs';
 import {
-  douyinAccountsOf, douyinTargets, resolveDouyinTarget, targetDisplayName, isDouyinTarget,
+  douyinTargets, resolveDouyinTarget, targetDisplayName, isDouyinTarget,
   computeVideoFingerprint, checkDuplicateVideo, recordVideoFingerprint,
   acquireDouyinLock, releaseDouyinLock, checkDouyinCooldown, recordDouyinRun,
-  verifyDouyinAccountIdentity, readDouyinPageIdentity, serializeDouyinBatches, getDouyinIdentity,
+  verifyDouyinAccountIdentity, readDouyinPageIdentity, serializeDouyinBatches,
 } from './douyin-accounts.mjs';
-import { xhsAccountsOf, xhsTargets, resolveXhsTarget, isXhsTarget } from './xhs-accounts.mjs';
+import { xhsTargets, isXhsTarget } from './xhs-accounts.mjs';
 import { getTarget, getTargets } from './targets.mjs';
-import { groupsOf, activeGroups, resolveGroup, groupTargetIds, applyGroupToPlatforms } from './groups.mjs';
-import { saveDouyinAccounts, backfillDouyinNickname, syncDouyinFromCcbag, saveGroups, provisionGroupAndSave } from './config-admin.mjs';
+import { activeGroups, resolveGroup, groupTargetIds, applyGroupToPlatforms } from './groups.mjs';
+import { backfillDouyinNickname } from './config-admin.mjs';
+import { runDouyinCli, runGroupCli } from './cli-accounts.mjs';
 // 出错时附一次交流群和教程入口；每天最多一次，不刷屏（config.learnLinks = false 关掉）
 function helpTip() {
   if (!learnOn(config)) return '';
@@ -116,32 +117,34 @@ function projectForSingleTarget(ep, pj, targetId) {
   return { dir: path.relative(config.rootPath, ep.dir), data: { ...pj, platforms: { [baseOf(targetId)]: entry } } };
 }
 
+async function executeSingleTargetBatch(ep, pj, targetId, target, { identity = null } = {}) {
+  const base = baseOf(targetId);
+  log(ep.id, targetId, 'start-batch', `${drv.mode} (${target.chromeProfile})`);
+  const last = {};
+  const onState = (s) => {
+    const mappedId = s.id === base ? targetId : s.id;
+    const state = mapState(s.status), tail = (s.logs || []).filter(l => l.kind === 'err').slice(-1)[0];
+    const detail = state === 'running' ? strip(s.status) : (state === 'filled' ? '' : (tail ? tail.msg : s.status));
+    last[mappedId] = { state, tabId: s.tabId, logs: s.logs || [] };
+    if (setTask(ep.id, mappedId, state, detail, { tabId: s.tabId })) {
+      log(ep.id, mappedId, 'state', `${s.status} ${detail}`);
+      if (state === 'failed' || state === 'not_logged_in') notify(`❌ ${ep.name}\n${nameOf(mappedId)}：${STATE_CN[state]}，${detail}${helpTip()}`);
+    }
+  };
+  await drv.runBatch(projectForSingleTarget(ep, pj, targetId), [base], onState, () => notify(`⚠️ ${ep.name}\n${nameOf(targetId)} 浏览器 2 分钟没响应，请看一眼`));
+  if (last[targetId]) {
+    await after(ep, pj, targetId, last[targetId], identity);
+    const t = getTask(ep.id, targetId);
+    if (t && ['awaiting_user', 'scheduled', 'published'].includes(t.state)) {
+      await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${nameOf(targetId)}：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
+    }
+  }
+  return last;
+}
+
 async function runIsolatedNonDouyinTarget(ep, pj, targetId) {
   const target = getTarget(config, targetId);
-  const base = baseOf(targetId);
-  return drv.withTargetBrowser(target, async () => {
-    log(ep.id, targetId, 'start-batch', `${drv.mode} (${target.chromeProfile})`);
-    const last = {};
-    const onState = (s) => {
-      const mappedId = s.id === base ? targetId : s.id;
-      const state = mapState(s.status), tail = (s.logs || []).filter(l => l.kind === 'err').slice(-1)[0];
-      const detail = state === 'running' ? strip(s.status) : (state === 'filled' ? '' : (tail ? tail.msg : s.status));
-      last[mappedId] = { state, tabId: s.tabId, logs: s.logs || [] };
-      if (setTask(ep.id, mappedId, state, detail, { tabId: s.tabId })) {
-        log(ep.id, mappedId, 'state', `${s.status} ${detail}`);
-        if (state === 'failed' || state === 'not_logged_in') notify(`❌ ${ep.name}\n${nameOf(mappedId)}：${STATE_CN[state]}，${detail}${helpTip()}`);
-      }
-    };
-    await drv.runBatch(projectForSingleTarget(ep, pj, targetId), [base], onState, () => notify(`⚠️ ${ep.name}\n${nameOf(targetId)} 浏览器 2 分钟没响应，请看一眼`));
-    if (last[targetId]) {
-      await after(ep, pj, targetId, last[targetId]);
-      const t = getTask(ep.id, targetId);
-      if (t && ['awaiting_user', 'scheduled', 'published'].includes(t.state)) {
-        await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${nameOf(targetId)}：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
-      }
-    }
-    return last;
-  });
+  return drv.withTargetBrowser(target, () => executeSingleTargetBatch(ep, pj, targetId, target));
 }
 
 async function runBatch(ep, pj, batch) {
@@ -205,29 +208,10 @@ async function runDouyinTarget(ep, pj, targetId, { allowDuplicate = false, noCoo
         await notify(`${notLogin ? '🔑' : '❌'} ${ep.name}\n${nameOf(targetId)}：${e.message}`);
         return null;
       }
-      log(ep.id, targetId, 'start-batch', `${drv.mode} (${target.chromeProfile})`);
-      const last = {};
-      const onState = (s) => {
-        const mappedId = s.id === 'douyin' ? targetId : s.id;
-        const state = mapState(s.status), tail = (s.logs || []).filter(l => l.kind === 'err').slice(-1)[0];
-        const detail = state === 'running' ? strip(s.status) : (state === 'filled' ? '' : (tail ? tail.msg : s.status));
-        last[mappedId] = { state, tabId: s.tabId, logs: s.logs || [] };
-        if (setTask(ep.id, mappedId, state, detail, { tabId: s.tabId })) {
-          log(ep.id, mappedId, 'state', `${s.status} ${detail}`);
-          if (state === 'failed' || state === 'not_logged_in') notify(`❌ ${ep.name}\n${nameOf(mappedId)}：${STATE_CN[state]}，${detail}${helpTip()}`);
-        }
-      };
-      await drv.runBatch(projectForSingleTarget(ep, pj, targetId), ['douyin'], onState, () => notify(`⚠️ ${ep.name}\n${nameOf(targetId)} 浏览器 2 分钟没响应，请看一眼`));
-      if (last[targetId]) {
-        await after(ep, pj, targetId, last[targetId], identity);
-        if (fingerprint && ['filled', 'awaiting_user', 'scheduled', 'published'].includes(getTask(ep.id, targetId)?.state)) {
-          recordVideoFingerprint(db, fingerprint, target.id, ep.id, videoRel);
-          recordDouyinRun(db, target.id);
-        }
-        const t = getTask(ep.id, targetId);
-        if (t && ['awaiting_user', 'scheduled', 'published'].includes(t.state)) {
-          await notify(`${t.state === 'awaiting_user' ? '👉' : '✅'} ${ep.name}\n${nameOf(targetId)}：${STATE_CN[t.state]}${t.detail ? `，${t.detail}` : ''}${t.url ? `\n${t.url}` : ''}`);
-        }
+      const last = await executeSingleTargetBatch(ep, pj, targetId, target, { identity });
+      if (last[targetId] && fingerprint && ['filled', 'awaiting_user', 'scheduled', 'published'].includes(getTask(ep.id, targetId)?.state)) {
+        recordVideoFingerprint(db, fingerprint, target.id, ep.id, videoRel);
+        recordDouyinRun(db, target.id);
       }
       return last;
     });
@@ -685,168 +669,8 @@ async function doctor(explicitIds = null) {
   return bad;
 }
 
-async function douyinCli() {
-  const sub = args[1] || 'list';
-  if (sub === 'list') {
-    const targets = douyinAccountsOf(config).filter(a => !a.removed);
-    if (args.includes('--json')) {
-      console.log(JSON.stringify(targets.map(a => {
-        const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
-        const idRow = getDouyinIdentity(db, tid);
-        return {
-          id: a.id, targetId: tid, name: a.name, nickname: a.nickname, uid: a.uid || idRow?.uid || '',
-          verifiedNickname: idRow?.nickname || getMeta(`loginNick:${tid}`) || '',
-          loginState: getMeta(`login:${tid}`) || 'unchecked',
-          loginReason: getMeta(`loginReason:${tid}`) || '',
-          enabled: a.enabled, chromePort: a.chromePort, chromeProfile: a.chromeProfile,
-          ccbagAccount: a.ccbagAccount, note: a.note,
-        };
-      }), null, 2));
-      return;
-    }
-    if (!targets.length) {
-      console.log('还没有单独配置多抖音号（当前走默认单号模式）。用 `hub douyin import-ccbag` 导入本机账号，或 `hub douyin add <id> <名称>` 添加。');
-      return;
-    }
-    for (const a of targets) {
-      const tid = a.id === 'default' ? 'douyin' : `douyin@${a.id}`;
-      const idRow = getDouyinIdentity(db, tid);
-      const st = getMeta(`login:${tid}`) === 'ok' ? '已登录' : getMeta(`login:${tid}`) === 'out' ? '未登录' : '未检查';
-      const verified = idRow?.nickname ? ` 实测昵称:${idRow.nickname}` : '';
-      const expect = a.nickname ? ` 期望昵称:${a.nickname}` : '';
-      const cc = a.ccbagAccount ? ` [CCBagB:${a.ccbagAccount}]` : '';
-      console.log(`${a.enabled ? '●' : '○'} ${tid}\t${a.name}${expect}${verified}\t状态:${st}\t端口:${a.chromePort}\t目录:${a.chromeProfile}${cc}${a.note ? `\t备注:${a.note}` : ''}`);
-    }
-    return;
-  }
-  if (sub === 'add') {
-    const id = args[2], name = args[3];
-    if (!id || !name) throw Object.assign(new Error('用法：hub douyin add <账号id> <显示名> [--nickname 期望昵称] [--note 备注]'), { quiet: true });
-    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name: aname, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name: aname, nickname, uid, note, ccbagAccount, enabled }));
-    if (current.some(a => a.id === id)) throw Object.assign(new Error(`抖音账号 ${id} 已存在`), { quiet: true });
-    current.push({ id, name, nickname: opt('--nickname') || '', uid: opt('--uid') || '', note: opt('--note') || '', ccbagAccount: opt('--ccbag') || '', enabled: true });
-    saveDouyinAccounts({ action: 'replace', douyinAccounts: current });
-    const added = douyinAccountsOf(config).find(a => a.id === id);
-    console.log(`已添加抖音账号：${id === 'default' ? 'douyin' : 'douyin@' + id}（${added.name}，端口 ${added.chromePort}，目录 ${added.chromeProfile}）`);
-    return;
-  }
-  if (sub === 'update') {
-    const id = args[2];
-    if (!id) throw Object.assign(new Error('用法：hub douyin update <账号id> [--name 名称] [--nickname 期望昵称] [--note 备注] [--uid UID] [--enable|--disable]'), { quiet: true });
-    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }));
-    const row = current.find(a => a.id === id);
-    if (!row) throw Object.assign(new Error(`找不到抖音账号：${id}`), { quiet: true });
-    if (opt('--name') !== null) row.name = opt('--name');
-    if (opt('--nickname') !== null) row.nickname = opt('--nickname');
-    if (opt('--note') !== null) row.note = opt('--note');
-    if (opt('--uid') !== null) row.uid = opt('--uid');
-    if (args.includes('--enable')) row.enabled = true;
-    if (args.includes('--disable')) row.enabled = false;
-    saveDouyinAccounts({ action: 'replace', douyinAccounts: current });
-    console.log(`已更新抖音账号：${id}（${row.name}，启用：${row.enabled ? '是' : '否'}）`);
-    return;
-  }
-  if (sub === 'remove') {
-    const id = args[2];
-    if (!id) throw Object.assign(new Error('用法：hub douyin remove <账号id>'), { quiet: true });
-    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }));
-    if (!current.some(a => a.id === id)) throw Object.assign(new Error(`找不到抖音账号：${id}`), { quiet: true });
-    saveDouyinAccounts({ action: 'replace', douyinAccounts: current.filter(a => a.id !== id) });
-    console.log(`已移除抖音账号：${id}（资料夹与端口分配已保留，重新添加同 ID 会复用）`);
-    return;
-  }
-  if (sub === 'import-ccbag') {
-    const customPath = args[2] && !args[2].startsWith('--') ? args[2] : undefined;
-    const res = syncDouyinFromCcbag(customPath);
-    console.log(`已从 CCBagB 导入抖音号清单：新增 ${res.added.length} 个（${res.added.join('、') || '无'}），更新 ${res.updated.length} 个，当前共 ${res.douyinAccounts.length} 个抖音账号`);
-    return;
-  }
-  if (sub === 'login') {
-    const target = resolveDouyinTarget(config, args[2]);
-    await drv.openTargetLogin(target, [LOGIN_PAGES.douyin], { force: args.includes('--force') });
-    console.log(`已在 CCBagB「${shimAccount(target)}」号里为 ${target.name} 打开登录页，请扫码登录后运行：node src/hub.mjs douyin doctor ${target.accountId}`);
-    return;
-  }
-  if (sub === 'doctor') {
-    const targets = args[2] && !args[2].startsWith('--') ? [resolveDouyinTarget(config, args[2]).id] : douyinTargets(config).map(t => t.id);
-    await doctor(targets);
-    return;
-  }
-  throw Object.assign(new Error('用法：hub douyin <list|add|update|remove|import-ccbag|login|doctor>'), { quiet: true });
-}
-
-async function groupCli() {
-  const sub = args[1] || 'list';
-  if (sub === 'list') {
-    const list = groupsOf(config).filter(g => !g.removed);
-    if (args.includes('--json')) {
-      console.log(JSON.stringify(list, null, 2));
-      return;
-    }
-    if (!list.length) {
-      console.log('还没有配置矩阵分组。用 `hub group add <id> <名称> --topic 定位 --provision` 一键新建。');
-      return;
-    }
-    for (const g of list) {
-      const slots = Object.entries(g.accounts).map(([p, acc]) => `${nameOf(acc === 'default' ? p : `${p}@${acc}`)}`).join(' + ');
-      console.log(`${g.enabled ? '●' : '○'} ${g.id}\t${g.name}${g.topic ? ` [${g.topic}]` : ''}\t${slots}${g.note ? `\t备注:${g.note}` : ''}`);
-    }
-    return;
-  }
-  if (sub === 'add') {
-    const id = args[2], name = args[3];
-    if (!id || !name) throw Object.assign(new Error('用法：hub group add <分组id> <名称> [--topic 内容定位] [--douyin 账号] [--xhs 账号] [--bilibili 账号] [--provision]'), { quiet: true });
-    const topic = opt('--topic') || '', note = opt('--note') || '';
-    if (args.includes('--provision')) {
-      provisionGroupAndSave({ id, name, topic, note, enabled: true });
-      console.log(`已一键创建矩阵分组「${name}」（${id}）及独立抖音/小红书/B站账号`);
-      return;
-    }
-    const current = groupsOf(config).filter(g => !g.removed).map(({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }) => ({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }));
-    if (current.some(g => g.id === id)) throw Object.assign(new Error(`矩阵分组 ${id} 已存在`), { quiet: true });
-    const accounts = {};
-    if (opt('--douyin')) accounts.douyin = opt('--douyin');
-    if (opt('--xhs')) accounts.xhs = opt('--xhs');
-    if (opt('--bilibili')) accounts.bilibili = opt('--bilibili');
-    current.push({ id, name, topic, note, enabled: true, accounts });
-    saveGroups({ action: 'replace', groups: current });
-    console.log(`已添加矩阵分组：${id}（${name}）`);
-    return;
-  }
-  if (sub === 'remove') {
-    const id = args[2];
-    if (!id) throw Object.assign(new Error('用法：hub group remove <分组id>'), { quiet: true });
-    const current = groupsOf(config).filter(g => !g.removed).map(({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }) => ({ id: gid, name: gname, topic: gtopic, note: gnote, channels, topics, enabled, accounts }));
-    if (!current.some(g => g.id === id)) throw Object.assign(new Error(`找不到矩阵分组：${id}`), { quiet: true });
-    saveGroups({ action: 'replace', groups: current.filter(g => g.id !== id) });
-    console.log(`已移除矩阵分组：${id}`);
-    return;
-  }
-  if (sub === 'doctor') {
-    const tids = groupTargetIds(config, args[2]);
-    if (!tids.length) {
-      console.log(`分组「${resolveGroup(config, args[2]).name}」没有开启的平台，跳过体检`);
-      return;
-    }
-    await doctor(tids);
-    return;
-  }
-  if (sub === 'login') {
-    const force = args.includes('--force');
-    const tids = groupTargetIds(config, args[2]);
-    if (!tids.length) throw new Error(`分组「${resolveGroup(config, args[2]).name}」没有开启的平台`);
-    const std = tids.filter(id => !isDouyinTarget(id) && !isIsolatedTarget(id) && !hasCcbagAccount(id));
-    const iso = tids.filter(id => isDouyinTarget(id) || isIsolatedTarget(id) || hasCcbagAccount(id));
-    if (std.length) await drv.openDefaultLogin(std.map(i => LOGIN_PAGES[baseOf(i)]), { force });
-    for (const id of iso) {
-      const target = isDouyinTarget(id) ? resolveDouyinTarget(config, id) : getTarget(config, id);
-      await drv.openTargetLogin(target, [LOGIN_PAGES[baseOf(id)]], { force });
-      console.log(`${target.name}：已在 CCBagB「${shimAccount(target)}」号里打开登录页`);
-    }
-    return;
-  }
-  throw Object.assign(new Error('用法：hub group <list|add|remove|login|doctor>'), { quiet: true });
-}
+const douyinCli = () => runDouyinCli({ args, opt, loginPage: LOGIN_PAGES.douyin, shimAccount, doctor });
+const groupCli = () => runGroupCli({ args, opt, nameOf, loginPages: LOGIN_PAGES, baseOf, isIsolatedTarget, hasCcbagAccount, shimAccount, doctor });
 
 // NAS 没挂上就试着挂一次（用钥匙串里存的密码），返回是否可读
 async function ensureNas() {

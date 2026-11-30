@@ -1,0 +1,83 @@
+// Bothouse 桥配置读取、management token 解析与只读 JSON 工具
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const HOME = os.homedir();
+
+/** 安全读取 JSON 文件，读取或解析失败返回 fallback。 */
+export function readJsonFile(file, fallback = null) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch { return fallback; }
+}
+
+/** 解析 z家 网关与 Bothouse 桥路径及基础配置。 */
+export function bridgeConfigOf(config = {}) {
+  const g = config.gateway || {};
+  const bridgeHome = g.bridgeHome || path.join(HOME, '.cc-connect-maomao');
+  return {
+    bridgeHome,
+    bridgeConfig: g.bridgeConfig || path.join(bridgeHome, 'config.toml'),
+    bridgeData: g.bridgeData || path.join(bridgeHome, 'data'),
+    management: g.management || 'http://127.0.0.1:9820',
+    nezha: g.nezha || 'ws://127.0.0.1:8008/api/v1/ws/server',
+    nezhaUrl: g.nezhaUrl || '',
+    bothouseUrl: g.bothouseUrl || '',
+    inspirationUrl: g.inspirationUrl || '', // 灵感收藏箱（本机 Karakeep）的网址
+    macName: g.macName || 'Mac mini',
+    win: g.win === false ? null : {
+      host: (g.win || {}).host || '100.97.84.11',
+      user: (g.win || {}).user || 'zxy',
+      name: (g.win || {}).name || 'Win3060 笔记本',
+    }, // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
+    colabHomes: g.colabHomes || [HOME, path.join(HOME, '.colab-acct2-home')],
+    boardFile: g.boardFile || path.join(bridgeHome, 'team', 'board.jsonl'), // 桥的任务板（BOARD_DIR）
+  };
+}
+
+/** 从 Bothouse config.toml 的 [management] 段读取管理端口和 Bearer token；文件不存在返回 null。 */
+export function readBridgeManagement(config = {}) {
+  const g = config.gateway || {};
+  const cfg = bridgeConfigOf(config);
+  try {
+    const t = fs.readFileSync(cfg.bridgeConfig, 'utf8');
+    const sec = t.split(/^\[management\]\s*$/m)[1] || '';
+    const block = sec.split(/^\[/m)[0] || '';
+    const token = (block.match(/^\s*token\s*=\s*"([^"]*)"/m) || [])[1] || '';
+    const port = (block.match(/^\s*port\s*=\s*(\d+)/m) || [])[1] || '9820';
+    return { url: (g.management || `http://127.0.0.1:${port}`).replace(/\/+$/, ''), token };
+  } catch {
+    return null;
+  }
+}
+
+/** 仅读取管理接口 token 字符串（文件不存在返回空串）。 */
+export function bridgeToken(bridgeConfigFile) {
+  try {
+    const t = fs.readFileSync(bridgeConfigFile, 'utf8');
+    const sec = t.split(/^\[management\]\s*$/m)[1] || '';
+    return ((sec.split(/^\[/m)[0]).match(/^\s*token\s*=\s*"([^"]*)"/m) || [])[1] || '';
+  } catch {
+    return '';
+  }
+}
+
+/** 请求 Bothouse 桥管理 JSON 接口（自动附带 Bearer token 与超时）。 */
+export async function fetchBridgeJson(config = {}, endpoint, { timeoutMs = 6000, fetchFn = fetch, token, baseUrl } = {}) {
+  const info = readBridgeManagement(config);
+  const urlBase = (baseUrl || info?.url || bridgeConfigOf(config).management).replace(/\/+$/, '');
+  const tok = token ?? info?.token ?? '';
+  try {
+    const r = await fetchFn(`${urlBase}${endpoint}`, {
+      headers: tok ? { authorization: 'Bearer ' + tok } : {},
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const data = await r.json().catch(() => null);
+    if (!r.ok || !data) {
+      return { ok: false, status: r.status, data, error: data?.error || ('HTTP ' + r.status) };
+    }
+    return { ok: true, status: r.status, data, error: '' };
+  } catch (e) {
+    return { ok: false, status: 0, data: null, error: e.message };
+  }
+}

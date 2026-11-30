@@ -8,10 +8,10 @@ import { execFile } from 'node:child_process';
 import { episodes, getTasks, getMeta, setMeta } from './db.mjs';
 import { ROOT as CCBAG_ROOT, accountsTable } from './ccbag.mjs';
 import { notifyDiscord } from './discord.mjs';
+import { readJsonFile } from './bridge-client.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args, opts = {}) => new Promise((ok) => execFile(cmd, args, { timeout: 20000, ...opts }, (e, out) => ok(e ? null : String(out))));   // 来源：实测 colab usage 3.6 秒、sqlite3 读一个资料夹不到 0.1 秒，留余量
-const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const DAY = 864e5;   // 来源：沿用 traffic-alerts.mjs DAY_MS，一整天的毫秒数
 const hm = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
@@ -224,7 +224,7 @@ export async function spendData(homes, now = Date.now(), opts = {}) {
 // ---- 片子做到哪了 ----
 const QUEUE_STATE = path.join(HOME, '.cc-connect-maomao', 'data', 'colab-team-queue', 'state.json');   // colab-team-queue 技能写的共享状态
 export function progressData({ queueFile = QUEUE_STATE } = {}) {
-  const q = readJSON(queueFile);
+  const q = readJsonFile(queueFile);
   const tasks = q ? Object.values(q.tasks || {}) : null;
   const colabQueue = tasks && tasks.filter(t => t && !['done', 'failed', 'cancelled', 'canceled'].includes(t.status))
     .map(t => ({ id: t.task_id, title: t.title, status: t.status, owner: t.owner || '', since: t.started_at || t.created_at || '' }));

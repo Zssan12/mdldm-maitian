@@ -10,28 +10,10 @@ import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-s
 import { serviceHealth } from './service-health.mjs';
 import { todoData, spendData, progressData, closedLoginKeys } from './gateway-cards.mjs';
 import { resolveRoleQuotas, readCachedRoleQuota } from './role-quota.mjs';
+import { bridgeConfigOf, bridgeToken, fetchBridgeJson, readJsonFile } from './bridge-client.mjs';
 
 const HOME = os.homedir();
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：本机命令，memory_pressure/df 实测不到 1 秒
-const readJSON = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
-
-function cfgOf(config) {
-  const g = config.gateway || {};
-  const bridgeHome = g.bridgeHome || path.join(HOME, '.cc-connect-maomao');
-  return {
-    bridgeConfig: g.bridgeConfig || path.join(bridgeHome, 'config.toml'),
-    bridgeData: g.bridgeData || path.join(bridgeHome, 'data'),
-    management: g.management || 'http://127.0.0.1:9820',
-    nezha: g.nezha || 'ws://127.0.0.1:8008/api/v1/ws/server',
-    nezhaUrl: g.nezhaUrl || '',
-    bothouseUrl: g.bothouseUrl || '',
-    inspirationUrl: g.inspirationUrl || '',   // 灵感收藏箱（本机 Karakeep）的网址
-    macName: g.macName || 'Mac mini',
-    win: g.win === false ? null : { host: (g.win || {}).host || '100.97.84.11', user: (g.win || {}).user || 'zxy', name: (g.win || {}).name || 'Win3060 笔记本' },   // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
-    colabHomes: g.colabHomes || [HOME, path.join(HOME, '.colab-acct2-home')],
-    boardFile: g.boardFile || path.join(bridgeHome, 'team', 'board.jsonl'),   // 桥的任务板（BOARD_DIR）
-  };
-}
 
 // ---- 本机 ----
 async function macStat(macName) {
@@ -69,7 +51,7 @@ function colabCards(homes) {
   const dir = path.join(HOME, '.colab-watchdog', 'state'), cards = [];
   for (const h of homes) {
     const tag = path.basename(h);
-    const st = readJSON(path.join(dir, `${tag}.json`)) || {};
+    const st = readJsonFile(path.join(dir, `${tag}.json`), {});
     let log = []; try { log = fs.readFileSync(path.join(dir, `${tag}.log`), 'utf8').trim().split('\n').slice(-200); } catch {}   // 来源：每卡每 5 分钟一行，200 行够找到每张卡最近一行
     for (const [ep, s] of Object.entries(st)) {
       if (!s || typeof s !== 'object') continue;
@@ -121,9 +103,6 @@ async function nezhaServers(url) {
 }
 
 // ---- 角色：桥的管理接口 /roles（忙闲、在做什么、额度窗口）+ 冷却文件 + 最近活动 ----
-function bridgeToken(file) {
-  try { const t = fs.readFileSync(file, 'utf8'); const sec = t.split(/^\[management\]\s*$/m)[1] || ''; return ((sec.split(/^\[/m)[0]).match(/^\s*token\s*=\s*"([^"]*)"/m) || [])[1] || ''; } catch { return ''; }
-}
 function lastActivity(dataDir) {
   const f = path.join(dataDir, 'events.jsonl'), out = {};
   try {
@@ -138,17 +117,14 @@ function lastActivity(dataDir) {
 }
 async function roles(c, opts = {}) {
   const tok = bridgeToken(c.bridgeConfig);
-  let list = null, err = '';
-  try {
-    const r = await fetch(c.management + '/api/v1/roles', { headers: tok ? { authorization: 'Bearer ' + tok } : {}, signal: AbortSignal.timeout(6000) });   // 来源：本机回环接口，实测一秒内返回
-    const j = await r.json(); list = j?.data?.roles || null; if (!list) err = j?.error || ('HTTP ' + r.status);
-  } catch (e) { err = e.message; }
-  if (!list) return { error: '桥的管理接口没连上：' + err, roles: [] };
+  const res = await fetchBridgeJson({}, '/api/v1/roles', { baseUrl: c.management, token: tok, timeoutMs: 6000 });
+  const list = res.data?.data?.roles || null;
+  if (!list) return { error: '桥的管理接口没连上：' + (res.error || ('HTTP ' + res.status)), roles: [] };
   const act = lastActivity(c.bridgeData), now = Date.now();
   const quotaByRole = await resolveRoleQuotas(list, { bridgeConfig: c.bridgeConfig, bridgeData: c.bridgeData, now, waitAll: !!opts.waitQuota });
   return {
     roles: list.map(r => {
-      const cool = readJSON(path.join(c.bridgeData, 'quota-cooling', r.name + '.json')) || {};
+      const cool = readJsonFile(path.join(c.bridgeData, 'quota-cooling', r.name + '.json'), {});
       const until = Date.parse(cool.cooling_until || '');
       const q = quotaByRole[r.name] || { windows: [], quotaStatus: 'unsupported', quotaCachedAt: '', quotaStale: false, quotaError: '', quotaFailStreak: 0 };
       const cooling = Number.isFinite(until) && until > now ? cool.cooling_until : '';
@@ -184,7 +160,7 @@ export async function gatewayData(config, extra = {}) {
     return { ...CACHE.v, roles: freshRoles, museJobs };
   }
   if (PENDING) return PENDING;
-  const c = cfgOf(config);
+  const c = bridgeConfigOf(config);
   PENDING = (async () => {
     const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c, { waitQuota: !!extra.waitQuota }), serviceHealth(config),
       config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes).catch(e => ({ error: e.message }))]);
@@ -197,7 +173,7 @@ export async function gatewayData(config, extra = {}) {
 
 // 「打开 bothouse」：已登录 z家 的人点了才拼上桥的口令跳过去（bothouse 网页 /login?token= 自动登录），口令不进页面
 export function bothouseJump(config) {
-  const c = cfgOf(config);
+  const c = bridgeConfigOf(config);
   if (!c.bothouseUrl) return '';
   const tok = bridgeToken(c.bridgeConfig);
   return c.bothouseUrl.replace(/\/$/, '') + (tok ? '/login?token=' + encodeURIComponent(tok) : '/');
