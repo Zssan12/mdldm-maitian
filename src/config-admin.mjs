@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { accountsOf } from './targets.mjs';
-import { douyinAccountsOf, planCcbagImport, slugifyAccountName } from './douyin-accounts.mjs';
+import { douyinAccountsOf, planCcbagImport, slugifyAccountName, normalizeDouyinDailyCap, normalizeDouyinQuietHours } from './douyin-accounts.mjs';
 import { xhsAccountsOf } from './xhs-accounts.mjs';
 import { groupsOf, planGroupProvision, normalizeGroupAccountRef, normalizeGroupRuleList, normalizeDisabledPlatforms, MATRIX_ALL_PLATFORMS } from './groups.mjs';
 import { ROOT as CCBAG_ROOT, ensureCcbagAccount } from './ccbag.mjs';
@@ -157,15 +157,15 @@ export function saveBilibiliAccounts(body) {
 
 // ---------- 抖音多账号 ----------
 export function douyinAccountView(cfg = config) {
-  return douyinAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, uid, note, ccbagAccount, enabled }) => ({
-    id, name, nickname, uid, note, ccbagAccount, enabled,
+  return douyinAccountsOf(cfg).filter(a => !a.removed).map(({ id, name, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }) => ({
+    id, name, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled,
   }));
 }
 
 export function replaceDouyinAccounts(cfg, body) {
   return replaceAccountEntries(cfg, body, {
     listKey: 'douyinAccounts',
-    fields: ['id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'enabled'],
+    fields: ['id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'dailyCap', 'quietHours', 'enabled'],
     ErrorClass: InvalidDouyinAccounts,
     formatError: '抖音账号设置格式无效',
     oldListError: '现有抖音账号设置无效，请检查 config.json',
@@ -175,17 +175,26 @@ export function replaceDouyinAccounts(cfg, body) {
       if (a.uid !== undefined && typeof a.uid !== 'string') throw new InvalidDouyinAccounts('抖音账号 UID 无效');
       if (a.note !== undefined && typeof a.note !== 'string') throw new InvalidDouyinAccounts('抖音账号备注无效');
       if (a.ccbagAccount !== undefined && typeof a.ccbagAccount !== 'string') throw new InvalidDouyinAccounts('CCBagB 绑定名无效');
+      try {
+        if (a.dailyCap !== undefined) normalizeDouyinDailyCap(a.dailyCap);
+        if (a.quietHours !== undefined) normalizeDouyinQuietHours(a.quietHours);
+      } catch (e) { throw new InvalidDouyinAccounts(e.message); }
     },
-    buildRow: (a, prev) => ({
-      ...prev,
-      id: a.id.trim(),
-      name: a.name.trim(),
-      nickname: (a.nickname ?? prev.nickname ?? '').trim(),
-      uid: (a.uid ?? prev.uid ?? '').trim(),
-      note: (a.note ?? prev.note ?? '').trim(),
-      ccbagAccount: (a.ccbagAccount ?? prev.ccbagAccount ?? '').trim(),
-      enabled: a.enabled,
-    }),
+    buildRow: (a, prev) => {
+      const row = {
+        ...prev,
+        id: a.id.trim(),
+        name: a.name.trim(),
+        nickname: (a.nickname ?? prev.nickname ?? '').trim(),
+        uid: (a.uid ?? prev.uid ?? '').trim(),
+        note: (a.note ?? prev.note ?? '').trim(),
+        ccbagAccount: (a.ccbagAccount ?? prev.ccbagAccount ?? '').trim(),
+        enabled: a.enabled,
+      };
+      if (a.dailyCap !== undefined) row.dailyCap = normalizeDouyinDailyCap(a.dailyCap);
+      if (a.quietHours !== undefined) row.quietHours = normalizeDouyinQuietHours(a.quietHours);
+      return row;
+    },
     validateList: douyinAccountsOf,
   });
 }
@@ -217,7 +226,7 @@ function bindMissingCcbagAccounts(cfg, accounts, cfgPath) {
 }
 
 export function addDouyinAccount(body) {
-  const fields = ['action', 'id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'enabled'];
+  const fields = ['action', 'id', 'name', 'nickname', 'uid', 'note', 'ccbagAccount', 'dailyCap', 'quietHours', 'enabled'];
   if (!isObject(body) || Object.keys(body).some(k => !fields.includes(k))) {
     throw new InvalidDouyinAccounts('新增抖音账号参数格式无效');
   }
@@ -228,6 +237,10 @@ export function addDouyinAccount(body) {
   if (body.note !== undefined && typeof body.note !== 'string') throw new InvalidDouyinAccounts('抖音账号备注无效');
   if (body.ccbagAccount !== undefined && typeof body.ccbagAccount !== 'string') throw new InvalidDouyinAccounts('CCBagB 绑定名无效');
   if (body.enabled !== undefined && typeof body.enabled !== 'boolean') throw new InvalidDouyinAccounts('抖音账号启用状态无效');
+  try {
+    if (body.dailyCap !== undefined) normalizeDouyinDailyCap(body.dailyCap);
+    if (body.quietHours !== undefined) normalizeDouyinQuietHours(body.quietHours);
+  } catch (e) { throw new InvalidDouyinAccounts(e.message); }
 
   return updateConfigOnDisk(
     (disk, cfgPath) => {
@@ -249,6 +262,8 @@ export function addDouyinAccount(body) {
         uid: (body.uid ?? prev.uid ?? '').trim(),
         note: (body.note ?? prev.note ?? '').trim(),
         ccbagAccount: (body.ccbagAccount ?? prev.ccbagAccount ?? '').trim(),
+        ...(body.dailyCap !== undefined ? { dailyCap: normalizeDouyinDailyCap(body.dailyCap) } : {}),
+        ...(body.quietHours !== undefined ? { quietHours: normalizeDouyinQuietHours(body.quietHours) } : {}),
         enabled: body.enabled !== false,
       };
       delete row.removed;

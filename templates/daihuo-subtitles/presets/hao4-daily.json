@@ -1,0 +1,28 @@
+{
+  "lines": [
+    "厨房重油污擦十遍都不掉，试试这张湿巾",
+    "加厚珍珠纹，一张顶三张用",
+    "自带去油因子，一擦直接干干净净",
+    "九块九整整两大包，闭眼囤就对了"
+  ],
+  "durs": [2.4, 2.4, 2.3, 2.6],
+  "headerText": "DAILY · 日常好物",
+  "headerSegments": 2,
+  "signText": "毛小宅 · 居家实测",
+  "noteText": "加厚耐拉 · 破损包赔",
+  "aiNotice": "该视频为AI配音 非本人发声",
+  "accentColor": "#F2B544",
+  "hookAt": 0,
+  "emph": "试试这张湿巾",
+  "emphs": [null, "一张顶普通纸三张", "一擦直接干干净净", "九块九整整两大包"],
+  "tags": [
+    null,
+    ["加厚珍珠纹", "加大尺寸"],
+    ["温和去油不伤手"],
+    ["9.9元两大包"]
+  ],
+  "noteAt": 1,
+  "signAt": 1,
+  "labels": false,
+  "previewBackdrop": "linear-gradient(160deg, #5b4a3a 0%, #8b735b 48%, #3c3026 100%)"
+}

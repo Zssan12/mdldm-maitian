@@ -1,0 +1,28 @@
+{
+  "lines": [
+    "家里猫砂一铲就散？换这款混合砂试试",
+    "三秒快速结团，铲起来整块不粘底",
+    "食品级豆腐渣原料，粉尘少不呛鼻",
+    "养猫家庭按箱囤，省心又省钱"
+  ],
+  "durs": [2.4, 2.4, 2.3, 2.6],
+  "headerText": "PET · 养宠日常",
+  "headerSegments": 2,
+  "signText": "芝麻橘子 · 养宠严选",
+  "noteText": "天然原料 · 实拍实测",
+  "aiNotice": "内容由AI生成",
+  "accentColor": "#F2B544",
+  "hookAt": 0,
+  "emph": "混合砂试试",
+  "emphs": [null, "整块不粘底", "粉尘少不呛鼻", "省心又省钱"],
+  "tags": [
+    null,
+    ["3秒结团", "不粘盆底"],
+    ["低尘除臭"],
+    ["适口实测推荐"]
+  ],
+  "noteAt": 1,
+  "signAt": 1,
+  "labels": false,
+  "previewBackdrop": "linear-gradient(160deg, #354745 0%, #5c7570 50%, #273331 100%)"
+}

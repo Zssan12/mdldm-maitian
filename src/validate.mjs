@@ -21,6 +21,44 @@ const BUILTIN_PLATFORMS = {
 };
 
 const builtinLen = (s) => [...String(s || '')].length;
+export const DOUYIN_PRODUCT_SHORT_TITLE_MAX = 10; // 来源：抖音创作者后台「请输入商品短标题」弹窗上限 10 字，见方案 4.3 节
+const DOUYIN_PRODUCT_HOSTS_RE = /(\.|^)(jinritemai|douyin|iesdouyin)\.com$/i;
+
+export function validateDouyinExtras(id, p, errors, warnings) {
+  if (!p || typeof p !== 'object') return;
+  if (p.declareAi !== undefined && typeof p.declareAi !== 'boolean') {
+    errors.push(`抖音（${id}）：declareAi 必须为布尔值`);
+  }
+  if (p.product === undefined) return;
+  if (!p.product || typeof p.product !== 'object' || Array.isArray(p.product)) {
+    errors.push(`抖音（${id}）：product 配置格式无效`);
+    return;
+  }
+  const link = String(p.product.link || '').trim();
+  if (!link) {
+    errors.push(`抖音（${id}）：商品链接不能为空`);
+  } else {
+    let parsed = null;
+    try { parsed = new URL(link); } catch {}
+    if (!parsed || !['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname) {
+      errors.push(`抖音（${id}）：商品链接格式无效（${link}）`);
+    } else if (!DOUYIN_PRODUCT_HOSTS_RE.test(parsed.hostname)) {
+      warnings.push(`抖音（${id}）：商品链接域名 ${parsed.hostname} 非常见精选联盟/抖音域名，请确认后台可挂载`);
+    }
+  }
+  const shortTitle = String(p.product.shortTitle || '').trim();
+  const shortLen = builtinLen(shortTitle);
+  if (!shortLen) {
+    errors.push(`抖音（${id}）：商品短标题不能为空`);
+  } else if (shortLen > DOUYIN_PRODUCT_SHORT_TITLE_MAX) {
+    errors.push(`抖音（${id}）：商品短标题超长（${shortLen}/${DOUYIN_PRODUCT_SHORT_TITLE_MAX}）`);
+  }
+  if (p.product.declareAi !== undefined && typeof p.product.declareAi !== 'boolean') {
+    errors.push(`抖音（${id}）：product.declareAi 必须为布尔值`);
+  } else if (p.product.declareAi === false) {
+    warnings.push(`抖音（${id}）：商品带货未开启 AI 自主声明（若含 AI 配音或 AI 画面，按合规要求须开启）`);
+  }
+}
 
 function builtinValidate(bundle, files) {
   const errors = [], warnings = [];
@@ -121,9 +159,11 @@ export async function validateBundle(b, files, dir = null) {
   }
 
   // 防同片多抖音号分发：同一工程里多个未跳过的抖音账号指向同一个视频文件时报错
+  // 同时校验抖音带货商品挂车字段（链接、<=10 字短标题、AI 声明布尔值）
   const activeDouyinEntries = Object.entries(b.platforms || {}).filter(([id, p]) => isDouyinTarget(id) && p && !p.skip);
   const videoOwners = new Map();
   for (const [id, p] of activeDouyinEntries) {
+    validateDouyinExtras(id, p, errors, warnings);
     const v = p.video || b.video;
     if (!v) continue;
     if (videoOwners.has(v)) {

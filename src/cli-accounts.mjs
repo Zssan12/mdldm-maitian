@@ -24,7 +24,7 @@ export async function runDouyinCli({ args, opt, loginPage, shimAccount, doctor }
           loginState: getMeta(`login:${tid}`) || 'unchecked',
           loginReason: getMeta(`loginReason:${tid}`) || '',
           enabled: a.enabled, chromePort: a.chromePort, chromeProfile: a.chromeProfile,
-          ccbagAccount: a.ccbagAccount, note: a.note,
+          ccbagAccount: a.ccbagAccount, dailyCap: a.dailyCap, quietHours: a.quietHours, note: a.note,
         };
       }), null, 2));
       return;
@@ -47,9 +47,19 @@ export async function runDouyinCli({ args, opt, loginPage, shimAccount, doctor }
   if (sub === 'add') {
     const id = args[2], name = args[3];
     if (!id || !name) throw Object.assign(new Error('用法：hub douyin add <账号id> <显示名> [--nickname 期望昵称] [--note 备注]'), { quiet: true });
-    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name: aname, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name: aname, nickname, uid, note, ccbagAccount, enabled }));
+    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name: aname, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }) => ({ id: aid, name: aname, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }));
     if (current.some(a => a.id === id)) throw Object.assign(new Error(`抖音账号 ${id} 已存在`), { quiet: true });
-    current.push({ id, name, nickname: opt('--nickname') || '', uid: opt('--uid') || '', note: opt('--note') || '', ccbagAccount: opt('--ccbag') || '', enabled: true });
+    current.push({
+      id,
+      name,
+      nickname: opt('--nickname') || '',
+      uid: opt('--uid') || '',
+      note: opt('--note') || '',
+      ccbagAccount: opt('--ccbag') || '',
+      ...(opt('--daily-cap') !== null ? { dailyCap: Number(opt('--daily-cap')) } : {}),
+      ...(opt('--quiet-hours') !== null ? { quietHours: opt('--quiet-hours') } : {}),
+      enabled: true,
+    });
     saveDouyinAccounts({ action: 'replace', douyinAccounts: current });
     const added = douyinAccountsOf(config).find(a => a.id === id);
     console.log(`已添加抖音账号：${id === 'default' ? 'douyin' : 'douyin@' + id}（${added.name}，端口 ${added.chromePort}，目录 ${added.chromeProfile}）`);
@@ -57,14 +67,16 @@ export async function runDouyinCli({ args, opt, loginPage, shimAccount, doctor }
   }
   if (sub === 'update') {
     const id = args[2];
-    if (!id) throw Object.assign(new Error('用法：hub douyin update <账号id> [--name 名称] [--nickname 期望昵称] [--note 备注] [--uid UID] [--enable|--disable]'), { quiet: true });
-    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }));
+    if (!id) throw Object.assign(new Error('用法：hub douyin update <账号id> [--name 名称] [--nickname 期望昵称] [--note 备注] [--uid UID] [--daily-cap 条数] [--quiet-hours HH:MM-HH:MM|none] [--enable|--disable]'), { quiet: true });
+    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }));
     const row = current.find(a => a.id === id);
     if (!row) throw Object.assign(new Error(`找不到抖音账号：${id}`), { quiet: true });
     if (opt('--name') !== null) row.name = opt('--name');
     if (opt('--nickname') !== null) row.nickname = opt('--nickname');
     if (opt('--note') !== null) row.note = opt('--note');
     if (opt('--uid') !== null) row.uid = opt('--uid');
+    if (opt('--daily-cap') !== null) row.dailyCap = Number(opt('--daily-cap'));
+    if (opt('--quiet-hours') !== null) row.quietHours = opt('--quiet-hours');
     if (args.includes('--enable')) row.enabled = true;
     if (args.includes('--disable')) row.enabled = false;
     saveDouyinAccounts({ action: 'replace', douyinAccounts: current });
@@ -74,7 +86,7 @@ export async function runDouyinCli({ args, opt, loginPage, shimAccount, doctor }
   if (sub === 'remove') {
     const id = args[2];
     if (!id) throw Object.assign(new Error('用法：hub douyin remove <账号id>'), { quiet: true });
-    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, enabled }));
+    const current = douyinAccountsOf(config).filter(a => !a.removed).map(({ id: aid, name, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }) => ({ id: aid, name, nickname, uid, note, ccbagAccount, dailyCap, quietHours, enabled }));
     if (!current.some(a => a.id === id)) throw Object.assign(new Error(`找不到抖音账号：${id}`), { quiet: true });
     saveDouyinAccounts({ action: 'replace', douyinAccounts: current.filter(a => a.id !== id) });
     console.log(`已移除抖音账号：${id}（资料夹与端口分配已保留，重新添加同 ID 会复用）`);

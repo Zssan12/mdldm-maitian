@@ -14,19 +14,70 @@ import {
 
 const FINGERPRINT_CHUNK_BYTES = 65536; // 来源：64KB 头尾采样兼顾大视频计算速度与唯一性
 const DEFAULT_LOCK_TTL_MS = 30 * 60000; // 串行锁最长占用 30 分钟，防止异常中断死锁
+export const DEFAULT_DOUYIN_DAILY_CAP = 2; // 来源：用户 2026-11-30 要求保护毛小宅账号，方案 4.3 节建议起步 dailyCap 为 2 条/号/天
+export const DEFAULT_DOUYIN_QUIET_HOURS = '00:00-07:00'; // 来源：方案 4.3 节与 humanized-social-publisher safety 默认静默时段 00:00–07:00
+const BEIJING_TZ_OFFSET_HOURS = 8; // 来源：麦田 publish.mjs 与 hub.mjs 统一使用北京时间 +08:00
+const MINUTES_PER_DAY = 1440; // 来源：24 小时 × 60 分钟
+const MANAGE_API_PAGE_SIZE = 20; // 来源：异常复核仅需核对最近作品，20 条足够覆盖当前期
+const MANAGE_BODY_HINT_LEN = 16; // 来源：沿用 humanized-social-publisher _find_verified_post_on_manage 正文前缀比对 16 字
+
+const QUIET_HOURS_RE = /^([01]\d|2[0-3]):([0-5]\d)\s*[-–~]\s*([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function normalizeDouyinDailyCap(raw, fallback = DEFAULT_DOUYIN_DAILY_CAP) {
+  if (raw === undefined) return fallback;
+  if (raw === null || raw === false || raw === '') return null;
+  const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
+  if (!Number.isInteger(n) || n < 0) throw new Error('抖音账号每日上限 dailyCap 必须为非负整数');
+  return n;
+}
+
+export function parseQuietHours(spec) {
+  if (spec === undefined) spec = DEFAULT_DOUYIN_QUIET_HOURS;
+  if (spec === null || spec === false) return null;
+  if (typeof spec === 'object' && !Array.isArray(spec)) {
+    const s = Number(spec.start), e = Number(spec.end);
+    if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || s > 23 || e < 0 || e > 23) {
+      throw new Error('抖音静默时段 quietHours 对象格式无效');
+    }
+    return { startMin: s * 60, endMin: e * 60, label: `${String(s).padStart(2, '0')}:00-${String(e).padStart(2, '0')}:00` };
+  }
+  const s = String(spec).trim();
+  if (!s || /^(none|off|false|关闭|无)$/i.test(s)) return null;
+  const m = s.match(QUIET_HOURS_RE);
+  if (!m) throw new Error(`抖音静默时段 quietHours 格式无效（应为 HH:MM-HH:MM，如 00:00-07:00）：${s}`);
+  const startMin = Number(m[1]) * 60 + Number(m[2]);
+  const endMin = Number(m[3]) * 60 + Number(m[4]);
+  return {
+    startMin,
+    endMin,
+    label: `${m[1]}:${m[2]}-${m[3]}:${m[4]}`,
+  };
+}
+
+export function normalizeDouyinQuietHours(raw, fallback = DEFAULT_DOUYIN_QUIET_HOURS) {
+  if (raw === undefined) return fallback;
+  const parsed = parseQuietHours(raw);
+  return parsed ? parsed.label : '';
+}
 
 export const isDouyinTarget = (id) => id === 'douyin' || String(id || '').startsWith('douyin@');
 export const douyinAccountIdOf = (targetId) => targetId === 'douyin' ? 'default' : (String(targetId || '').startsWith('douyin@') ? String(targetId).slice(7) : null);
 export const douyinTargetId = (accountId) => accountId === 'default' ? 'douyin' : `douyin@${accountId}`;
 
 export function douyinAccountsOf(cfg = {}) {
+  const defaultCap = normalizeDouyinDailyCap(cfg.douyinDailyCap, DEFAULT_DOUYIN_DAILY_CAP);
+  const defaultQuiet = normalizeDouyinQuietHours(cfg.douyinQuietHours, DEFAULT_DOUYIN_QUIET_HOURS);
   return normalizeSocialAccounts(cfg, cfg.douyinAccounts, {
     platform: 'douyin',
     label: '抖音',
     suffix: 'douyin',
     hasUid: true,
     hasCcbag: true,
-  });
+  }).map(a => ({
+    ...a,
+    dailyCap: normalizeDouyinDailyCap(a.dailyCap, defaultCap),
+    quietHours: normalizeDouyinQuietHours(a.quietHours, defaultQuiet),
+  }));
 }
 
 export function groupDisabledTargetIds(cfg = {}) {
@@ -59,6 +110,8 @@ export function douyinTargets(cfg = {}) {
   const accounts = douyinAccountsOf(cfg);
   const defaultPort = cfg.chromePort || 9333;
   const defaultProfile = homePath(cfg.chromeProfile || '~/publish-hub/chrome-profile');
+  const defaultCap = normalizeDouyinDailyCap(cfg.douyinDailyCap, DEFAULT_DOUYIN_DAILY_CAP);
+  const defaultQuiet = normalizeDouyinQuietHours(cfg.douyinQuietHours, DEFAULT_DOUYIN_QUIET_HOURS);
   if (!accounts.length) {
     return groupOff.has('douyin') ? [] : [{
       id: 'douyin',
@@ -69,6 +122,8 @@ export function douyinTargets(cfg = {}) {
       uid: '',
       note: '',
       ccbagAccount: '',
+      dailyCap: defaultCap,
+      quietHours: defaultQuiet,
       chromePort: defaultPort,
       chromeProfile: defaultProfile,
       isLegacy: true,
@@ -84,6 +139,8 @@ export function douyinTargets(cfg = {}) {
     uid: a.uid,
     note: a.note,
     ccbagAccount: a.ccbagAccount,
+    dailyCap: a.dailyCap,
+    quietHours: a.quietHours,
     chromePort: a.chromePort,
     chromeProfile: a.chromeProfile,
     isLegacy: false,
@@ -230,6 +287,14 @@ export function initDouyinTables(db) {
       target_id TEXT,
       until INTEGER
     );
+    CREATE TABLE IF NOT EXISTS douyin_daily_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      target_id TEXT NOT NULL,
+      episode_id TEXT NOT NULL DEFAULT '',
+      day TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_douyin_daily_runs_target_day ON douyin_daily_runs(target_id, day);
   `);
 }
 
@@ -316,6 +381,192 @@ export function recordDouyinRun(db, targetId, now = Date.now()) {
   const up = db.prepare('INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value');
   up.run('douyin:lastRunAt', String(now));
   up.run('douyin:lastTarget', String(targetId));
+}
+
+export function localDayKey(nowMs = Date.now(), tzOffsetHours = BEIJING_TZ_OFFSET_HOURS) {
+  return new Date(nowMs + tzOffsetHours * 3600000).toISOString().slice(0, 10);
+}
+
+export function countDouyinDailyRuns(db, targetId, day = localDayKey()) {
+  const row = db.prepare('SELECT COUNT(*) AS c FROM douyin_daily_runs WHERE target_id=? AND day=?').get(targetId, day);
+  return Number(row?.c || 0);
+}
+
+export function recordDouyinDailyRun(db, targetId, episodeId = '', nowMs = Date.now(), tzOffsetHours = BEIJING_TZ_OFFSET_HOURS) {
+  const day = localDayKey(nowMs, tzOffsetHours);
+  const ep = String(episodeId || '');
+  if (ep) {
+    const existing = db.prepare('SELECT id FROM douyin_daily_runs WHERE target_id=? AND episode_id=? AND day=? LIMIT 1').get(targetId, ep, day);
+    if (existing) return existing.id;
+  }
+  const r = db.prepare('INSERT INTO douyin_daily_runs (target_id, episode_id, day, created_at) VALUES (?,?,?,?)')
+    .run(targetId, ep, day, new Date(nowMs).toISOString());
+  return Number(r.lastInsertRowid);
+}
+
+export function checkDouyinDailyCap(db, target, nowMs = Date.now(), tzOffsetHours = BEIJING_TZ_OFFSET_HOURS) {
+  const cap = target?.dailyCap === undefined ? DEFAULT_DOUYIN_DAILY_CAP : target.dailyCap;
+  const day = localDayKey(nowMs, tzOffsetHours);
+  const count = countDouyinDailyRuns(db, target?.id || 'douyin', day);
+  if (cap === null || cap === false) return { ok: true, count, cap: null, day };
+  const limit = Number(cap);
+  if (!Number.isFinite(limit)) return { ok: true, count, cap: null, day };
+  if (count >= limit) {
+    return {
+      ok: false,
+      count,
+      cap: limit,
+      day,
+      reason: `今日（${day}）${target?.name || target?.id} 已达每日发帖上限 ${limit} 条（已跑 ${count} 条），为保护账号已拦截`,
+    };
+  }
+  return { ok: true, count, cap: limit, day };
+}
+
+export function checkDouyinQuietHours(target, nowMs = Date.now(), tzOffsetHours = BEIJING_TZ_OFFSET_HOURS) {
+  const spec = target?.quietHours === undefined ? DEFAULT_DOUYIN_QUIET_HOURS : target.quietHours;
+  const parsed = parseQuietHours(spec);
+  if (!parsed) return { ok: true, quietHours: '' };
+  const d = new Date(nowMs + tzOffsetHours * 3600000);
+  const curMin = d.getUTCHours() * 60 + d.getUTCMinutes();
+  const hhmm = `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  const { startMin, endMin, label } = parsed;
+  const inQuiet = startMin === endMin
+    ? false
+    : startMin < endMin
+      ? (curMin >= startMin && curMin < endMin)
+      : (curMin >= startMin || curMin < endMin);
+  if (inQuiet) {
+    return {
+      ok: false,
+      quietHours: label,
+      currentTime: hhmm,
+      reason: `当前时间（${hhmm}）处于账号静默时段 ${label}，为保护账号不触发抖音发布操作`,
+    };
+  }
+  return { ok: true, quietHours: label, currentTime: hhmm };
+}
+
+const normDraftText = (s) => String(s || '').replace(/\s+/g, '').trim();
+const DOUYIN_TITLE_MAX = 30; // 来源：validate.mjs 与抖音创作者后台标题上限 30 字
+
+// 草稿续跑前校验页面标题与当前任务一致，防串稿（借鉴 humanized-social-publisher _resume_matching_draft）
+export function verifyDouyinDraftTitle({ actualTitle = '', actualBody = '', expectedTitle = '', expectedBody = '', hasDraftPrompt = false } = {}) {
+  const gotTitle = String(actualTitle || '').trim();
+  const expTitleFull = String(expectedTitle || '').trim();
+  const expTitleClipped = [...expTitleFull].slice(0, DOUYIN_TITLE_MAX).join('').trim();
+  const gotBodyNorm = normDraftText(actualBody);
+  const expBodyNorm = normDraftText(expectedBody);
+  const bodyHint = expBodyNorm.slice(0, MANAGE_BODY_HINT_LEN);
+
+  if (gotTitle) {
+    const matchTitle = normDraftText(gotTitle) === normDraftText(expTitleFull)
+      || (expTitleClipped && normDraftText(gotTitle) === normDraftText(expTitleClipped));
+    if (!matchTitle) {
+      return {
+        ok: false,
+        reason: `检测到抖音页面草稿标题「${gotTitle}」与当前任务「${expTitleFull || '(无标题)'}」不一致，为防串稿已中止，请先在网页清理草稿后再试`,
+      };
+    }
+  } else if (hasDraftPrompt && expTitleFull) {
+    return {
+      ok: false,
+      reason: `检测到抖音存在未发布草稿但未读到页面标题，无法核对是否与当前任务「${expTitleFull}」一致，已中止防止串稿`,
+    };
+  }
+
+  if (gotBodyNorm && bodyHint && !gotBodyNorm.includes(bodyHint)) {
+    return {
+      ok: false,
+      reason: '检测到抖音页面已有正文草稿与当前任务正文不一致，为防串稿已中止，请先清理草稿后再试',
+    };
+  }
+  return { ok: true };
+}
+
+// 从作品管理接口数据或页面文本匹配当前视频是否已发出/进审核/已定时，防止超时后盲目重传
+export function findMatchingDouyinWork(items = [], { title = '', body = '' } = {}) {
+  const cleanTitle = normDraftText(title);
+  const clippedTitle = normDraftText([...String(title || '').trim()].slice(0, DOUYIN_TITLE_MAX).join(''));
+  const bodyHint = normDraftText(body).slice(0, MANAGE_BODY_HINT_LEN);
+  if (!cleanTitle && !bodyHint) return null;
+
+  for (const item of items || []) {
+    if (!item || item.status?.is_delete) continue;
+    const itemTitle = normDraftText(item.item_title || '');
+    const itemDesc = normDraftText(item.desc || '');
+    const titleMatched = cleanTitle && (
+      (itemTitle && (itemTitle === cleanTitle || itemTitle === clippedTitle || itemTitle.includes(clippedTitle)))
+      || (itemDesc && (itemDesc.startsWith(cleanTitle) || itemDesc.startsWith(clippedTitle)))
+    );
+    const bodyMatched = bodyHint && itemDesc.includes(bodyHint);
+    if (!titleMatched && !bodyMatched) continue;
+    const awemeId = item.aweme_id ? String(item.aweme_id) : '';
+    const status = item.status?.in_reviewing
+      ? '审核中'
+      : item.status?.is_private
+        ? '仅自己可见'
+        : '已发布';
+    return {
+      found: true,
+      awemeId,
+      status,
+      url: awemeId ? `https://www.douyin.com/video/${awemeId}` : '',
+      title: String(item.item_title || item.desc || '').trim(),
+    };
+  }
+  return null;
+}
+
+export function assessDouyinManageText(text = '', { title = '', body = '' } = {}) {
+  const s = String(text || '');
+  if (!s.trim()) return { checked: false, reason: '作品管理页内容为空' };
+  if (/扫码登录|登录后查看|请先登录/.test(s)) return { checked: false, reason: '抖音未登录或登录已过期' };
+  if (/为保护账号安全|页面暂时无法打开|拖动滑块/.test(s)) return { checked: false, reason: '作品管理页触发安全验证' };
+  const cleanTitle = String(title || '').trim();
+  const clippedTitle = [...cleanTitle].slice(0, DOUYIN_TITLE_MAX).join('').trim();
+  const needle = clippedTitle || cleanTitle;
+  const idx = needle ? s.indexOf(needle) : -1;
+  if (idx >= 0) {
+    const ctx = s.slice(idx, idx + 600);
+    const stateMatch = ctx.match(/已发布|审核中|定时发布中/);
+    if (stateMatch) {
+      return { checked: true, found: true, status: stateMatch[0], title: needle, url: '', context: ctx.slice(0, 200) };
+    }
+    const hint = normDraftText(body).slice(0, MANAGE_BODY_HINT_LEN);
+    if (!hint || normDraftText(ctx).includes(hint)) {
+      return { checked: true, found: true, status: '状态待确认', title: needle, url: '', context: ctx.slice(0, 200) };
+    }
+  }
+  if (/作品管理|暂无作品|共\s*\d+\s*(?:条|个)/.test(s)) {
+    return { checked: true, found: false };
+  }
+  return { checked: false, reason: '未确认是否到达抖音作品管理页' };
+}
+
+// 异常/超时后只读核对抖音作品管理页确认是否已经发出，绝不盲目重复上传
+export async function checkDouyinManageForExisting(drv, { title = '', body = '' } = {}) {
+  return drv.withTab('https://creator.douyin.com/creator-micro/content/manage', async (tabId) => {
+    const apiRes = await drv.evaluate(tabId, `(async () => {
+      try {
+        const r = await fetch('/janus/douyin/creator/pc/work_list?status=0&count=${MANAGE_API_PAGE_SIZE}&max_cursor=0&scene=star_atlas&device_platform=android&aid=1128', { credentials: 'include', signal: AbortSignal.timeout(15000) });
+        const data = await r.json().catch(() => null);
+        return { ok: r.ok, status: r.status, body: data, text: (document.body && document.body.innerText) || '' };
+      } catch (e) {
+        return { ok: false, error: e.message || '请求失败', text: (document.body && document.body.innerText) || '' };
+      }
+    })()`, 20000);
+
+    if (apiRes?.body?.status_code === 0 && Array.isArray(apiRes.body.aweme_list)) {
+      const hit = findMatchingDouyinWork(apiRes.body.aweme_list, { title, body });
+      if (hit) return { checked: true, ...hit };
+      return { checked: true, found: false };
+    }
+    if (apiRes?.body?.status_code === 8 || apiRes?.body?.status_code === 401) {
+      return { checked: false, reason: '抖音未登录或登录已过期' };
+    }
+    return assessDouyinManageText(apiRes?.text || '', { title, body });
+  }, { wait: 4000 });
 }
 
 // 校验抖音页面当前登录账号身份（防发错号 / 防串号采集）

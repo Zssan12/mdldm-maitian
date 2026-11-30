@@ -39,7 +39,9 @@ import {
   computeVideoFingerprint, checkDuplicateVideo, recordVideoFingerprint,
   acquireDouyinLock, releaseDouyinLock, checkDouyinCooldown, recordDouyinRun,
   verifyDouyinAccountIdentity, readDouyinPageIdentity, serializeDouyinBatches,
+  checkDouyinDailyCap, recordDouyinDailyRun, checkDouyinQuietHours, checkDouyinManageForExisting,
 } from './douyin-accounts.mjs';
+import { fillDouyinCartAndDeclare, verifyDouyinUploadDraft } from './douyin-cart.mjs';
 import { xhsTargets, isXhsTarget } from './xhs-accounts.mjs';
 import { getTarget, getTargets } from './targets.mjs';
 import { activeGroups, resolveGroup, groupTargetIds, applyGroupToPlatforms } from './groups.mjs';
@@ -163,10 +165,52 @@ async function runBatch(ep, pj, batch) {
   return last;
 }
 
-// 单个抖音账号隔离执行：串行锁 → 冷却检查 → 跨号同片指纹防重 → 切入该号隔离浏览器 → 强制核对页面昵称 → 填写并停在待人工点发布
+// 单个抖音账号隔离执行：静默时段 → 每日上限 → 冷却检查 → 跨号同片指纹防重 → 串行锁 → 核对身份/管理页防重发 → 填写挂车与声明并停在待人工点发布
+async function reconcileDouyinAfterError(ep, targetId, entry, errMsg) {
+  let manage;
+  try {
+    manage = await checkDouyinManageForExisting(drv, { title: entry?.title || '', body: entry?.body || '' });
+  } catch (re) {
+    manage = { checked: false, reason: re.message };
+  }
+  if (manage?.found) {
+    const state = manage.status === '已发布' ? 'published' : 'scheduled';
+    const msg = `异常复核在作品管理页发现同名作品（${manage.status}），已更新状态，严禁重复上传`;
+    setTask(ep.id, targetId, state, msg, { url: manage.url || undefined });
+    log(ep.id, targetId, 'manage-reconcile-found', `${manage.status} ${manage.url || ''}`);
+    await notify(`⚠️ ${ep.name}\n${nameOf(targetId)}：${msg}${manage.url ? `\n${manage.url}` : ''}`);
+    return { reconciled: true, found: true };
+  }
+  if (manage?.checked) {
+    const msg = `${errMsg}（已只读核对作品管理页确认未发出，可排查后重试）`;
+    setTask(ep.id, targetId, 'failed', msg);
+    log(ep.id, targetId, 'manage-reconcile-clear', msg);
+    return { reconciled: true, found: false };
+  }
+  const msg = `${errMsg}（未能核对作品管理页：${manage?.reason || '未知原因'}，严禁盲目重传，请人工登录作品管理页确认）`;
+  setTask(ep.id, targetId, 'failed', msg);
+  log(ep.id, targetId, 'manage-reconcile-error', msg);
+  await notify(`⚠️ ${ep.name}\n${nameOf(targetId)}：${msg}`);
+  return { reconciled: false, found: false };
+}
+
 async function runDouyinTarget(ep, pj, targetId, { allowDuplicate = false, noCooldown = false } = {}) {
   const target = resolveDouyinTarget(config, targetId);
   const entry = pj.platforms[targetId];
+  const qh = checkDouyinQuietHours(target);
+  if (!qh.ok) {
+    setTask(ep.id, targetId, 'failed', qh.reason);
+    log(ep.id, targetId, 'guard-quiet-hours', qh.reason);
+    await notify(`🌙 ${ep.name}\n${nameOf(targetId)}：${qh.reason}`);
+    return null;
+  }
+  const dc = checkDouyinDailyCap(db, target);
+  if (!dc.ok) {
+    setTask(ep.id, targetId, 'failed', dc.reason);
+    log(ep.id, targetId, 'guard-daily-cap', dc.reason);
+    await notify(`🛡️ ${ep.name}\n${nameOf(targetId)}：${dc.reason}`);
+    return null;
+  }
   const videoRel = entry?.video || pj.video;
   const videoAbs = videoRel ? path.join(ep.dir, videoRel) : '';
   let fingerprint = '';
@@ -194,6 +238,7 @@ async function runDouyinTarget(ep, pj, targetId, { allowDuplicate = false, noCoo
       return null;
     }
   }
+  const prevTask = getTask(ep.id, targetId);
   const lockOwner = acquireDouyinLock(db, target.id);
   try {
     return await drv.withTargetBrowser(target, async () => {
@@ -208,10 +253,40 @@ async function runDouyinTarget(ep, pj, targetId, { allowDuplicate = false, noCoo
         await notify(`${notLogin ? '🔑' : '❌'} ${ep.name}\n${nameOf(targetId)}：${e.message}`);
         return null;
       }
-      const last = await executeSingleTargetBatch(ep, pj, targetId, target, { identity });
-      if (last[targetId] && fingerprint && ['filled', 'awaiting_user', 'scheduled', 'published'].includes(getTask(ep.id, targetId)?.state)) {
-        recordVideoFingerprint(db, fingerprint, target.id, ep.id, videoRel);
+      if (prevTask?.state === 'failed') {
+        const preManage = await checkDouyinManageForExisting(drv, { title: entry?.title || '', body: entry?.body || '' }).catch(e => ({ checked: false, reason: e.message }));
+        if (preManage?.found) {
+          const state = preManage.status === '已发布' ? 'published' : 'scheduled';
+          const msg = `续跑前在作品管理页发现同名作品（${preManage.status}），已跳过上传防重发`;
+          setTask(ep.id, targetId, state, msg, { url: preManage.url || undefined });
+          log(ep.id, targetId, 'guard-manage-found', msg);
+          await notify(`⚠️ ${ep.name}\n${nameOf(targetId)}：${msg}${preManage.url ? `\n${preManage.url}` : ''}`);
+          return null;
+        }
+        if (!preManage?.checked) {
+          const msg = `上次异常后未能核对作品管理页（${preManage?.reason || '未知原因'}），严禁盲目重传`;
+          setTask(ep.id, targetId, 'failed', msg);
+          log(ep.id, targetId, 'guard-manage-unverified', msg);
+          await notify(`⚠️ ${ep.name}\n${nameOf(targetId)}：${msg}`);
+          return null;
+        }
+      }
+      let last;
+      try {
+        last = await executeSingleTargetBatch(ep, pj, targetId, target, { identity });
+      } catch (e) {
+        await reconcileDouyinAfterError(ep, targetId, entry, `上传或填表异常：${e.message}`);
+        return null;
+      }
+      const finalTask = getTask(ep.id, targetId);
+      if (finalTask?.state === 'failed') {
+        await reconcileDouyinAfterError(ep, targetId, entry, finalTask.detail || '上传或填表失败');
+        return last;
+      }
+      if (last?.[targetId] && ['filled', 'awaiting_user', 'scheduled', 'published'].includes(finalTask?.state)) {
+        if (fingerprint) recordVideoFingerprint(db, fingerprint, target.id, ep.id, videoRel);
         recordDouyinRun(db, target.id);
+        recordDouyinDailyRun(db, target.id, ep.id);
       }
       return last;
     });
@@ -226,16 +301,56 @@ async function after(ep, pj, id, res, douyinIdentity = null) {
   const base = baseOf(id);
   const p = pj.platforms[id];
   if (res.state !== 'filled') return;
-  // 存档：提交前把填好的页面截一张图
-  try { if (base !== 'zsz') { const dir = path.join(ep.dir, '发布档案'); fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${id}.jpg`), await drv.screenshot(res.tabId)); } } catch (e) { log(ep.id, id, 'screenshot-error', e.message); }
-  try {
-    if (base === 'douyin') {
-      const nickTag = douyinIdentity?.nickname ? `（已核对页面昵称「${douyinIdentity.nickname}」）` : '';
+  const saveShot = async () => {
+    try {
+      if (base !== 'zsz') {
+        const dir = path.join(ep.dir, '发布档案');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `${id}.jpg`), await drv.screenshot(res.tabId));
+      }
+    } catch (e) { log(ep.id, id, 'screenshot-error', e.message); }
+  };
+  if (base === 'douyin') {
+    const nickTag = douyinIdentity?.nickname ? `（已核对页面昵称「${douyinIdentity.nickname}」）` : '';
+    try {
+      const hasProductOrAi = Boolean(p?.product?.link) || p?.declareAi !== undefined;
+      const cartRes = hasProductOrAi
+        ? await fillDouyinCartAndDeclare({
+            drv,
+            tabId: res.tabId,
+            product: p.product || null,
+            declareAi: p.declareAi,
+            expectedTitle: p.title || '',
+            expectedBody: p.body || '',
+          })
+        : await verifyDouyinUploadDraft(drv, res.tabId, { title: p?.title || '', body: p?.body || '' });
+      await saveShot();
+      if (!cartRes.ok) {
+        log(ep.id, id, 'cart-or-declare-abort', cartRes.reason);
+        setTask(ep.id, id, 'awaiting_user', `${cartRes.reason}${nickTag}`);
+        await notify(`⚠️ ${ep.name}\n${nameOf(id)}：${cartRes.reason}${nickTag}`);
+        return;
+      }
+      const tags = [];
+      if (cartRes.cartAttached) tags.push(`已挂车「${cartRes.shortTitle}」`);
+      if (cartRes.aiDeclared) tags.push('已勾「内容由AI生成」');
+      const extraTag = tags.length ? `，${tags.join('，')}` : '';
       const got = await douyinTopics(res.tabId).catch(() => []);
-      if (got.length !== (p.topics || []).length) { setTask(ep.id, id, 'awaiting_user', `话题只识别了 ${got.length}/${(p.topics || []).length} 个，发之前请补${nickTag}`); return; }
-      setTask(ep.id, id, 'awaiting_user', (pj.schedule ? '已设定时，核对后点「定时发布」' : '核对后点发布') + nickTag);
+      if (got.length !== (p.topics || []).length) {
+        setTask(ep.id, id, 'awaiting_user', `话题只识别了 ${got.length}/${(p.topics || []).length} 个，发之前请补${extraTag}${nickTag}`);
+        return;
+      }
+      setTask(ep.id, id, 'awaiting_user', (pj.schedule ? '已设定时，核对后点「定时发布」' : '核对后点发布') + extraTag + nickTag);
+      return;
+    } catch (e) {
+      await saveShot();
+      setTask(ep.id, id, 'awaiting_user', `挂车/声明步骤出错（请人工核对）：${e.message}${nickTag}`);
+      await notify(`⚠️ ${ep.name}\n${nameOf(id)} 挂车/声明步骤出错：${e.message}`);
       return;
     }
+  }
+  await saveShot();
+  try {
     if ((config.manual || []).includes(base)) { setTask(ep.id, id, 'awaiting_user', pj.schedule ? '已设定时，核对后点「定时发布」' : '核对后点发布'); return; }
     if (base === 'zsz') {
       const cs = await zszCourses(p.title);

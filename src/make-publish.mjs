@@ -21,6 +21,65 @@ import { validateBundle } from './validate.mjs';
 import { applyGroupToPlatforms } from './groups.mjs';
 import { fetchFinalAssets } from './media-hub-proxy.mjs';
 
+const clean = (s) => s.split('\n').map(l => l.replace(/\s+$/, '')).join('\n').trim();
+
+// 取 **标签：** 后到下一个 **xx：** 之前的内容
+export function field(text, label) {
+  const re = new RegExp(`\\*\\*${label}：\\*\\*[^\\n]*\\n([\\s\\S]*?)(?=\\n\\*\\*[^*\\n]+：\\*\\*|$)`);
+  const m = text.match(re);
+  return m ? clean(m[1]) : null;
+}
+
+// 兼容同行（**标签：** 值）与下一行（**标签：**\n值）两种写法
+export function inlineOrBlockField(text, label) {
+  const m = text.match(new RegExp(`\\*\\*${label}：\\*\\*[ \\t]*([^\\n]*)`));
+  if (!m) return null;
+  const inline = m[1].trim();
+  return inline || field(text, label);
+}
+
+export function parseAiDeclareFlag(raw) {
+  if (raw == null) return undefined;
+  const s = String(raw).trim();
+  if (!s) return undefined;
+  if (/^(是|开启|开|true|yes|1|内容由AI生成|声明|ai)$/i.test(s)) return true;
+  if (/^(否|关闭|关|false|no|0|无)$/i.test(s)) return false;
+  return s;
+}
+
+const hashTags = (line) => (line.match(/#[^\s#]+/g) || []).map(t => t.slice(1));
+// 正文最后一行如果全是 #话题，拆出来
+function splitTopics(body) {
+  const lines = body.split('\n');
+  const last = lines[lines.length - 1].trim();
+  if (last && last.split(/\s+/).every(w => w.startsWith('#'))) return { body: clean(lines.slice(0, -1).join('\n')), topics: hashTags(last) };
+  return { body, topics: [] };
+}
+
+export function extractDouyinSection(bodySec, coversPick = []) {
+  const b = splitTopics(field(bodySec, '正文') || '');
+  const customVideo = inlineOrBlockField(bodySec, '视频');
+  const link = inlineOrBlockField(bodySec, '商品链接') ?? inlineOrBlockField(bodySec, '挂车链接');
+  const shortTitle = inlineOrBlockField(bodySec, '商品短标题') ?? inlineOrBlockField(bodySec, '短标题');
+  const aiRaw = inlineOrBlockField(bodySec, 'AI声明') ?? inlineOrBlockField(bodySec, '自主声明');
+  const aiFlag = parseAiDeclareFlag(aiRaw);
+  const hasProduct = link !== null || shortTitle !== null;
+  const product = hasProduct ? {
+    link: link ?? '',
+    shortTitle: shortTitle ?? '',
+    declareAi: aiFlag !== undefined ? aiFlag : true, // 来源：带货默认开启 AI 自主声明，见方案 4.3 节
+  } : undefined;
+  return {
+    covers: coversPick,
+    ...(customVideo ? { video: customVideo } : {}),
+    title: field(bodySec, '标题'),
+    body: b.body,
+    topics: b.topics,
+    ...(product ? { product } : (aiFlag !== undefined ? { declareAi: aiFlag } : {})),
+  };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
 const args = process.argv.slice(2);
 const opt = (k) => { const i = args.indexOf(k); return i >= 0 ? args.splice(i, 2)[1] : null; };
 const require_ = opt('--require') || process.env.PUBLISH_REQUIRE_TAG || '';   // 每个平台必带的标签（比如账号名），可不填
@@ -32,7 +91,6 @@ const [mdPath, dir] = args;
 if (!mdPath || !dir) { console.error('用法：node src/make-publish.mjs <发布素材.md> <工程目录> [--group 分组id] [--douyin 账号id] [--final 定稿项目] [--require 标签] [--schedule "YYYY-MM-DD HH:mm"]'); process.exit(2); }
 
 const md = readFileSync(mdPath, 'utf8').replace(/\r\n/g, '\n');
-const clean = (s) => s.split('\n').map(l => l.replace(/\s+$/, '')).join('\n').trim();
 
 // 按「## 一、xxx」切节，节名去掉序号
 const sections = {};
@@ -44,20 +102,6 @@ const sec = (name) => {
   const k = Object.keys(sections).find(x => x.startsWith(name));
   return k ? sections[k] : null;
 };
-// 取 **标签：** 后到下一个 **xx：** 之前的内容
-function field(text, label) {
-  const re = new RegExp(`\\*\\*${label}：\\*\\*[^\\n]*\\n([\\s\\S]*?)(?=\\n\\*\\*[^*\\n]+：\\*\\*|$)`);
-  const m = text.match(re);
-  return m ? clean(m[1]) : null;
-}
-const hashTags = (line) => (line.match(/#[^\s#]+/g) || []).map(t => t.slice(1));
-// 正文最后一行如果全是 #话题，拆出来
-function splitTopics(body) {
-  const lines = body.split('\n');
-  const last = lines[lines.length - 1].trim();
-  if (last && last.split(/\s+/).every(w => w.startsWith('#'))) return { body: clean(lines.slice(0, -1).join('\n')), topics: hashTags(last) };
-  return { body, topics: [] };
-}
 
 const header = (k) => { const m = md.match(new RegExp(`^> ${k}：\\s*(.+?)\\s*$`, 'm')); return m ? m[1] : null; };
 const title = (md.match(/^# (.+)$/m) || [])[1] || basename(dir);
@@ -99,14 +143,11 @@ const dyTarget = douyinAccountArg || dyHeaderAccount;
 for (const [k, bodySec] of Object.entries(sections)) {
   const m = k.match(/^抖音@([a-z0-9][a-z0-9_-]{0,47})$/i);
   if (!m) continue;
-  const b = splitTopics(field(bodySec, '正文') || '');
-  const customVideo = field(bodySec, '视频');
-  platforms[`douyin@${m[1].toLowerCase()}`] = { covers: pick('4x3', '3x4'), ...(customVideo ? { video: customVideo } : {}), title: field(bodySec, '标题'), body: b.body, topics: b.topics };
+  platforms[`douyin@${m[1].toLowerCase()}`] = extractDouyinSection(bodySec, pick('4x3', '3x4'));
 }
 if ((s = sections['抖音'] || Object.entries(sections).find(([k]) => k.startsWith('抖音') && !k.startsWith('抖音@'))?.[1])) {
-  const b = splitTopics(field(s, '正文') || '');
   const key = dyTarget && dyTarget !== 'default' ? (dyTarget.startsWith('douyin@') ? dyTarget : `douyin@${dyTarget}`) : 'douyin';
-  platforms[key] = { covers: pick('4x3', '3x4'), title: field(s, '标题'), body: b.body, topics: b.topics };
+  platforms[key] = extractDouyinSection(s, pick('4x3', '3x4'));
 }
 if ((s = sec('视频号'))) { const b = splitTopics(field(s, '描述') || ''); platforms.channels = { covers: pick('4x3', '3x4'), shortTitle: field(s, '短标题'), body: b.body, topics: b.topics }; }
 if ((s = sec('YouTube'))) platforms.youtube = { covers: pick('16x9'), title: field(s, '标题'), desc: field(s, '简介'), tags: (field(s, '标签') || '').split(/[,，]/).map(x => x.trim()).filter(Boolean) };
@@ -179,3 +220,4 @@ warnings.forEach(w => console.log(`⚠️  ${w}`));
 errors.forEach(e => console.log(`❌ ${e}`));
 console.log(errors.length ? `校验未通过：${errors.length} 个问题` : '✅ 校验通过');
 process.exit(errors.length ? 1 : 0);
+}
