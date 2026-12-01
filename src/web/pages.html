@@ -34,6 +34,8 @@ let taBarMetric = 'viewsTotal';
 let taScatterHideTiny = true;
 let taTrendAccount = 'auto';
 let taGrowthTab = 'followers';
+let taRetentionMode = 'matrix';
+let taRetentionHideTiny = true;
 let OFF = new Set(); // 系统页停用的平台（config.disabled，load() 从 health 读）
 const toasted = new Set();
 let doctorPrimed = false;
@@ -294,12 +296,23 @@ function taClampLabel(s, max = 10) {
   return str.length > max ? str.slice(0, max - 1) + '…' : str;
 }
 
+function taRetLine(v) {
+  const bits = [];
+  if (v.bounceRate2s != null) bits.push(`2s跳出 ${(v.bounceRate2s * 100).toFixed(1)}%`);
+  if (v.completionRate5s != null) bits.push(`5s完播 ${(v.completionRate5s * 100).toFixed(1)}%`);
+  if (v.completionRate != null) bits.push(`完播 ${(v.completionRate * 100).toFixed(1)}%`);
+  if (v.avgViewSec != null) bits.push(`均播 ${v.avgViewSec.toFixed(1)}s${v.durationSec ? `/${v.durationSec.toFixed(0)}s` : ''}`);
+  return bits.join(' · ');
+}
+
 function vTaCompareChart(accounts, colors, thresholds) {
   const minRateViews = thresholds?.minRateViews ?? 50;
   const dims = [
     ['viewsTotal', '总播放'],
     ['avgViews', '条均播'],
     ['engagementRate', '互动率'],
+    ['completionRate', '完播率'],
+    ['bounceRate2s', '2s跳出'],
     ['gain7d', '近7天涨粉'],
   ];
   const tabs = `<div class="ta-seg" role="tablist" aria-label="账号对比维度">${dims.map(([k, lab]) => `<button type="button" class="ta-seg-btn${taBarMetric === k ? ' on' : ''}" data-ta-bar="${k}" aria-pressed="${taBarMetric === k}">${lab}</button>`).join('')}</div>`;
@@ -307,13 +320,19 @@ function vTaCompareChart(accounts, colors, thresholds) {
     if (taBarMetric === 'viewsTotal') return a.viewsTotal;
     if (taBarMetric === 'avgViews') return a.avgViews;
     if (taBarMetric === 'engagementRate') return a.engagementRate != null ? a.engagementRate * 100 : null;
+    if (taBarMetric === 'completionRate') return a.avgCompletionRate != null ? a.avgCompletionRate * 100 : null;
+    if (taBarMetric === 'bounceRate2s') return a.avgBounceRate2s != null ? a.avgBounceRate2s * 100 : null;
     return a.gain7d;
   };
+  const isPctMetric = taBarMetric === 'engagementRate' || taBarMetric === 'completionRate' || taBarMetric === 'bounceRate2s';
   const fmtVal = (a, v) => {
     if (v == null) return '暂无';
     if (taBarMetric === 'engagementRate') {
       const tiny = (a.viewsTotal ?? 0) < minRateViews;
       return `${v.toFixed(1)}%${tiny ? ` (${fmt(a.viewsTotal)}播样本)` : ''}`;
+    }
+    if (taBarMetric === 'completionRate' || taBarMetric === 'bounceRate2s') {
+      return `${v.toFixed(1)}% (${a.retentionCount || 0}条)`;
     }
     if (taBarMetric === 'gain7d') return `${v > 0 ? '+' : ''}${fmt(v)}${a.gain7dSpan && a.gain7dSpan < 7 ? ` (${a.gain7dSpan}天)` : ''}`;
     return fmt(v);
@@ -322,7 +341,7 @@ function vTaCompareChart(accounts, colors, thresholds) {
     if (x.v == null && y.v == null) return 0;
     if (x.v == null) return 1;
     if (y.v == null) return -1;
-    return y.v - x.v;
+    return taBarMetric === 'bounceRate2s' ? x.v - y.v : y.v - x.v;
   });
   let body = '';
   if (!rows.length || rows.every(r => r.v == null)) {
@@ -333,7 +352,7 @@ function vTaCompareChart(accounts, colors, thresholds) {
     const pw = W - L - R;
     const nums = rows.map(r => r.v).filter(v => v != null);
     const minV = Math.min(0, ...nums), maxV = Math.max(0, ...nums);
-    const topPos = taNiceTop(Math.max(maxV, Math.abs(minV), taBarMetric === 'engagementRate' ? 2 : 10));
+    const topPos = taNiceTop(Math.max(maxV, Math.abs(minV), isPctMetric ? 2 : 10));
     const hasNeg = minV < 0;
     const scaleMax = hasNeg ? Math.max(maxV, Math.abs(minV), 1) : topPos;
     const zeroX = hasNeg ? L + (Math.abs(minV) / (maxV + Math.abs(minV) || 1)) * pw : L;
@@ -346,7 +365,7 @@ function vTaCompareChart(accounts, colors, thresholds) {
         const tickV = scaleMax * frac;
         const gx = L + pw * frac;
         svg += `<line x1="${gx.toFixed(1)}" x2="${gx.toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--line)" stroke-dasharray="${frac ? '3 3' : '0'}"/>`;
-        svg += `<text x="${gx.toFixed(1)}" y="${H - 4}" text-anchor="${frac === 1 ? 'end' : frac === 0 ? 'start' : 'middle'}" class="ta-ax">${taBarMetric === 'engagementRate' ? `${tickV.toFixed(0)}%` : taShortNum(tickV)}</text>`;
+        svg += `<text x="${gx.toFixed(1)}" y="${H - 4}" text-anchor="${frac === 1 ? 'end' : frac === 0 ? 'start' : 'middle'}" class="ta-ax">${isPctMetric ? `${tickV.toFixed(0)}%` : taShortNum(tickV)}</text>`;
       }
     }
     rows.forEach(({ a, v }, i) => {
@@ -354,7 +373,8 @@ function vTaCompareChart(accounts, colors, thresholds) {
       const barH = 18;
       const col = colors.get(a.id) || 'var(--accent)';
       const isTinyEng = taBarMetric === 'engagementRate' && (a.viewsTotal ?? 0) < minRateViews;
-      const tipText = `${a.name}${a.groupName ? `（${a.groupName}）` : ''}\n总播放 ${fmt(a.viewsTotal)} · 作品 ${fmt(a.videoCount)} 条\n条均 ${a.avgViews != null ? fmt(Math.round(a.avgViews)) : '–'} · 中位 ${a.medianViews != null ? fmt(Math.round(a.medianViews)) : '–'} · 互动 ${a.engagementRate != null ? (a.engagementRate * 100).toFixed(1) + '%' : '–'}\n粉丝 ${a.followers == null ? '–' : fmt(a.followers)}${a.gain7d != null ? `（近${a.gain7dSpan || 7}天 ${taSgn(a.gain7d)}）` : ''}`;
+      const retPart = a.retentionCount > 0 ? `\n留存(${a.retentionCount}条)：2s跳出 ${a.avgBounceRate2s != null ? (a.avgBounceRate2s * 100).toFixed(1) + '%' : '–'} · 完播 ${a.avgCompletionRate != null ? (a.avgCompletionRate * 100).toFixed(1) + '%' : '–'} · 均播 ${a.avgViewSec != null ? a.avgViewSec.toFixed(1) + 's' : '–'}` : '';
+      const tipText = `${a.name}${a.groupName ? `（${a.groupName}）` : ''}\n总播放 ${fmt(a.viewsTotal)} · 作品 ${fmt(a.videoCount)} 条\n条均 ${a.avgViews != null ? fmt(Math.round(a.avgViews)) : '–'} · 中位 ${a.medianViews != null ? fmt(Math.round(a.medianViews)) : '–'} · 互动 ${a.engagementRate != null ? (a.engagementRate * 100).toFixed(1) + '%' : '–'}${retPart}\n粉丝 ${a.followers == null ? '–' : fmt(a.followers)}${a.gain7d != null ? `（近${a.gain7dSpan || 7}天 ${taSgn(a.gain7d)}）` : ''}`;
       svg += `<g class="ta-bar-row" data-tip="${esc(tipText)}">`;
       svg += `<circle cx="10" cy="${cy}" r="4.5" fill="${col}"/>`;
       svg += `<text x="20" y="${cy + 4}" class="ta-ylabel">${esc(taClampLabel(a.name, 9))}</text>`;
@@ -375,7 +395,7 @@ function vTaCompareChart(accounts, colors, thresholds) {
     body = svg;
   }
   return `<div class="panel ta-chart-card">
-    <div class="ta-card-head"><div><h3>账号横向对比</h3><span class="ta-card-sub">悬停看各号播放、互动与粉丝明细</span></div>${tabs}</div>
+    <div class="ta-card-head"><div><h3>账号横向对比</h3><span class="ta-card-sub">悬停看各号播放、互动、留存与粉丝明细</span></div>${tabs}</div>
     <div class="ta-chart-body">${body}</div>
   </div>`;
 }
@@ -458,7 +478,8 @@ function vTaScatterChart(videos, accounts, colors, thresholds) {
       const isHit = v.medianRatio != null && v.medianRatio >= hitRatio;
       const quad = v.views >= medV ? (ePct >= medE ? '🔥 爆款区' : '泛流量曝光') : (ePct >= medE ? '💎 高互动待加热' : '📉 垫底区');
       const ratioNote = v.medianRatio != null ? ` · 本号中位 ${v.medianRatio.toFixed(1)}×` : '';
-      const tipText = `[${v.accountName}] ${v.title}\n播放 ${fmt(v.views)} · 互动率 ${ePct.toFixed(1)}%（赞 ${fmt(v.likes)} · 藏 ${fmt(v.favorites)} · 评 ${fmt(v.comments)} · 转 ${fmt(v.shares)}）\n${(v.publishedAt || '').slice(0, 10) || '日期未知'}${ratioNote} · ${quad}${v.isDrop ? ' ⚠ 掉量' : ''}`;
+      const retNote = taRetLine(v);
+      const tipText = `[${v.accountName}] ${v.title}\n播放 ${fmt(v.views)} · 互动率 ${ePct.toFixed(1)}%（赞 ${fmt(v.likes)} · 藏 ${fmt(v.favorites)} · 评 ${fmt(v.comments)} · 转 ${fmt(v.shares)}）${retNote ? `\n${retNote}` : ''}\n${(v.publishedAt || '').slice(0, 10) || '日期未知'}${ratioNote} · ${quad}${v.isDrop ? ' ⚠ 掉量' : ''}`;
       const r = isHit ? 6.5 : 5;
       const url = safeUrl(v.url);
       const dot = `${v.isDrop ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="8.5" fill="none" stroke="var(--crit)" stroke-width="1.3" stroke-dasharray="2.5 2"/>` : ''}<circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${col}" fill-opacity=".88" stroke="var(--card)" stroke-width="1.5" data-tip="${esc(tipText)}"/>`;
@@ -589,7 +610,8 @@ function vTaTrajectoryChart(videos, accounts, colors, thresholds) {
       const dStr = (v.publishedAt || '').slice(5, 10) || `#${i + 1}`;
       const ratioText = v.medianRatio != null ? `（本号中位 ${(v.medianRatio * 100).toFixed(0)}%）` : '';
       const stateTag = v.isDrop ? '⚠ 低于中位数 30% 掉量' : !v.isMature ? '🌱 不满24h冷启动中' : isHit ? '🔥 超中位 1.5× 爆款' : '正常';
-      const tipText = `${v.title}\n发布：${(v.publishedAt || '').slice(0, 10) || '未知'} · 播放 ${fmt(v.views)} ${ratioText}\n互动率 ${(v.engagementRate * 100).toFixed(1)}% · 状态：${stateTag}`;
+      const retNote = taRetLine(v);
+      const tipText = `${v.title}\n发布：${(v.publishedAt || '').slice(0, 10) || '未知'} · 播放 ${fmt(v.views)} ${ratioText}\n互动率 ${(v.engagementRate * 100).toFixed(1)}%${retNote ? ` · ${retNote}` : ''} · 状态：${stateTag}`;
       const url = safeUrl(v.url);
       let dot = '';
       if (v.isDrop) {
@@ -767,9 +789,143 @@ function vTrafficVideoRank(list, isTop) {
   if (!list || !list.length) return `<div class="empty" style="height:64px">${isTop ? '暂无作品播放数据' : '暂无已过冷启动期的垫底作品'}</div>`;
   return `<div class="ta-list">${list.slice(0, 6).map(v => {
     const ratio = v.medianRatio != null ? (v.medianRatio >= 1 ? `超中位 ${v.medianRatio.toFixed(1)}×` : `中位 ${(v.medianRatio * 100).toFixed(0)}%`) : '';
+    const retNote = taRetLine(v);
     const titleEl = safeUrl(v.url) ? `<a class="ta-row-title" href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : `<span class="ta-row-title">${esc(v.title)}</span>`;
-    return `<div class="ta-row"><div class="ta-row-main">${titleEl}<div class="ta-row-sub">${esc(v.accountName)} · ${esc((v.publishedAt || '').slice(0, 10) || '–')} · 互动 ${(v.engagementRate * 100).toFixed(1)}%（赞 ${fmt(v.likes)} · 藏 ${fmt(v.favorites)} · 评 ${fmt(v.comments)}）</div></div><div class="ta-row-num"><b>${fmt(v.views)} 播</b>${ratio ? `<span class="ta-ratio${isTop ? '' : ' low'}">${esc(ratio)}</span>` : ''}</div></div>`;
+    return `<div class="ta-row"><div class="ta-row-main">${titleEl}<div class="ta-row-sub">${esc(v.accountName)} · ${esc((v.publishedAt || '').slice(0, 10) || '–')} · 互动 ${(v.engagementRate * 100).toFixed(1)}%（赞 ${fmt(v.likes)} · 藏 ${fmt(v.favorites)} · 评 ${fmt(v.comments)}）${retNote ? ` · ${esc(retNote)}` : ''}</div></div><div class="ta-row-num"><b>${fmt(v.views)} 播</b>${ratio ? `<span class="ta-ratio${isTop ? '' : ' low'}">${esc(ratio)}</span>` : ''}</div></div>`;
   }).join('')}</div>`;
+}
+
+function vTaRetentionChart(videos, accounts, colors, thresholds) {
+  const minViews = thresholds?.minRateViews ?? 50;
+  const highBouncePct = Math.round((thresholds?.highBounce2s ?? 0.4) * 100);
+  const weakCompPct = Math.round((thresholds?.weakCompletion ?? 0.08) * 100);
+  const hasRet = (v) => v.bounceRate2s != null || v.completionRate5s != null || v.completionRate != null || v.avgViewSec != null;
+  const allRet = (videos || []).filter(hasRet);
+  const tinyCount = allRet.filter(v => (v.views ?? 0) < minViews).length;
+  const plotted = taRetentionHideTiny ? allRet.filter(v => (v.views ?? 0) >= minViews) : allRet;
+  const tinyBtn = tinyCount
+    ? `<button type="button" class="ta-chip-btn${taRetentionHideTiny ? ' on' : ''}" data-ta-ret-tiny="1" title="点击切换是否显示 <${minViews} 播的极小样本">${taRetentionHideTiny ? `已过滤 &lt;${minViews} 播 (${tinyCount}条)` : `已含 &lt;${minViews} 播样本 (${tinyCount}条)`}</button>`
+    : '';
+  const modeSeg = `<div class="ta-seg" role="tablist" aria-label="留存视图切换">
+    <button type="button" class="ta-seg-btn${taRetentionMode === 'matrix' ? ' on' : ''}" data-ta-ret-mode="matrix" aria-pressed="${taRetentionMode === 'matrix'}">钩子×完播矩阵</button>
+    <button type="button" class="ta-seg-btn${taRetentionMode === 'bars' ? ' on' : ''}" data-ta-ret-mode="bars" aria-pressed="${taRetentionMode === 'bars'}">留存漏斗对比</button>
+  </div>`;
+
+  let body = '';
+  let legend = '';
+  if (!allRet.length) {
+    body = '<div class="empty" style="height:200px">当前分组暂无留存指标（抖音采集中自动顺带读取；小红书与B站为控风控不额外刷详情页）</div>';
+  } else if (!plotted.length) {
+    body = `<div class="empty" style="height:200px;flex-direction:column;gap:8px"><span>当前分组暂无 ≥${minViews} 播的留存样本</span><button type="button" class="btn" data-ta-ret-tiny="1">显示全部 ${allRet.length} 条样本</button></div>`;
+  } else if (taRetentionMode === 'bars') {
+    const items = [...plotted]
+      .sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')) || (b.views ?? 0) - (a.views ?? 0))
+      .slice(0, 10);
+    body = `<div class="ta-ret-bars">${items.map(v => {
+      const col = colors.get(v.platform) || 'var(--accent)';
+      const url = safeUrl(v.url);
+      const b2 = v.bounceRate2s != null ? v.bounceRate2s * 100 : null;
+      const keep2s = b2 != null ? Math.max(0, Math.min(100, 100 - b2)) : 0;
+      const c5 = v.completionRate5s != null ? Math.max(0, Math.min(100, v.completionRate5s * 100)) : 0;
+      const comp = v.completionRate != null ? Math.max(0, Math.min(100, v.completionRate * 100)) : 0;
+      const diag = v.retentionDiagnosis;
+      const badgeCls = diag?.code === 'healthy' || diag?.code === 'mid_strong' ? 'good'
+        : diag?.code === 'strong_hook_mid_drop' ? 'warn'
+        : diag?.code === 'weak_hook_strong_mid' ? 'info'
+        : diag?.code === 'both_weak' || diag?.code === 'mid_weak' ? 'bad' : '';
+      const titleHtml = url
+        ? `<a class="ta-ret-title" href="${url}" target="_blank" rel="noopener"><i class="ta-dot-sw" style="background:${col}"></i><span>${esc(v.title)}</span></a>`
+        : `<span class="ta-ret-title"><i class="ta-dot-sw" style="background:${col}"></i><span>${esc(v.title)}</span></span>`;
+      return `<div class="ta-ret-item">
+        <div class="ta-ret-top">
+          ${titleHtml}
+          <div class="ta-ret-meta">
+            <span>${esc(v.accountName)}</span>
+            <span>${(v.publishedAt || '').slice(5, 10) || '–'}</span>
+            <span>${fmt(v.views)} 播</span>
+            ${diag ? `<span class="ta-ret-badge ${badgeCls}">${esc(diag.label)}</span>` : ''}
+          </div>
+        </div>
+        <div class="ta-funnel-track" title="深绿=完播率 · 中蓝=5s完播率 · 浅蓝=2s留存率(1-2s跳出)">
+          ${b2 != null ? `<div class="ta-funnel-2s" style="width:${keep2s.toFixed(1)}%"></div>` : ''}
+          ${v.completionRate5s != null ? `<div class="ta-funnel-5s" style="width:${c5.toFixed(1)}%"></div>` : ''}
+          ${v.completionRate != null ? `<div class="ta-funnel-full" style="width:${comp.toFixed(1)}%"></div>` : ''}
+        </div>
+        <div class="ta-ret-nums">
+          <span>2s跳出 <b>${b2 != null ? `${b2.toFixed(1)}%` : '–'}</b></span>
+          <span>5s完播 <b>${v.completionRate5s != null ? `${c5.toFixed(1)}%` : '–'}</b></span>
+          <span>完播率 <b>${v.completionRate != null ? `${comp.toFixed(1)}%` : '–'}</b></span>
+          <span>均播 <b>${v.avgViewSec != null ? `${v.avgViewSec.toFixed(1)}s` : '–'}</b>${v.durationSec ? ` / ${v.durationSec.toFixed(0)}s` : ''}</span>
+        </div>
+      </div>`;
+    }).join('')}</div>`;
+    legend = `<div class="ta-legend">
+      <span class="ta-leg-item"><i style="background:var(--accent);opacity:.32"></i>2s留存 (100%-跳出率)</span>
+      <span class="ta-leg-item"><i style="background:var(--accent);opacity:.65"></i>5s完播率</span>
+      <span class="ta-leg-item"><i style="background:var(--good)"></i>全片完播率</span>
+    </div>`;
+  } else {
+    const matrixPts = plotted.filter(v => v.bounceRate2s != null && v.completionRate != null);
+    if (!matrixPts.length) {
+      body = `<div class="empty" style="height:200px;flex-direction:column;gap:8px"><span>当前样本缺少完整 2s 跳出率与完播率成对数据，可切换「留存漏斗对比」查看</span><button type="button" class="btn" data-ta-ret-mode="bars">切到留存漏斗对比</button></div>`;
+    } else {
+      const W = 620, H = 260, L = 44, R = 18, T = 18, B = 38;
+      const pw = W - L - R, ph = H - T - B;
+      const maxB = Math.min(100, taNiceTop(Math.max(60, highBouncePct + 15, ...matrixPts.map(v => v.bounceRate2s * 100 * 1.08))));
+      const maxC = Math.min(100, taNiceTop(Math.max(16, weakCompPct + 6, ...matrixPts.map(v => v.completionRate * 100 * 1.15))));
+      const X = (bPct) => L + (Math.min(bPct, maxB) / (maxB || 1)) * pw;
+      const Y = (cPct) => T + ph - (Math.min(cPct, maxC) / (maxC || 1)) * ph;
+      const qx = X(Math.min(highBouncePct, maxB * 0.9));
+      const qy = Y(Math.min(weakCompPct, maxC * 0.9));
+
+      let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="作品开头钩子与中段完播留存矩阵">`;
+      svg += `<rect x="${L}" y="${T}" width="${Math.max(0, qx - L).toFixed(1)}" height="${Math.max(0, qy - T).toFixed(1)}" fill="var(--good)" fill-opacity=".06"/>`;
+      svg += `<rect x="${qx.toFixed(1)}" y="${T}" width="${Math.max(0, L + pw - qx).toFixed(1)}" height="${Math.max(0, qy - T).toFixed(1)}" fill="var(--accent)" fill-opacity=".05"/>`;
+      svg += `<rect x="${L}" y="${qy.toFixed(1)}" width="${Math.max(0, qx - L).toFixed(1)}" height="${Math.max(0, T + ph - qy).toFixed(1)}" fill="var(--warn)" fill-opacity=".055"/>`;
+      svg += `<rect x="${qx.toFixed(1)}" y="${qy.toFixed(1)}" width="${Math.max(0, L + pw - qx).toFixed(1)}" height="${Math.max(0, T + ph - qy).toFixed(1)}" fill="var(--crit)" fill-opacity=".05"/>`;
+
+      for (const cy of [0, maxC * 0.5, maxC]) {
+        const yy = Y(cy);
+        svg += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="var(--line)"/>`;
+        svg += `<text x="${L - 6}" y="${(yy + 4).toFixed(1)}" text-anchor="end" class="ta-ax">${Math.round(cy)}%</text>`;
+      }
+      for (const [idx, bx] of [0, Math.round(maxB * 0.5), maxB].entries()) {
+        const xx = X(bx);
+        svg += `<line x1="${xx.toFixed(1)}" x2="${xx.toFixed(1)}" y1="${T}" y2="${T + ph}" stroke="var(--line)"/>`;
+        svg += `<text x="${xx.toFixed(1)}" y="${T + ph + 14}" text-anchor="${idx === 0 ? 'start' : idx === 2 ? 'end' : 'middle'}" class="ta-ax">${Math.round(bx)}%</text>`;
+      }
+      svg += `<line x1="${qx.toFixed(1)}" x2="${qx.toFixed(1)}" y1="${T}" y2="${T + ph}" stroke="var(--t3)" stroke-opacity=".55" stroke-dasharray="4 4"/>`;
+      svg += `<line x1="${L}" x2="${W - R}" y1="${qy.toFixed(1)}" y2="${qy.toFixed(1)}" stroke="var(--t3)" stroke-opacity=".55" stroke-dasharray="4 4"/>`;
+      svg += `<text x="${L + 6}" y="${T + 14}" class="ta-qtag good">🔥 钩子强 · 节奏稳</text>`;
+      svg += `<text x="${W - R - 6}" y="${T + 14}" text-anchor="end" class="ta-qtag info">🪝 中段能打 · 改开头前2秒</text>`;
+      svg += `<text x="${L + 6}" y="${T + ph - 6}" class="ta-qtag warn">🎬 开头留人 · 改中段节奏</text>`;
+      svg += `<text x="${W - R - 6}" y="${T + ph - 6}" text-anchor="end" class="ta-qtag bad">⚠ 开头与中段双弱</text>`;
+      svg += `<text x="${W - R}" y="${H - 3}" text-anchor="end" class="ta-ax-note">横轴：2s跳出率（越左越好，基准 ${highBouncePct}%） · 纵轴：完播率（越高越好，基准 ${weakCompPct}%）</text>`;
+
+      matrixPts.forEach(v => {
+        const cx = X(v.bounceRate2s * 100);
+        const cy = Y(v.completionRate * 100);
+        const col = colors.get(v.platform) || 'var(--accent)';
+        const diag = v.retentionDiagnosis?.label ? ` · ${v.retentionDiagnosis.label}` : '';
+        const tipText = `[${v.accountName}] ${v.title}\n播放 ${fmt(v.views)} · ${taRetLine(v)}${diag}\n${(v.publishedAt || '').slice(0, 10) || '日期未知'}`;
+        const url = safeUrl(v.url);
+        const dot = `<circle class="ta-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5.5" fill="${col}" fill-opacity=".88" stroke="var(--card)" stroke-width="1.6" data-tip="${esc(tipText)}"/>`;
+        svg += url ? `<a href="${url}" target="_blank" rel="noopener">${dot}</a>` : dot;
+      });
+      svg += '</svg>';
+      body = svg;
+      const activeAccts = accounts.filter(a => matrixPts.some(v => v.platform === a.id));
+      legend = activeAccts.length ? `<div class="ta-legend">${activeAccts.map(a => `<span class="ta-leg-item"><i style="background:${colors.get(a.id) || 'var(--accent)'}"></i>${esc(a.name)}${a.avgBounceRate2s != null ? ` (${(a.avgBounceRate2s * 100).toFixed(1)}%跳出 / ${a.avgCompletionRate != null ? (a.avgCompletionRate * 100).toFixed(1) + '%完播' : '–'})` : ''}</span>`).join('')}</div>` : '';
+    }
+  }
+
+  return `<div class="panel ta-chart-card ta-chart-wide" id="ta-retention-card">
+    <div class="ta-card-head">
+      <div><h3>作品留存与钩子诊断</h3><span class="ta-card-sub">横看开头钩子（2s跳出越低越好），纵看中段节奏（5s完播 / 完播率 / 均播时长）</span></div>
+      <div class="ta-ret-tools">${tinyBtn}${modeSeg}</div>
+    </div>
+    <div class="ta-chart-body">${body}${legend}</div>
+  </div>`;
 }
 
 function vAccountAnalytics(analytics, fAccounts, history, colors) {
@@ -783,6 +939,7 @@ function vAccountAnalytics(analytics, fAccounts, history, colors) {
     ${vTaScatterChart(chartVideos, analytics.accounts, colors, thresholds)}
     ${vTaTrajectoryChart(chartVideos, analytics.accounts, colors, thresholds)}
     ${vTaGrowthChart(analytics, fAccounts, history, colors)}
+    ${vTaRetentionChart(chartVideos, analytics.accounts, colors, thresholds)}
   </div>`;
 }
 
@@ -833,6 +990,8 @@ function vAccountTraffic() {
       <td class="n">${a?.avgViews == null ? '–' : fmt(Math.round(a.avgViews))}</td>
       <td class="n">${a?.medianViews == null ? '–' : fmt(Math.round(a.medianViews))}</td>
       <td class="n">${a ? fmtRate(a.engagementRate) : '–'}</td>
+      <td class="n">${a ? fmtRate(a.avgBounceRate2s) : '–'}</td>
+      <td class="n">${a ? fmtRate(a.avgCompletionRate) : '–'}</td>
       <td>${when(st.syncedAt) || '未采集'}</td>
       <td role="status" class="${st.error ? 'ta-err-txt' : ''}">${esc(st.error || (st.syncedAt ? '正常' : '未采集'))}</td>
       <td>${direct && ['bilibili', 'douyin', 'xhs'].includes(platform(st.id)) ? button({ type: 'metricsLogin', id: st.id }, '打开登录页') : ''}</td>
@@ -859,14 +1018,14 @@ function vAccountTraffic() {
   </details>` : '';
 
   const accCollapse = `<details class="panel ta-collapse zj-mask-pop" id="ta-det-accounts"${errCount ? ' open' : ''}>
-    <summary><b>账号表现与采集状态明细</b><span>${fStatuses.length} 个账号${errCount ? ` · <em>${errCount} 个采集异常</em>` : ' · 含粉丝/播放汇总与登录入口'}</span></summary>
-    <div class="ta-collapse-body"><div class="tw"><table><thead><tr><th>账号</th><th class="n">粉丝</th><th class="n">近7天</th><th class="n">作品</th><th class="n">总播放</th><th class="n">条均播</th><th class="n">中位播</th><th class="n">互动率</th><th>上次采集</th><th>状态</th><th></th></tr></thead><tbody>${unifiedAccRows}</tbody></table></div></div>
+    <summary><b>账号表现与采集状态明细</b><span>${fStatuses.length} 个账号${errCount ? ` · <em>${errCount} 个采集异常</em>` : ' · 含粉丝/播放/留存汇总与登录入口'}</span></summary>
+    <div class="ta-collapse-body"><div class="tw"><table><thead><tr><th>账号</th><th class="n">粉丝</th><th class="n">近7天</th><th class="n">作品</th><th class="n">总播放</th><th class="n">条均播</th><th class="n">中位播</th><th class="n">互动率</th><th class="n">2s跳出</th><th class="n">完播率</th><th>上次采集</th><th>状态</th><th></th></tr></thead><tbody>${unifiedAccRows}</tbody></table></div></div>
   </details>`;
 
   const videosCollapse = `<details class="panel ta-collapse zj-mask-pop" id="ta-det-videos">
     <summary><b>全部作品明细表</b><span>共 ${fmt(fVideos.length)} 条${pageCount > 1 ? ` · 第 ${trafficPage + 1} / ${pageCount} 页` : ''} · 点击展开</span></summary>
     <div class="ta-collapse-body">
-      <div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}</tr>`).join('') || '<tr><td colspan="8">还没有作品数据。</td></tr>'}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th>作品</th><th>账号</th><th>发布</th><th class="n">播放</th><th class="n">赞</th><th class="n">评论</th><th class="n">收藏</th><th class="n">转发</th><th class="n">2s跳出</th><th class="n">5s完播</th><th class="n">完播率</th><th class="n">均播</th></tr></thead><tbody>${rows.map(v => `<tr><td>${safeUrl(v.url) ? `<a href="${safeUrl(v.url)}" target="_blank" rel="noopener">${esc(v.title)}</a>` : esc(v.title)}</td><td>${esc(name(v.platform))}</td><td>${when(v.publishedAt).split(' ')[0] || '–'}</td>${['views','likes','comments','favorites','shares'].map(k => `<td class="n">${fmt(v[k])}</td>`).join('')}<td class="n">${fmtRate(v.bounceRate2s)}</td><td class="n">${fmtRate(v.completionRate5s)}</td><td class="n">${fmtRate(v.completionRate)}</td><td class="n">${v.avgViewSec == null ? '–' : `${v.avgViewSec.toFixed(1)}s`}</td></tr>`).join('') || '<tr><td colspan="12">还没有作品数据。</td></tr>'}</tbody></table></div>
       ${pageCount > 1 ? `<div class="btns traffic-switch" style="margin-bottom:0"><button type="button" class="btn" data-traffic-page="${trafficPage - 1}" ${trafficPage === 0 ? 'disabled' : ''}>上一页</button><span>${trafficPage + 1} / ${pageCount}</span><button type="button" class="btn" data-traffic-page="${trafficPage + 1}" ${trafficPage === pageCount - 1 ? 'disabled' : ''}>下一页</button></div>` : ''}
     </div>
   </details>`;
@@ -2032,6 +2191,8 @@ document.addEventListener('click', async (e) => {
   const taSc = e.target.closest('[data-ta-scatter-tiny]'); if (taSc) { taScatterHideTiny = !taScatterHideTiny; await render(true); return; }
   const taTr = e.target.closest('[data-ta-trend-acct]'); if (taTr) { taTrendAccount = taTr.dataset.taTrendAcct; await render(true); return; }
   const taGr = e.target.closest('[data-ta-growth-tab]'); if (taGr) { taGrowthTab = taGr.dataset.taGrowthTab; await render(true); return; }
+  const taRm = e.target.closest('[data-ta-ret-mode]'); if (taRm) { taRetentionMode = taRm.dataset.taRetMode; await render(true); return; }
+  const taRt = e.target.closest('[data-ta-ret-tiny]'); if (taRt) { taRetentionHideTiny = !taRetentionHideTiny; await render(true); return; }
   const cu = e.target.closest('[data-copy-url]'); if (cu) { try { await navigator.clipboard.writeText(cu.dataset.copyUrl); toast('已复制网址'); } catch {} return; }
   const ts = e.target.closest('[data-traffic-source]'); if (ts) { trafficSource = ts.dataset.trafficSource; await render(); return; }
   const tp = e.target.closest('[data-traffic-page]'); if (tp) { trafficPage = Math.max(0, Number(tp.dataset.trafficPage) || 0); await render(); const dv = $('#ta-det-videos'); if (dv) dv.open = true; return; }

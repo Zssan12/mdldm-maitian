@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import { CFG } from './feishu.mjs';
 import { db, getMeta, setMeta } from './db.mjs';
 import { accountTargets } from './account-targets.mjs';
-import { syncAccountTraffic } from './account-traffic.mjs';
+import { syncAccountTraffic, getAccountRetentionMap } from './account-traffic.mjs';
 import { collectBilibiliVideos } from './account-bilibili.mjs';
 import { collectDouyinVideos } from './account-douyin.mjs';
 import { collectXhsVideos } from './account-xhs.mjs';
@@ -29,7 +29,8 @@ export async function collectTraffic(skip = []) {
     read: target => drv.withTrafficBrowser(target, async () => {
       if (target.platform === 'douyin') {
         const before = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
-        const rows = await collectors.douyin();
+        const existingRetention = getAccountRetentionMap(db, target.id);
+        const rows = await collectors.douyin({ existingRetention });
         const after = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
         if (before.uid && after.uid && before.uid !== after.uid) throw new Error('抖音登录账号在采集中变更，请重试');
         return { rows, uid: after.uid || before.uid || null };

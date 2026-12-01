@@ -27,9 +27,51 @@ const MIN_DROP_MEDIAN_VIEWS = 20;
 const HISTORY_DAYS = 30;
 // 来源：页面和 AI 提示词展示头尾各 8 条代表样本，信息够全且页面紧凑
 const TOP_BOTTOM_LIMIT = 8;
+// 来源：沿用 2026-11-25 借光账号实测复盘，2 秒跳出率 >=40% 表明前 2 秒钩子流失偏高
+const HIGH_BOUNCE_2S_RATIO = 0.4;
+// 来源：沿用 2026-11-25 借光账号实测复盘对照线，完播率 >=12% 属于有效完播表现
+const GOOD_COMPLETION_RATIO = 0.12;
+// 来源：沿用 2026-11-25 借光账号实测复盘均值（7.3%），低于 8% 表明中段节奏留人不足
+const WEAK_COMPLETION_RATIO = 0.08;
+// 来源：传给 Muse 的近期含留存作品诊断上限 15 条，兼顾覆盖面与上下文聚焦
+const RETENTION_AI_LIMIT = 15;
 
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const interOf = (v) => (v.likes || 0) + (v.comments || 0) + (v.favorites || 0) + (v.shares || 0);
+const hasRetentionData = (v) => [v?.bounceRate2s, v?.completionRate5s, v?.completionRate, v?.avgViewSec].some(x => num(x) != null);
+
+function weightedAvg(items, getVal) {
+  const valid = items.filter(x => num(getVal(x)) != null);
+  if (!valid.length) return null;
+  const withViews = valid.filter(x => num(x.views) > 0);
+  if (withViews.length) {
+    let wSum = 0, vSum = 0;
+    for (const x of withViews) {
+      wSum += x.views;
+      vSum += getVal(x) * x.views;
+    }
+    if (wSum > 0) return vSum / wSum;
+  }
+  return valid.reduce((s, x) => s + getVal(x), 0) / valid.length;
+}
+
+export function diagnoseRetention(v) {
+  const b2 = num(v?.bounceRate2s);
+  const comp = num(v?.completionRate);
+  if (b2 == null && comp == null) return null;
+  if (b2 != null && b2 >= HIGH_BOUNCE_2S_RATIO) {
+    if (comp != null && comp >= GOOD_COMPLETION_RATIO) return { code: 'weak_hook_strong_mid', label: '开头流失·中段能打' };
+    return { code: 'both_weak', label: '开头与中段双弱' };
+  }
+  if (b2 != null) {
+    if (comp != null && comp < WEAK_COMPLETION_RATIO) return { code: 'strong_hook_mid_drop', label: '开头留人·中段流失' };
+    if (comp != null) return { code: 'healthy', label: '钩子与节奏稳健' };
+    return { code: 'hook_ok', label: '前2秒钩子稳' };
+  }
+  if (comp >= GOOD_COMPLETION_RATIO) return { code: 'mid_strong', label: '完播表现佳' };
+  if (comp < WEAK_COMPLETION_RATIO) return { code: 'mid_weak', label: '完播偏低' };
+  return { code: 'mid_ok', label: '完播中等' };
+}
 
 function median(xs) {
   if (!xs.length) return null;
@@ -134,6 +176,15 @@ function computeAccountRow(target, { videos, followerRows, dailyRows, stateRow, 
     ? lastDaily.videos - prevDaily.videos
     : null;
 
+  const retentionVideos = videos.filter(hasRetentionData);
+  const avgBounceRate2s = weightedAvg(retentionVideos, v => v.bounceRate2s);
+  const avgCompletionRate5s = weightedAvg(retentionVideos, v => v.completionRate5s);
+  const avgCompletionRate = weightedAvg(retentionVideos, v => v.completionRate);
+  const avgViewSec = weightedAvg(retentionVideos, v => v.avgViewSec);
+  const avgViewProportion = weightedAvg(retentionVideos, v => v.avgViewProportion);
+  const retentionCollectedAt = retentionVideos.map(v => v.retentionCollectedAt).filter(Boolean).sort().at(-1) || null;
+  const retentionDiagnosis = diagnoseRetention({ bounceRate2s: avgBounceRate2s, completionRate: avgCompletionRate });
+
   return {
     id: target.id,
     platform: target.platform,
@@ -165,6 +216,14 @@ function computeAccountRow(target, { videos, followerRows, dailyRows, stateRow, 
     trendRatio,
     viewsDelta1d,
     videosDelta1d,
+    retentionCount: retentionVideos.length,
+    avgBounceRate2s,
+    avgCompletionRate5s,
+    avgCompletionRate,
+    avgViewSec,
+    avgViewProportion,
+    retentionCollectedAt,
+    retentionDiagnosis,
     syncedAt: stateRow?.syncedAt || null,
     syncError: stateRow?.error || '',
   };
@@ -194,6 +253,7 @@ function enrichVideo(v, accountMap, now) {
     ageHours,
     isMature,
     isDrop,
+    retentionDiagnosis: diagnoseRetention(v),
   };
 }
 
@@ -340,6 +400,21 @@ function buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, s
     });
   }
 
+  // 6. 留存诊断：开头钩子（2s跳出）vs 中段节奏（完播/均播）
+  if (summary.retentionVideoCount > 0) {
+    const diag = diagnoseRetention({ bounceRate2s: summary.avgBounceRate2s, completionRate: summary.avgCompletionRate });
+    const parts = [];
+    if (summary.avgBounceRate2s != null) parts.push(`2s跳出 <b>${(summary.avgBounceRate2s * 100).toFixed(1)}%</b>`);
+    if (summary.avgCompletionRate5s != null) parts.push(`5s完播 <b>${(summary.avgCompletionRate5s * 100).toFixed(1)}%</b>`);
+    if (summary.avgCompletionRate != null) parts.push(`完播率 <b>${(summary.avgCompletionRate * 100).toFixed(1)}%</b>`);
+    if (summary.avgViewSec != null) parts.push(`均播 <b>${summary.avgViewSec.toFixed(1)}s</b>`);
+    insights.push({
+      kind: diag?.code === 'healthy' ? 'k2' : 'k4',
+      tag: '留存',
+      text: `已采 ${summary.retentionVideoCount} 条留存数据（${parts.join(' · ')}）${diag ? `，整体判定为「<b>${escHtml(diag.label)}</b>」` : ''}。`,
+    });
+  }
+
   return insights;
 }
 
@@ -362,6 +437,8 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
         accountCount: 0, videoCount: 0, viewsTotal: 0, likesTotal: 0,
         interactionsTotal: 0, engagementRate: null, followersTotal: 0,
         followersGainTotal: null, followersGainSpan: 0,
+        retentionVideoCount: 0, avgBounceRate2s: null, avgCompletionRate5s: null,
+        avgCompletionRate: null, avgViewSec: null,
       },
       accounts: [],
       groups: [],
@@ -377,12 +454,17 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
         lowVideoRatio: LOW_VIDEO_RATIO,
         hitMedianRatio: HIT_MEDIAN_RATIO,
         matureHours: MATURE_HOURS,
+        highBounce2s: HIGH_BOUNCE_2S_RATIO,
+        weakCompletion: WEAK_COMPLETION_RATIO,
+        goodCompletion: GOOD_COMPLETION_RATIO,
       },
     };
   }
 
   const placeholders = ids.map(() => '?').join(',');
-  const videoRows = db.prepare(`SELECT platform,id,title,url,published_at AS publishedAt,views,likes,comments,favorites,shares,collected_at AS collectedAt
+  const videoRows = db.prepare(`SELECT platform,id,title,url,published_at AS publishedAt,views,likes,comments,favorites,shares,collected_at AS collectedAt,
+    bounce_rate_2s AS bounceRate2s,completion_rate_5s AS completionRate5s,completion_rate AS completionRate,
+    avg_view_sec AS avgViewSec,duration_sec AS durationSec,avg_view_proportion AS avgViewProportion,retention_collected_at AS retentionCollectedAt
     FROM account_videos WHERE active=1 AND platform IN (${placeholders}) ORDER BY published_at DESC,platform,id`).all(...ids);
   const dailyRows = db.prepare(`SELECT day,platform,views,videos FROM account_traffic_daily
     WHERE platform IN (${placeholders}) AND day>=date('now','-${HISTORY_DAYS} day') ORDER BY day,platform`).all(...ids);
@@ -474,6 +556,7 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
   const followersGainTotal = gainList.length ? gainList.reduce((s, a) => s + a.gain7d, 0) : null;
   const followersGainSpan = gainList.length ? Math.max(...gainList.map(a => a.gain7dSpan || 0)) : 0;
 
+  const retentionList = enrichedVideos.filter(hasRetentionData);
   const summary = {
     accountCount: accounts.length,
     videoCount: videoRows.length,
@@ -484,6 +567,11 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
     followersTotal,
     followersGainTotal,
     followersGainSpan,
+    retentionVideoCount: retentionList.length,
+    avgBounceRate2s: weightedAvg(retentionList, v => v.bounceRate2s),
+    avgCompletionRate5s: weightedAvg(retentionList, v => v.completionRate5s),
+    avgCompletionRate: weightedAvg(retentionList, v => v.completionRate),
+    avgViewSec: weightedAvg(retentionList, v => v.avgViewSec),
   };
 
   const insights = buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, summary });
@@ -530,6 +618,9 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
       lowVideoRatio: LOW_VIDEO_RATIO,
       hitMedianRatio: HIT_MEDIAN_RATIO,
       matureHours: MATURE_HOURS,
+      highBounce2s: HIGH_BOUNCE_2S_RATIO,
+      weakCompletion: WEAK_COMPLETION_RATIO,
+      goodCompletion: GOOD_COMPLETION_RATIO,
     },
   };
 }
@@ -539,9 +630,22 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
  */
 export function formatAnalyticsForAi(analytics, { lessonsText = '' } = {}) {
   const pct = (r) => (r == null ? '未知' : `${(r * 100).toFixed(1)}%`);
+  const sec = (n) => (n == null ? '未知' : `${n.toFixed(1)}s`);
+  const retText = (v) => {
+    const bits = [];
+    if (v.bounceRate2s != null) bits.push(`2s跳出 ${pct(v.bounceRate2s)}`);
+    if (v.completionRate5s != null) bits.push(`5s完播 ${pct(v.completionRate5s)}`);
+    if (v.completionRate != null) bits.push(`完播 ${pct(v.completionRate)}`);
+    if (v.avgViewSec != null) bits.push(`均播 ${sec(v.avgViewSec)}${v.durationSec ? `/${sec(v.durationSec)}` : ''}`);
+    if (v.retentionDiagnosis) bits.push(`诊断:${v.retentionDiagnosis.label}`);
+    return bits.length ? `，${bits.join('，')}` : '';
+  };
   const lines = [];
   const s = analytics.summary;
-  lines.push(`【全局汇总】启用账号 ${s.accountCount} 个，在架作品 ${s.videoCount} 条，累计播放 ${s.viewsTotal}，累计互动 ${s.interactionsTotal}（整体互动率 ${pct(s.engagementRate)}），合计粉丝 ${s.followersTotal}${s.followersGainTotal != null ? `（近 ${s.followersGainSpan} 天净增 ${s.followersGainTotal >= 0 ? '+' : ''}${s.followersGainTotal}）` : ''}`);
+  const sRet = s.retentionVideoCount > 0
+    ? `；留存(${s.retentionVideoCount}条)：均2s跳出 ${pct(s.avgBounceRate2s)}，5s完播 ${pct(s.avgCompletionRate5s)}，完播率 ${pct(s.avgCompletionRate)}，均播 ${sec(s.avgViewSec)}`
+    : '';
+  lines.push(`【全局汇总】启用账号 ${s.accountCount} 个，在架作品 ${s.videoCount} 条，累计播放 ${s.viewsTotal}，累计互动 ${s.interactionsTotal}（整体互动率 ${pct(s.engagementRate)}），合计粉丝 ${s.followersTotal}${s.followersGainTotal != null ? `（近 ${s.followersGainSpan} 天净增 ${s.followersGainTotal >= 0 ? '+' : ''}${s.followersGainTotal}）` : ''}${sRet}`);
 
   if (analytics.groups?.length) {
     lines.push('\n【矩阵分组】');
@@ -554,16 +658,19 @@ export function formatAnalyticsForAi(analytics, { lessonsText = '' } = {}) {
   for (const a of analytics.accounts) {
     const fPart = a.followers == null ? '粉丝未采' : `粉丝 ${a.followers}${a.gain1d != null ? `（较上${a.gain1dSpan}天 ${a.gain1d >= 0 ? '+' : ''}${a.gain1d}）` : ''}${a.gain7d != null && a.gain7dSpan > a.gain1dSpan ? `（近${a.gain7dSpan}天 ${a.gain7d >= 0 ? '+' : ''}${a.gain7d}）` : ''}，已有 ${a.followersDays} 天记录`;
     const vPart = `作品 ${a.videoCount} 条，总播放 ${a.viewsTotal ?? 0}，均播 ${a.avgViews != null ? Math.round(a.avgViews) : '–'}，中位数 ${a.medianViews != null ? Math.round(a.medianViews) : '–'}，互动率 ${pct(a.engagementRate)}，收藏率 ${pct(a.favoriteRate)}`;
+    const rPart = a.retentionCount > 0
+      ? `；留存(${a.retentionCount}条)：2s跳出 ${pct(a.avgBounceRate2s)}，5s完播 ${pct(a.avgCompletionRate5s)}，完播 ${pct(a.avgCompletionRate)}，均播 ${sec(a.avgViewSec)}${a.retentionDiagnosis ? `（${a.retentionDiagnosis.label}）` : ''}`
+      : '；留存：暂无';
     const tPart = a.trendRatio != null ? `，近期均值/早期中位数=${a.trendRatio.toFixed(2)}` : '';
     const ePart = a.syncError ? `，采集异常：${a.syncError}` : '';
-    lines.push(`- ${a.name}（${a.id}${a.groupName ? ` · 属${a.groupName}` : ''}）：${fPart}；${vPart}${tPart}${ePart}`);
+    lines.push(`- ${a.name}（${a.id}${a.groupName ? ` · 属${a.groupName}` : ''}）：${fPart}；${vPart}${rPart}${tPart}${ePart}`);
   }
 
   if (analytics.topVideos?.length) {
     lines.push('\n【头部爆款作品】');
     for (const v of analytics.topVideos) {
       const mr = v.medianRatio != null ? `，为本号中位数 ${v.medianRatio.toFixed(1)}x` : '';
-      lines.push(`- [${v.accountName}] 《${v.title}》（${(v.publishedAt || '').slice(0, 10) || '未知日期'}）：播放 ${v.views}，赞 ${v.likes ?? 0}，评 ${v.comments ?? 0}，藏 ${v.favorites ?? 0}，转 ${v.shares ?? 0}，互动率 ${pct(v.engagementRate)}${mr}`);
+      lines.push(`- [${v.accountName}] 《${v.title}》（${(v.publishedAt || '').slice(0, 10) || '未知日期'}）：播放 ${v.views}，赞 ${v.likes ?? 0}，评 ${v.comments ?? 0}，藏 ${v.favorites ?? 0}，转 ${v.shares ?? 0}，互动率 ${pct(v.engagementRate)}${mr}${retText(v)}`);
     }
   }
 
@@ -571,7 +678,15 @@ export function formatAnalyticsForAi(analytics, { lessonsText = '' } = {}) {
     lines.push('\n【尾部垫底作品（已过24h冷启动）】');
     for (const v of analytics.bottomVideos) {
       const mr = v.medianRatio != null ? `，为本号中位数 ${(v.medianRatio * 100).toFixed(0)}%` : '';
-      lines.push(`- [${v.accountName}] 《${v.title}》（${(v.publishedAt || '').slice(0, 10) || '未知日期'}）：播放 ${v.views}，赞 ${v.likes ?? 0}，评 ${v.comments ?? 0}，藏 ${v.favorites ?? 0}，转 ${v.shares ?? 0}，互动率 ${pct(v.engagementRate)}${mr}`);
+      lines.push(`- [${v.accountName}] 《${v.title}》（${(v.publishedAt || '').slice(0, 10) || '未知日期'}）：播放 ${v.views}，赞 ${v.likes ?? 0}，评 ${v.comments ?? 0}，藏 ${v.favorites ?? 0}，转 ${v.shares ?? 0}，互动率 ${pct(v.engagementRate)}${mr}${retText(v)}`);
+    }
+  }
+
+  const retentionSamples = (analytics.videos || []).filter(hasRetentionData).slice(0, RETENTION_AI_LIMIT);
+  if (retentionSamples.length) {
+    lines.push('\n【作品留存诊断：开头钩子（2s跳出）vs 中段节奏（完播/均播）】');
+    for (const v of retentionSamples) {
+      lines.push(`- [${v.accountName}] 《${v.title}》（${(v.publishedAt || '').slice(0, 10) || '未知日期'}）：播放 ${v.views ?? 0}${retText(v)}`);
     }
   }
 

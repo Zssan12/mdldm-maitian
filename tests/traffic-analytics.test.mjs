@@ -355,3 +355,86 @@ test('Web API 与大屏/流量页前端渲染正常输出统计、Muse 3 条建�
   assert.match(switchedHtml, /各号中位数 100%/);
   assert.match(switchedHtml, /已含 &lt;50 播样本/);
 });
+
+test('作品留存指标落库保留老片历史、不造假缺失字段、接入钩子vs中段诊断及前端图表渲染', async () => {
+  db.exec('DELETE FROM account_videos; DELETE FROM account_traffic_daily; DELETE FROM account_traffic_state; DELETE FROM followers; DELETE FROM traffic_ai_reports; DELETE FROM meta;');
+  const t1 = '2026-11-30T08:00:00.000Z';
+  const t2 = '2026-12-01T08:00:00.000Z';
+  // 初次写入：1 条完整留存（开头留人但中段流失），1 条高 2s 跳出，1 条缺失留存字段（不造假）
+  saveAccountVideos(db, 'douyin@jieguang', [
+    {
+      id: 'ret1', title: '霍去病开头稳中段掉', url: 'https://www.douyin.com/video/101', publishedAt: '2026-11-20T08:00:00Z',
+      views: 990, likes: 40, comments: 4, favorites: 3, shares: 0,
+      bounceRate2s: 0.3218, completionRate5s: 0.4024, completionRate: 0.059, avgViewSec: 11.19, durationSec: 37.3,
+    },
+    {
+      id: 'ret2', title: '李白前2秒跳出高', url: 'https://www.douyin.com/video/102', publishedAt: '2026-11-29T08:00:00Z',
+      views: 301, likes: 2, comments: 0, favorites: 0, shares: 0,
+      bounceRate2s: 0.4689, completionRate5s: 0.3503, completionRate: 0.0227, avgViewSec: 7.0, durationSec: 68.6,
+    },
+    {
+      id: 'ret3', title: '缺留存字段作品', url: 'https://www.douyin.com/video/103', publishedAt: '2026-12-01T06:00:00Z',
+      views: 120, likes: 3, comments: 0, favorites: 0, shares: 0,
+    },
+  ], t1);
+
+  // 次日仅刷新基础播放（或老片跳过留存未带 ret1 的留存字段），原 ret1 留存与采集时间必须保留、ret3 仍保持 null
+  saveAccountVideos(db, 'douyin@jieguang', [
+    { id: 'ret1', title: '霍去病开头稳中段掉', url: 'https://www.douyin.com/video/101', publishedAt: '2026-11-20T08:00:00Z', views: 1020, likes: 42, comments: 4, favorites: 3, shares: 0 },
+    { id: 'ret2', title: '李白前2秒跳出高', url: 'https://www.douyin.com/video/102', publishedAt: '2026-11-29T08:00:00Z', views: 320, likes: 3, comments: 0, favorites: 0, shares: 0, bounceRate2s: 0.45, completionRate5s: 0.36, completionRate: 0.025, avgViewSec: 7.2, durationSec: 68.6 },
+    { id: 'ret3', title: '缺留存字段作品', url: 'https://www.douyin.com/video/103', publishedAt: '2026-12-01T06:00:00Z', views: 130, likes: 3, comments: 0, favorites: 0, shares: 0 },
+  ], t2);
+
+  saveAccountVideos(db, 'xhs@hao2', [
+    { id: 'xhs1', title: '小红书无留存', url: 'https://www.xiaohongshu.com/explore/99', publishedAt: '2026-11-30T08:00:00Z', views: 500, likes: 50, comments: 5, favorites: 10, shares: 1 },
+  ], t2);
+
+  const analytics = computeTrafficAnalytics(db, cfg, { now: Date.parse(t2) });
+  assert.equal(analytics.summary.retentionVideoCount, 2);
+  const ret1 = analytics.videos.find(v => v.id === 'ret1');
+  const ret2 = analytics.videos.find(v => v.id === 'ret2');
+  const ret3 = analytics.videos.find(v => v.id === 'ret3');
+  const xhs1 = analytics.videos.find(v => v.id === 'xhs1');
+  assert.ok(Math.abs(ret1.bounceRate2s - 0.3218) < 1e-6);
+  assert.equal(ret1.retentionCollectedAt, t1);
+  assert.equal(ret1.retentionDiagnosis.label, '开头留人·中段流失');
+  assert.equal(ret2.retentionDiagnosis.label, '开头与中段双弱');
+  assert.equal(ret3.bounceRate2s, null);
+  assert.equal(ret3.retentionCollectedAt, null);
+  assert.equal(xhs1.bounceRate2s, null);
+
+  assert.ok(analytics.insights.some(i => i.tag === '留存' && i.text.includes('2s跳出')));
+  const aiCtx = formatAnalyticsForAi(analytics);
+  assert.match(aiCtx, /作品留存诊断：开头钩子（2s跳出）vs 中段节奏（完播\/均播）/);
+  assert.match(aiCtx, /2s跳出 32\.2%/);
+  assert.match(aiCtx, /留存：暂无/);
+
+  // 验证前端 pages.html 留存矩阵与漏斗对比视图均可正常渲染
+  const pagesHtml = await readFile(new URL('../src/web/pages.html', import.meta.url), 'utf8');
+  const pagesScript = pagesHtml.match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\nload\(\);[^\n]*$/m, '');
+  const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const pSandbox = {
+    document: { addEventListener() {} }, addEventListener() {},
+    esc, sum: (rows, k) => rows.reduce((n, r) => n + (r[k] || 0), 0), when: s => s || '',
+    fmt: n => n == null ? '–' : String(n), safeUrl: u => /^https:\/\//.test(u) ? esc(u) : '',
+    logo: () => '', PL: [], PN: {}, pct: () => '–',
+  };
+  vm.createContext(pSandbox);
+  vm.runInContext(pagesScript, pSandbox);
+  pSandbox.__tr = {
+    videos: analytics.videos,
+    accounts: analytics.accounts.map(a => ({ id: a.id, platform: a.platform, name: a.name })),
+    statuses: analytics.accounts.map(a => ({ id: a.id, syncedAt: t2, count: a.videoCount, error: '' })),
+    history: [], groups: [], direct: true, analytics, ai: null, schedule: null,
+  };
+  vm.runInContext('O={episodes:[],actions:[]}; accountTraffic=__tr;', pSandbox);
+  const matrixHtml = vm.runInContext('vTraffic()', pSandbox);
+  assert.match(matrixHtml, /作品留存与钩子诊断/);
+  assert.match(matrixHtml, /钩子强 · 节奏稳/);
+  assert.match(matrixHtml, /开头留人 · 改中段节奏/);
+
+  vm.runInContext("taRetentionMode='bars'; taBarMetric='completionRate';", pSandbox);
+  const barsHtml = vm.runInContext('vTraffic()', pSandbox);
+  assert.match(barsHtml, /ta-ret-bars/);
+  assert.match(barsHtml, /霍去病开头稳中段掉/);
+});

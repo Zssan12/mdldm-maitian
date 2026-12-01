@@ -1233,6 +1233,26 @@ a.ta-row-title:hover{color:var(--accent)}
 /* —— 流量可视化图表看板 —— */
 .ta-charts-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap)}
 .ta-chart-card{padding:18px 20px;gap:12px;min-width:0;overflow:hidden}
+.ta-chart-wide{grid-column:1 / -1}
+.ta-ret-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ta-ret-bars{display:flex;flex-direction:column;gap:10px}
+.ta-ret-item{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.ta-ret-top{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.ta-ret-title{display:inline-flex;align-items:center;gap:6px;min-width:0;flex:1 1 220px;font-size:13px;font-weight:600;color:var(--t1);text-decoration:none}
+.ta-ret-title span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+a.ta-ret-title:hover{color:var(--accent)}
+.ta-ret-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--t2);font-variant-numeric:tabular-nums}
+.ta-ret-badge{font-size:11px;font-weight:600;padding:1px 7px;border-radius:999px;background:var(--fill);color:var(--t2);white-space:nowrap}
+.ta-ret-badge.good{background:var(--good-bg);color:var(--good)}
+.ta-ret-badge.warn{background:var(--warn-bg);color:var(--warn)}
+.ta-ret-badge.info{background:var(--accent-bg);color:var(--accent)}
+.ta-ret-badge.bad{background:var(--crit-bg);color:var(--crit)}
+.ta-funnel-track{position:relative;height:8px;border-radius:999px;background:var(--fill);overflow:hidden}
+.ta-funnel-2s{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--accent);opacity:.28}
+.ta-funnel-5s{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--accent);opacity:.58}
+.ta-funnel-full{position:absolute;left:0;top:0;bottom:0;border-radius:999px;background:var(--good)}
+.ta-ret-nums{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;font-size:11.5px;color:var(--t3);font-variant-numeric:tabular-nums}
+.ta-ret-nums b{color:var(--t1);font-weight:600}
 .ta-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px 14px;flex-wrap:wrap}
 .ta-card-head h3{margin:0;font-size:15.5px;font-weight:650;color:var(--t1)}
 .ta-card-sub{display:block;font-size:12px;color:var(--t3);margin-top:2px;line-height:1.4}
