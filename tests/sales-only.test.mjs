@@ -42,7 +42,7 @@ function fixture(t, provider = 'xiaoe') {
     export async function runBatch(project, batch) { call('runBatch', batch); return {}; }
   `);
   fs.writeFileSync(path.join(dir, 'src/board.mjs'), 'export async function boardSync() { return null; } export async function syncSalesIfDue() { return null; }');
-  const env = { ...process.env, MAITIAN_CONFIG: config, MAITIAN_DB: path.join(dir, 'hub.db'), TEST_CALLS: calls, HUB_NO_WEB: '1', NODE_NO_WARNINGS: '1' };
+  const env = { ...process.env, MAITIAN_CONFIG: config, MAITIAN_DB: path.join(dir, 'hub.db'), TEST_CALLS: calls, HUB_NO_WEB: '1', HUB_NO_MEDIA_HUB: '1', NODE_NO_WARNINGS: '1' };
   const run = (args) => spawnSync(process.execPath, args, { cwd: dir, env, encoding: 'utf8', timeout: 10000 });
   const script = (code) => run(['--input-type=module', '-e', code]);
   const init = script(`await import('./src/db.mjs');`); assert.equal(init.status, 0, init.stderr);
