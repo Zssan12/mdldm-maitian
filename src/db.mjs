@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initAccountTraffic } from './account-traffic.mjs';
+import { initAccountAudience } from './account-audience.mjs';
 import { initDouyinTables } from './douyin-accounts.mjs';
 import { initTrafficAi } from './traffic-ai.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -12,6 +13,7 @@ fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;');
 initAccountTraffic(db);
+initAccountAudience(db);
 initDouyinTables(db);
 initTrafficAi(db);
 db.exec(`

@@ -1,8 +1,9 @@
 import { withTab, evaluate, sleep } from './driver.mjs';
+import { fetchBilibiliAudienceInTab } from './account-audience.mjs';
 
 const PAGE_SIZE = 50, MAX_PAGES = 200;
 
-export async function collectBilibiliVideos() {
+export async function collectBilibiliVideos({ onAudience = null } = {}) {
   try {
     return await withTab('https://member.bilibili.com/platform/upload-manager/article', async tab => {
       const videos = [], seen = new Set();
@@ -39,7 +40,15 @@ export async function collectBilibiliVideos() {
           videos.push({ id: a.bvid, title: a.title, url: `https://www.bilibili.com/video/${a.bvid}/`, publishedAt,
             views: s.view, likes: count('like'), comments: count('reply'), favorites: count('favorite'), shares: count('share'), extra: { 投币: count('coin'), 弹幕: count('danmaku') } });
         }
-        if (pn * PAGE_SIZE >= total) return videos;
+        if (pn * PAGE_SIZE >= total) {
+          if (typeof onAudience === 'function') {
+            try {
+              const snap = await fetchBilibiliAudienceInTab(tab);
+              if (snap) await onAudience(snap);
+            } catch {}
+          }
+          return videos;
+        }
         await sleep(1000);
       }
       throw new Error('作品页数超过上限，无法完整采集');

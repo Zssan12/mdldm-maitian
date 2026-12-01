@@ -3,6 +3,7 @@ import { CFG } from './feishu.mjs';
 import { db, getMeta, setMeta } from './db.mjs';
 import { accountTargets } from './account-targets.mjs';
 import { syncAccountTraffic, getAccountRetentionMap } from './account-traffic.mjs';
+import { saveAccountAudience } from './account-audience.mjs';
 import { collectBilibiliVideos } from './account-bilibili.mjs';
 import { collectDouyinVideos } from './account-douyin.mjs';
 import { collectXhsVideos } from './account-xhs.mjs';
@@ -30,9 +31,13 @@ export async function collectTraffic(skip = []) {
       if (target.platform === 'douyin') {
         const before = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
         const existingRetention = getAccountRetentionMap(db, target.id);
-        const rows = await collectors.douyin({ existingRetention });
+        let audienceSnap = null;
+        const rows = await collectors.douyin({ existingRetention, onAudience: snap => { audienceSnap = snap; } });
         const after = await verifyDouyinAccountIdentity(db, target, () => readDouyinPageIdentity(drv));
         if (before.uid && after.uid && before.uid !== after.uid) throw new Error('抖音登录账号在采集中变更，请重试');
+        if (audienceSnap) {
+          try { saveAccountAudience(db, target.id, audienceSnap); } catch {}
+        }
         return { rows, uid: after.uid || before.uid || null };
       }
       if (target.platform === 'xhs') {
@@ -52,7 +57,7 @@ export async function collectTraffic(skip = []) {
       if (target.uid && target.uid !== uid) throw new Error('B站登录账号 UID 与配置不一致');
       const existing = db.prepare('SELECT uid FROM account_traffic_identity WHERE platform=?').get(target.id);
       if (existing?.uid && existing.uid !== uid) throw new Error('B站登录账号与历史数据不一致，请切回原账号或新增账号');
-      const rows = await collectors.bilibili();
+      const rows = await collectors.bilibili({ onAudience: snap => { try { saveAccountAudience(db, target.id, snap); } catch {} } });
       if (await bilibiliUid() !== uid) throw new Error('B站登录账号在采集中变更，请重试');
       return { rows, uid };
     }) });

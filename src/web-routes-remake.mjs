@@ -43,11 +43,18 @@ export async function handleRemakeRoutes(req, res, u, ctx) {
     if (!sameOriginOk(req)) { send(res, 403, { error: '不接受其他网站发起的操作' }); return true; }
     let a;
     try { a = await readJson(req, { strict: true }); } catch { send(res, 400, { error: '请求格式不对' }); return true; }
-    if (!a || !['metricsAccounts', 'metricsLogin', 'trafficAnalyze'].includes(a.type)) { send(res, 400, { error: '不支持的操作' }); return true; }
+    if (!a || !['metricsAccounts', 'metricsLogin', 'trafficAnalyze', 'collectAudience'].includes(a.type)) { send(res, 400, { error: '不支持的操作' }); return true; }
     if (a.type === 'trafficAnalyze') {
       if (ctx.actions.some(x => !x.done && x.type === 'trafficAnalyze')) { send(res, 409, { error: 'AI 分析正在生成，请稍等' }); return true; }
       const rec = { type: a.type, label: '生成今日 Muse 流量总结', startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
       spawnHubAction(ctx.actions, rec, ['traffic-analyze', '--force'], { maxActions: MAX_ACTIONS_LOG });
+      send(res, 200, { ok: true });
+      return true;
+    }
+    if (a.type === 'collectAudience') {
+      if (ctx.actions.some(x => !x.done && x.type !== 'mark')) { send(res, 409, { error: '上一个操作还在跑，等它结束' }); return true; }
+      const rec = { type: a.type, label: '采集粉丝画像', startedAt: new Date().toISOString(), done: false, ok: null, tail: '' };
+      spawnHubAction(ctx.actions, rec, ['audience'], { maxActions: MAX_ACTIONS_LOG });
       send(res, 200, { ok: true });
       return true;
     }

@@ -36,6 +36,7 @@ let taTrendAccount = 'auto';
 let taGrowthTab = 'followers';
 let taRetentionMode = 'matrix';
 let taRetentionHideTiny = true;
+let taAudienceAccount = 'auto';
 let OFF = new Set(); // 系统页停用的平台（config.disabled，load() 从 health 读）
 const toasted = new Set();
 let doctorPrimed = false;
@@ -928,6 +929,133 @@ function vTaRetentionChart(videos, accounts, colors, thresholds) {
   </div>`;
 }
 
+function vTaAudienceCard(audience, accounts, colors) {
+  const list = audience?.accounts || [];
+  const accMap = new Map((accounts || []).map(a => [a.id, a]));
+  const items = list.map(a => ({ ...a, account: accMap.get(a.platform) || { id: a.platform, name: a.platform } }));
+  if (!items.length) return '';
+
+  let selected = taAudienceAccount;
+  if (selected !== 'auto' && !items.some(x => x.platform === selected)) selected = 'auto';
+  if (selected === 'auto') {
+    const richAvail = items.find(x => x.status === 'available' && (x.gender?.length || x.age?.length));
+    const firstAvail = richAvail || items.find(x => x.status === 'available');
+    selected = firstAvail ? firstAvail.platform : items[0].platform;
+  }
+  const cur = items.find(x => x.platform === selected) || items[0];
+
+  const statusText = (st) => st === 'available' ? '已解锁' : st === 'below_threshold' ? '未达门槛' : st === 'unavailable' ? '暂无' : st === 'error' ? '异常' : '未采';
+  const pills = `<div class="ta-acct-pills" role="tablist" aria-label="切换账号粉丝画像">${items.map(x => {
+    const col = colors.get(x.platform) || 'var(--accent)';
+    return `<button type="button" class="ta-chip-btn${cur.platform === x.platform ? ' on' : ''}" data-ta-aud-acct="${esc(x.platform)}"><i class="ta-dot-sw" style="background:${col}"></i>${esc(x.account.name)} <em class="ta-aud-pill-st">${statusText(x.status)}</em></button>`;
+  }).join('')}</div>`;
+
+  const refreshBtn = `<button type="button" class="btn" data-account-action='${esc(JSON.stringify({ type: 'collectAudience' }))}' ${busy() ? 'disabled' : ''}>刷新画像</button>`;
+
+  let body = '';
+  if (cur.status === 'available') {
+    // 1. 性别比例
+    const gList = cur.gender || [];
+    let genderBox = '<div class="ta-aud-box"><div class="ta-aud-box-h"><span>性别比例</span><small>平台未返回</small></div><div class="fine">暂无性别分布</div></div>';
+    if (gList.length) {
+      const gColor = (g) => g.key === 'female' ? 'female' : g.key === 'male' ? 'male' : 'unknown';
+      const gDot = (g) => g.key === 'female' ? '#f43f5e' : g.key === 'male' ? '#2563eb' : '#94a3b8';
+      genderBox = `<div class="ta-aud-box">
+        <div class="ta-aud-box-h"><span>性别比例</span><small>${cur.sampleSize != null ? `粉丝样本 ${fmt(cur.sampleSize)}` : '粉丝占比'}${cur.lowSample ? ' · 样本偏少' : ''}</small></div>
+        <div class="ta-gender-track" role="img" aria-label="粉丝性别比例">${gList.map(g => `<div class="ta-gender-seg ${gColor(g)}" style="width:${Math.max(0, Math.min(100, g.pct)).toFixed(1)}%" title="${esc(`${g.label} ${g.pct.toFixed(1)}%`)}"></div>`).join('')}</div>
+        <div class="ta-gender-legend">${gList.map(g => `<span><i style="background:${gDot(g)}"></i>${esc(g.label)} <b>${g.pct.toFixed(1)}%</b></span>`).join('')}</div>
+      </div>`;
+    }
+
+    // 2. 年龄分布 SVG 柱状图
+    const ageList = cur.age || [];
+    let ageBox = '<div class="ta-aud-box"><div class="ta-aud-box-h"><span>年龄分布</span><small>平台未返回</small></div><div class="fine">暂无年龄分布</div></div>';
+    if (ageList.length) {
+      const peakAge = Math.max(...ageList.map(x => x.pct), 1);
+      const W = 420, H = 166, L = 14, R = 14, T = 22, B = 26;
+      const pw = W - L - R, ph = H - T - B;
+      const colW = pw / ageList.length;
+      const barW = Math.min(38, colW * 0.56);
+      const topY = taNiceTop(Math.max(peakAge * 1.15, 20));
+      let svg = `<svg class="ta-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="粉丝年龄分布柱状图">`;
+      svg += `<line x1="${L}" x2="${W - R}" y1="${T + ph}" y2="${T + ph}" stroke="var(--line)"/>`;
+      ageList.forEach((x, idx) => {
+        const cx = L + idx * colW + colW / 2;
+        const h = Math.max(3, (x.pct / topY) * ph);
+        const y = T + ph - h;
+        const isPeak = x.pct === peakAge;
+        const fill = isPeak ? 'var(--accent)' : 'var(--t3)';
+        svg += `<g data-tip="${esc(`${x.label}岁：${x.pct.toFixed(1)}%`)}">`;
+        svg += `<rect x="${(cx - barW / 2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="5" fill="${fill}" fill-opacity="${isPeak ? '.9' : '.42'}"/>`;
+        svg += `<text x="${cx.toFixed(1)}" y="${(y - 5).toFixed(1)}" text-anchor="middle" class="ta-vlabel">${x.pct.toFixed(0)}%</text>`;
+        svg += `<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" class="ta-ax">${esc(x.label)}</text></g>`;
+      });
+      svg += '</svg>';
+      const peakItem = ageList.find(x => x.pct === peakAge);
+      ageBox = `<div class="ta-aud-box">
+        <div class="ta-aud-box-h"><span>年龄分布</span><small>${peakItem ? `主力 ${esc(peakItem.label)} 岁 (${peakItem.pct.toFixed(1)}%)` : ''}</small></div>
+        ${svg}
+      </div>`;
+    }
+
+    // 3. 地域 Top 6
+    const regList = (cur.region || []).slice(0, 6);
+    const maxReg = Math.max(...regList.map(x => x.pct), 1);
+    const regionBox = `<div class="ta-aud-box">
+      <div class="ta-aud-box-h"><span>地域分布</span><small>${regList.length ? `Top ${regList.length}` : '暂无'}</small></div>
+      ${regList.length ? `<div class="ta-mini-bars">${regList.map(r => `<div class="ta-mini-row"><span class="ta-mini-lab">${esc(r.label)}</span><div class="ta-mini-track"><div class="ta-mini-fill" style="width:${(r.pct / maxReg * 100).toFixed(1)}%"></div></div><span class="ta-mini-val">${r.pct.toFixed(1)}%</span></div>`).join('')}</div>` : '<div class="fine">平台未返回地域数据</div>'}
+    </div>`;
+
+    // 4. 活跃时段 & 兴趣标签 & 偏好关键词
+    const hours = cur.activeHours || [];
+    const interests = (cur.interests || []).slice(0, 6);
+    const activeLevels = cur.extra?.activeLevels || [];
+    const keywords = (cur.extra?.keywords || []).slice(0, 6);
+    const tagsBox = `<div class="ta-aud-box">
+      <div class="ta-aud-box-h"><span>活跃时段与内容兴趣</span><small>${cur.day ? `快照 ${esc(cur.day)}` : ''}</small></div>
+      ${hours.length ? `<div class="ta-aud-tags"><span class="fine" style="margin-right:2px">活跃时段：</span>${hours.map((h, i) => `<span class="ta-aud-tag${i === 0 ? ' peak' : ''}">${esc(h.label)}点${h.isPct ? ` <b>${h.value}%</b>` : ''}</span>`).join('')}</div>` : '<div class="fine">暂无活跃时段数据</div>'}
+      ${activeLevels.length ? `<div class="ta-aud-tags"><span class="fine" style="margin-right:2px">粉丝活跃度：</span>${activeLevels.map(lv => `<span class="ta-aud-tag">${esc(lv.label)} <b>${lv.pct.toFixed(0)}%</b></span>`).join('')}</div>` : ''}
+      ${interests.length ? `<div class="ta-aud-tags"><span class="fine" style="margin-right:2px">兴趣标签：</span>${interests.map(it => `<span class="ta-aud-tag">${esc(it.label)} <b>${it.pct.toFixed(0)}%</b></span>`).join('')}</div>` : ''}
+      ${keywords.length ? `<div class="ta-aud-tags"><span class="fine" style="margin-right:2px">偏好关键词：</span>${keywords.map(kw => `<span class="ta-aud-tag">${esc(kw.label)}</span>`).join('')}</div>` : ''}
+    </div>`;
+
+    body = `<div class="ta-aud-grid">
+      <div class="ta-aud-col">${genderBox}${ageBox}</div>
+      <div class="ta-aud-col">${regionBox}${tagsBox}</div>
+    </div>`;
+  } else {
+    const badgeCls = cur.status === 'below_threshold' ? 'warn' : cur.status === 'error' ? 'bad' : '';
+    const sources = cur.extra?.sources || [];
+    const maxSrc = Math.max(...sources.map(s => s.pct), 1);
+    body = `<div class="ta-aud-empty">
+      <span class="ta-aud-badge ${badgeCls}">${esc(statusText(cur.status))}${cur.sampleSize != null ? ` · 当前粉丝 ${fmt(cur.sampleSize)}` : ''}${cur.thresholdMin != null ? ` / 门槛 ${fmt(cur.thresholdMin)}` : ''}</span>
+      <p>${esc(cur.reason || '平台未提供或尚未采集粉丝画像数据')}</p>
+      ${sources.length ? `<div style="width:100%;max-width:360px;margin-top:4px"><div class="fine" style="margin-bottom:6px">后台已读到的粉丝来源：</div><div class="ta-mini-bars">${sources.map(s => `<div class="ta-mini-row"><span class="ta-mini-lab">${esc(s.label)}</span><div class="ta-mini-track"><div class="ta-mini-fill" style="width:${(s.pct / maxSrc * 100).toFixed(1)}%"></div></div><span class="ta-mini-val">${s.pct.toFixed(1)}%</span></div>`).join('')}</div></div>` : ''}
+    </div>`;
+  }
+
+  const subText = cur.status === 'available'
+    ? `${cur.account.name} · 快照 ${cur.day || '最新'}${cur.sampleSize != null ? ` · 样本 ${fmt(cur.sampleSize)} 粉` : ''}${cur.lowSample ? '（样本偏少仅参考）' : ''}`
+    : `${cur.account.name} · 跟随每日流量/粉丝采集顺带获取，未达门槛或平台未提供均如实标注`;
+
+  const summaryBits = [
+    audience.availableCount ? `已解锁 ${audience.availableCount}` : '',
+    audience.belowThresholdCount ? `未达门槛 ${audience.belowThresholdCount}` : '',
+    audience.unavailableCount ? `平台暂无 ${audience.unavailableCount}` : '',
+    audience.notCollectedCount ? `待采集 ${audience.notCollectedCount}` : '',
+  ].filter(Boolean).join(' · ');
+
+  return `<div class="panel ta-chart-card ta-chart-wide" id="ta-audience-card">
+    <div class="ta-card-head">
+      <div><h3>受众与粉丝画像</h3><span class="ta-card-sub">${esc(subText)}</span></div>
+      <div class="ta-ret-tools">${refreshBtn}</div>
+    </div>
+    ${pills}
+    <div class="ta-chart-body">${body}</div>
+    ${summaryBits ? `<div class="ta-legend"><span class="fine">本组概览：${esc(summaryBits)}</span></div>` : ''}
+  </div>`;
+}
+
 function vAccountAnalytics(analytics, fAccounts, history, colors) {
   if (!analytics || !analytics.accounts || !analytics.accounts.length) return '';
   const chartVideos = analytics.videos || [];
@@ -940,6 +1068,7 @@ function vAccountAnalytics(analytics, fAccounts, history, colors) {
     ${vTaTrajectoryChart(chartVideos, analytics.accounts, colors, thresholds)}
     ${vTaGrowthChart(analytics, fAccounts, history, colors)}
     ${vTaRetentionChart(chartVideos, analytics.accounts, colors, thresholds)}
+    ${vTaAudienceCard(analytics.audience, analytics.accounts, colors)}
   </div>`;
 }
 
@@ -2186,10 +2315,11 @@ document.addEventListener('click', async (e) => {
     return;
   }
   const jump = e.target.closest('[data-jump]'); if (jump) { document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; taTrendAccount = 'auto'; await refreshAccountTraffic(); return; }
+  const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; taTrendAccount = 'auto'; taAudienceAccount = 'auto'; await refreshAccountTraffic(); return; }
   const taBar = e.target.closest('[data-ta-bar]'); if (taBar) { taBarMetric = taBar.dataset.taBar; await render(true); return; }
   const taSc = e.target.closest('[data-ta-scatter-tiny]'); if (taSc) { taScatterHideTiny = !taScatterHideTiny; await render(true); return; }
   const taTr = e.target.closest('[data-ta-trend-acct]'); if (taTr) { taTrendAccount = taTr.dataset.taTrendAcct; await render(true); return; }
+  const taAud = e.target.closest('[data-ta-aud-acct]'); if (taAud) { taAudienceAccount = taAud.dataset.taAudAcct; await render(true); return; }
   const taGr = e.target.closest('[data-ta-growth-tab]'); if (taGr) { taGrowthTab = taGr.dataset.taGrowthTab; await render(true); return; }
   const taRm = e.target.closest('[data-ta-ret-mode]'); if (taRm) { taRetentionMode = taRm.dataset.taRetMode; await render(true); return; }
   const taRt = e.target.closest('[data-ta-ret-tiny]'); if (taRt) { taRetentionHideTiny = !taRetentionHideTiny; await render(true); return; }

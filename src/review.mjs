@@ -4,6 +4,8 @@ import { config } from './feishu.mjs';
 import { SITE, matchesSiteData } from './site.mjs';
 import { douyinTargets, targetDisplayName } from './douyin-accounts.mjs';
 import { askChecked, jsonOf } from './muse-review.mjs';
+import { getAccountAudienceView, formatAudienceForAi } from './account-audience.mjs';
+import { getAudienceAnalysisSummary } from './traffic-analytics.mjs';
 import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
 
 const BASE_PL = ['bilibili', 'douyin', 'xhs', 'channels', 'youtube', 'x', 'instagram', 'threads', 'zsz'].filter(p => p !== 'zsz' || !SITE?.salesOnly);
@@ -146,14 +148,21 @@ export function lessonData(r) {
   if (!(prev && prev.views)) L.push('没有可比的上一期');
   const zero = getTasks(ep.id).filter(t => t.state === 'published' && !(cur.rows.find(x => x.p === t.platform)?.m.views)).map(t => nameOf(t.platform));
   if (zero.length) L.push(`发了但还没有播放数据：${zero.join('、')}`);
+  const keys = [...new Set([...cur.rows.map(x => x.p), ...getTasks(ep.id).map(x => x.platform)])];
+  if (keys.length) {
+    const aud = getAccountAudienceView(db, keys);
+    if (aud.accounts.some(a => a.status !== 'not_collected')) {
+      L.push(formatAudienceForAi(aud, new Map(keys.map(k => [k, nameOf(k)]))));
+    }
+  }
   return L.join('\n');
 }
 const listOf = (x) => (Array.isArray(x) ? x : [x]).map(v => String(v ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean);
 export async function lesson(r, { ask, cfg = config } = {}) {
   const data = lessonData(r);
-  const prompt = `你来给我们的一期短视频写复盘结论。只能根据下面的数据下结论，引用的数字必须是数据里原样出现的（可以四舍五入），不要自己另算；没有的数据就说没有，不要编。
+  const prompt = `你来给我们的一期短视频写复盘结论（如数据中附带了对应账号受众与粉丝画像，请一并分析受众标签准不准、选品或内容方向及发布时段怎么调；未达门槛或未提供的数据不要编）。只能根据下面的数据下结论，引用的数字必须是数据里原样出现的（可以四舍五入），不要自己另算；没有的数据就说没有，不要编。
 只回 1 个 JSON 对象，不要别的话：
-{"good":["好在哪，1-3 条，每条 40 字内，带数据依据"],"bad":["差在哪，0-3 条，每条 40 字内，带数据依据"],"next":["下次怎么改，1-3 条，每条 60 字内，具体到选题、标题、封面、开头或发布时间，能照着做"]}
+{"good":["好在哪，1-3 条，每条 40 字内，带数据依据"],"bad":["差在哪，0-3 条，每条 40 字内，带数据依据"],"next":["下次怎么改，1-3 条，每条 60 字内，具体到选题、标题、封面、开头、受众匹配或发布时间，能照着做"]}
 
 【数据】
 ${data}`;
@@ -222,14 +231,17 @@ export const ageNow = (ep, now = Date.now()) => Math.max(1, Math.ceil((now - pub
 // 周报：数字程序算，末尾一段点评由 Muse 写
 export async function weeklyWithMuse(now = Date.now(), { ask, cfg = config } = {}) {
   const w = weekly(now);
-  const prompt = `你来给我们的账号周报写点评。只能根据下面的数据，引用的数字必须是数据里原样出现的（可以四舍五入），不要自己另算；没有的数据就说没有，不要编。
+  const aud = getAudienceAnalysisSummary(db, cfg);
+  const audBlock = aud.audience?.accounts?.some(a => a.status !== 'not_collected') ? aud.text : '';
+  const data = audBlock ? `${w.text}\n${audBlock}` : w.text;
+  const prompt = `你来给我们的账号周报写点评（如数据中附带了各账号受众与粉丝画像，请一并点评受众标签准不准、选品或内容方向怎么调；未达门槛或未提供的数据不要编）。只能根据下面的数据，引用的数字必须是数据里原样出现的（可以四舍五入），不要自己另算；没有的数据就说没有，不要编。
 只回 1 个 JSON 对象，不要别的话：{"comment":"这周怎么样，120 字内","next":["下周怎么做，1-3 条，每条 60 字内，能照着做"]}
 
 【数据】
-${w.text}`;
+${data}`;
   try {
     const { out } = await askChecked({
-      prompt, data: w.text, cfg, ...(ask ? { ask } : {}),
+      prompt, data, cfg, ...(ask ? { ask } : {}),
       parse: (raw) => { const o = jsonOf(raw), c = listOf(o.comment ?? [])[0]; if (!c) throw new Error('Muse 没写点评'); return { comment: c, next: listOf(o.next ?? []) }; },
       cited: (x) => [x.comment],
     });

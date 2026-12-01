@@ -1210,6 +1210,14 @@ try {
       console.log(JSON.stringify(await collectFollowers(only, opt('--skip') ? opt('--skip').split(',') : []), null, 1));
     }
   }
+  else if (cmd === 'audience') {
+    const { collectAccountAudience } = await import('./account-audience.mjs');
+    const only = opt('--only') ? opt('--only').split(',') : null;
+    const skip = opt('--skip') ? opt('--skip').split(',') : [];
+    const results = await collectAccountAudience({ only, skip, conn: db });
+    if (args.includes('--json')) console.log(JSON.stringify(results, null, 2));
+    else for (const r of results) console.log(`${r.name}：${r.status}${r.sampleSize != null ? `（粉丝 ${r.sampleSize}）` : ''}${r.reason ? ` - ${r.reason}` : ''}`);
+  }
   else if (cmd === 'daemon') await daemon();
   else if (cmd === 'web') { const { startWeb } = await import('./web.mjs'); startWeb(); await new Promise(() => {}); }
   else if (cmd === 'status') {
