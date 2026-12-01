@@ -10,7 +10,7 @@ import { SITE, matchesSiteData } from './site.mjs';
 import { learnOn, learnUrl } from './learn.mjs';
 import { buildSalesSummary, salesDateRange } from './sales.mjs';
 import { reviewAndLearn, ageNow } from './review.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyAsMuse } from './muse-review.mjs';
 import { getTargets } from './targets.mjs';
 import { buildGroupViews, groupsOf, groupTargetIds } from './groups.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
@@ -30,6 +30,8 @@ import {
   spawnHubAction,
   readEpisodeProject,
 } from './web-views.mjs';
+
+const reviewing = new Set();   // 正在等 Muse 写结论的期
 
 export async function handlePublishRoutes(req, res, u, ctx) {
   if (u.pathname === '/api/overview') {
@@ -133,8 +135,11 @@ export async function handlePublishRoutes(req, res, u, ctx) {
   if (u.pathname === '/api/review' && req.method === 'POST') {
     const a = await readJson(req), ep = a.id && getEpisode(a.id);
     if (!ep) { send(res, 404, { error: '没有这一期' }); return true; }
-    const out = reviewAndLearn(ep, ageNow(ep)), sent = await notifyDiscord(out.text);
-    send(res, 200, { ok: sent.ok, error: sent.ok ? '' : sent.error, text: out.text, learned: !!out.lesson });
+    // 结论要等 Muse，可能排队：先回网页，写好了由 Muse 发到频道
+    if (reviewing.has(ep.id)) { send(res, 409, { error: '这一期正在等 Muse 写复盘' }); return true; }
+    reviewing.add(ep.id);
+    reviewAndLearn(ep, ageNow(ep)).then(out => notifyAsMuse(out.text)).catch(e => console.error('一键复盘出错：' + e.message)).finally(() => reviewing.delete(ep.id));
+    send(res, 200, { ok: true, pending: true });
     return true;
   }
 

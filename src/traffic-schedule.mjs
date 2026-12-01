@@ -231,7 +231,7 @@ export async function runScheduledTrafficCycle({
   if (cfg.accountTrafficAuto === true || followersOk) {
     try {
       const r = await runAiFn();
-      aiOk = !!r?.ok;
+      aiOk = r?.pending ? null : !!r?.ok;   // pending：在后台等 Muse，写好了由调用方补记
     } catch (e) {
       aiOk = false;
       console.error('每日 Muse 流量总结失败：' + e.message);

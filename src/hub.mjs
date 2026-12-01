@@ -20,11 +20,11 @@ import { boardSync, syncSalesIfDue } from './board.mjs';
 const board = (o) => boardSync(o).then((r) => { if (r) console.log('看板已同步：' + JSON.stringify(r)); return r; }).catch((e) => { console.error('看板同步出错：' + e.message); });
 import { config, notify } from './feishu.mjs';
 import { evaluateTrafficAlerts } from './traffic-alerts.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyAsMuse } from './muse-review.mjs';
 import { trendRadarTick, collectTrends, pushDigest, buildDigest } from './trends.mjs';
 import { collectFollowers } from './followers.mjs';
-import { runDailyTrafficAi } from './traffic-ai.mjs';
-import { runScheduledTrafficCycle, trafficScheduleView } from './traffic-schedule.mjs';
+import { runDailyTrafficAi, trafficAiText } from './traffic-ai.mjs';
+import { runScheduledTrafficCycle, trafficScheduleView, markTrafficScheduleDone, localDayOf } from './traffic-schedule.mjs';
 import * as drv from './driver.mjs';
 import { ccbagAccountOf } from './chrome-shim.mjs';
 import { activeAccount } from './ccbag.mjs';
@@ -750,6 +750,7 @@ function scanPlans() {
 }
 
 // 常驻：每 5 分钟看一眼。到了定时时间自动取链接；你还没点的平台定时提醒并检查
+let reviewRun = null;   // 正在后台等 Muse 写的复盘，一次只跑一轮
 async function daemon() {
   let webSrv = null;
   let mediaSup = null;
@@ -877,8 +878,10 @@ async function daemon() {
         setMeta('metricsDay', new Date().toLocaleDateString('zh-CN'));
         await metricsReport(episodes().filter(e => Date.now() - Date.parse(e.created_at) < 30 * 86400e3), { accounts: false, followers: false }).catch((e) => console.error('流量采集出错：' + e.message));
         // 采完流量：到第 1/3/7 天的期出复盘卡片，周一出周报（每条只发一次）
-        try { const R = await import('./review.mjs'); for (const t of R.due((k) => { if (getMeta(k)) return false; setMeta(k, Date.now()); return true; })) await notifyDiscord(t); }
-        catch (e) { console.error('复盘出错：' + e.message); }
+        // 结论要等 Muse（它在生视频时会排队），不能卡住发布主循环，放后台跑
+        reviewRun ||= import('./review.mjs')
+          .then(R => R.runDue({ isDone: (k) => !!getMeta(k), markDone: (k) => setMeta(k, Date.now()), send: (t) => notifyAsMuse(t) }))
+          .catch((e) => console.error('复盘出错：' + e.message)).finally(() => { reviewRun = null; });
       }
       // 每日一次随机时间自动采集账号作品、粉丝数并触发 Muse 每日分析（不跟固定钟点跑）
       await runScheduledTrafficCycle({
@@ -887,7 +890,14 @@ async function daemon() {
         collectFollowersFn: () => collectFollowers(null, SKIP_METRICS),
         evaluateAlertsFn: () => evaluateTrafficAlerts(),
         syncBoardFn: () => board(),
-        runAiFn: () => runDailyTrafficAi({ db, cfg: config }),
+        // 同上：总结放后台等 Muse，写好了补记排期结果并发到频道
+        runAiFn: async () => {
+          const day = localDayOf();
+          runDailyTrafficAi({ db, cfg: config })
+            .then(async (res) => { markTrafficScheduleDone({ day, aiOk: !!res.ok }); if (!res.skipped) await notifyAsMuse(trafficAiText(res)); })
+            .catch((e) => { markTrafficScheduleDone({ day, aiOk: false }); console.error('每日 Muse 流量总结失败：' + e.message); });
+          return { pending: true };
+        },
       }).catch((e) => console.error('每日随机采集调度出错：' + e.message));
       // 热点选题雷达：每 30 分钟抓一次热榜，早晚到点推一条 Discord
       await trendRadarTick().catch((e) => console.error('热点选题雷达出错：' + e.message));
@@ -925,9 +935,9 @@ try {
   }
   else if (cmd === 'review') {   // hub review <id> [天数]：看某一期发布 N 天的复盘并记进经验清单（加 --notify 发 Discord）
     const R = await import('./review.mjs'); const ep = getEpisode(args[1]); if (!ep) throw new Error('没有这一期，先 hub status 看 id');
-    const t = R.reviewAndLearn(ep, +(args[2] && !args[2].startsWith('--') ? args[2] : R.ageNow(ep))).text; console.log(t); if (args.includes('--notify')) await notifyDiscord(t);
+    const t = (await R.reviewAndLearn(ep, +(args[2] && !args[2].startsWith('--') ? args[2] : R.ageNow(ep)))).text; console.log(t); if (args.includes('--notify')) await notifyAsMuse(t);
   }
-  else if (cmd === 'weekly') { const R = await import('./review.mjs'); const w = R.weekly(); console.log(w.text); if (args.includes('--notify')) await notifyDiscord(w.text); }
+  else if (cmd === 'weekly') { const R = await import('./review.mjs'); const w = await R.weeklyWithMuse(); console.log(w.text); if (args.includes('--notify')) await notifyAsMuse(w.text); }
   else if (cmd === 'metrics') { if (opt('--skip')) SKIP_METRICS = opt('--skip').split(','); const id = args[1] && !args[1].startsWith('--') ? args[1] : null; const list = id ? [getEpisode(id)].filter(Boolean) : episodes().filter(e => Date.now() - Date.parse(e.created_at) < 30 * 86400e3); await metricsReport(list, { accounts: !id }); }
   else if (cmd === 'plan') {   // 只登记、不上传：大屏「分发计划」里先看到这一期
     if (args[1] && !args[1].startsWith('--')) { const r = planDir(path.resolve(args[1])); console.log(r ? `已登记计划：${r}` : '这一期已经登记过了'); }

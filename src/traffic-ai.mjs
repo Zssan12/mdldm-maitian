@@ -1,16 +1,13 @@
 // Muse 每日一次流量总结：基于全量统计和头尾作品，通过本机 MuseBridge 生成诊断与 3 条可执行建议，存库并写入经验清单
 import fs from 'node:fs';
 import { config } from './feishu.mjs';
-import { museBridgeUrl, museBridgeKey } from './muse-bridge.mjs';
+import { askReviewMuse, askChecked } from './muse-review.mjs';
 import { computeTrafficAnalytics, formatAnalyticsForAi } from './traffic-analytics.mjs';
 import { LESSONS_PATH, saveTrafficLesson } from './review.mjs';
 
 const readMeta = (db, k) => (db.prepare('SELECT value FROM meta WHERE key=?').get(k) || {}).value;
 const writeMeta = (db, k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
 
-const SESSION_KEY = 'zjia-traffic-daily';
-// 来源：沿用 trends-muse.mjs 与 breakdown.mjs 对本机 MuseBridge 单次深度分析 10 分钟超时上限
-const ASK_TIMEOUT_MS = 600000;
 // 来源：沿用 breakdown.mjs LESSONS_MAX，读取近期复盘经验约 3000 字避免重复建议
 const LESSONS_MAX = 3000;
 // 来源：用户 03:56 方案与交接要求固定输出 3 条可执行建议
@@ -38,7 +35,7 @@ export function buildTrafficAiPrompt(analytics, { lessonsText = '' } = {}) {
   const context = formatAnalyticsForAi(analytics, { lessonsText });
   return `你是z家多账号矩阵的短视频数据分析顾问。请根据下面最新采集到的真实账号作品与粉丝数据，给出深刻、不套话、可直接执行的每日复盘总结。
 注意：
-1. 只依据下方提供的真实数据下结论；粉丝历史不足7天的账号或留存字段标注「暂无/未知」的账号必须实事求是说明，不要编造趋势或指标。
+1. 只依据下方提供的真实数据下结论，引用的数字必须是数据里原样出现的（可以四舍五入），不要自己另算；粉丝历史不足7天的账号或留存字段标注「暂无/未知」的账号必须实事求是说明，不要编造趋势或指标。
 2. 重点回答四件事：什么选题和表达方式目前最吃香、各账号现在卡在播放曝光还是互动转化（赞评藏转）、结合作品留存指标诊断是「开头钩子（2秒跳出率）」还是「中段节奏（5秒完播/完播率/平均播放时长）」卡点、下一条具体怎么改（选题/标题/前2秒钩子/中段节奏/分发账号）。
 3. 必须严格返回 1 个合法 JSON 对象（不要加多余开场白或解释），结构如下：
 {
@@ -58,24 +55,6 @@ export function buildTrafficAiPrompt(analytics, { lessonsText = '' } = {}) {
 
 【今日流量与粉丝实测数据】
 ${context}`;
-}
-
-async function askMuseChat(prompt, cfg = config) {
-  const key = museBridgeKey();
-  if (!key) throw new Error('没找到本机 MuseBridge 密钥（~/.config/bothouse/muse-local.env）');
-  const r = await fetch(`${museBridgeUrl(cfg)}/v1/chat/completions`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: 'muse-chat',
-      messages: [{ role: 'user', content: prompt }],
-      session_key: SESSION_KEY,
-      new_thread: true,
-    }),
-    signal: AbortSignal.timeout(ASK_TIMEOUT_MS),
-  });
-  if (!r.ok) throw new Error(`MuseBridge HTTP ${r.status} ${(await r.text()).slice(0, 200)}`);
-  return (await r.json()).choices?.[0]?.message?.content || '';
 }
 
 function cleanSuggestion(item, idx) {
@@ -173,6 +152,14 @@ export function getTrafficAiView(db) {
   };
 }
 
+/** 每日总结发到频道里的文字。 */
+export function trafficAiText(res) {
+  if (!res.ok) return `📊 每日流量总结（${res.day}）\nMuse 这次没出结论：${res.error}`;
+  const r = res.report;
+  return [`📊 每日流量总结（${r.day}）`, r.headline, '', r.diagnosis, '', ...r.suggestions.map((s, i) => `${i + 1}. [${s.target}] ${s.title}：${s.action}${s.reason ? `（依据：${s.reason}）` : ''}`),
+    ...(r.watchouts.length ? ['', `盯紧：${r.watchouts.join('；')}`] : [])].filter((x, i, a) => x || a[i - 1]).join('\n');
+}
+
 /**
  * 执行一次 Muse 流量总结并存库 + 写入复盘经验清单。
  * 默认每天只生成一次，手动触发传 { force: true }。
@@ -182,7 +169,7 @@ export async function runDailyTrafficAi({
   cfg = config,
   force = false,
   now = Date.now(),
-  ask = askMuseChat,
+  ask = askReviewMuse,
   lessonsPath = LESSONS_PATH,
 } = {}) {
   initTrafficAi(db);
@@ -204,8 +191,10 @@ export async function runDailyTrafficAi({
   const prompt = buildTrafficAiPrompt(analytics, { lessonsText });
   const at = new Date(now).toISOString();
   try {
-    const raw = await ask(prompt, cfg);
-    const parsed = parseTrafficAiResponse(raw);
+    const { out: parsed, raw } = await askChecked({
+      prompt, data: formatAnalyticsForAi(analytics), parse: parseTrafficAiResponse, ask, cfg,
+      cited: (p) => [p.headline, p.diagnosis, ...p.suggestions.map(x => x.reason), ...p.watchouts],
+    });
     db.prepare(`INSERT INTO traffic_ai_reports (day, generated_at, model, headline, diagnosis, suggestions_json, watchouts_json, raw, error)
       VALUES (?,?,?,?,?,?,?,?,?)
       ON CONFLICT(day) DO UPDATE SET generated_at=excluded.generated_at, model=excluded.model, headline=excluded.headline,

@@ -2283,8 +2283,8 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (a.type === 'review') {
-      const r = await postJson('/api/review', { id: a.id });
-      toast(r.ok ? `复盘已发到 Discord${r.learned ? '，已记进经验清单' : ''}` : `复盘出好了，但没发出去：${r.error}`, 4000);
+      await postJson('/api/review', { id: a.id });
+      toast('已交给 Muse 写复盘，写好了会发到 Discord', 4000);
       return;
     }
     const runAction = async (payload) => {

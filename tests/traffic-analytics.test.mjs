@@ -159,13 +159,13 @@ test('Muse 每日总结能解析 JSON/Markdown、只跑一次、失败不丢旧�
     assert.match(prompt, /尾部垫底作品/);
     return '```json\n' + JSON.stringify({
       headline: '宠物号高互动领跑，借光近期掉量需回调强故事钩子',
-      diagnosis: '借光组累计播放最高但近期两期均值下滑；小羽毛抖音单条互动超 16%，可加大更新密度。',
+      diagnosis: '借光组累计播放最高但近期两期均值下滑；小羽毛抖音单条互动突出，可加大更新密度。',
       suggestions: [
-        { title: '借光恢复强冲突开头', target: '借光组', action: '下条前 3 秒回归历史人物强冲突事件', reason: '早期强冲突作品达 3000 播，近期仅 100-120' },
-        { title: '小羽毛加更短萌宠', target: '小羽毛', action: '围绕黑猫拟人反差再拍 2 条同系列', reason: '单条互动率 16.7%，远高于均值' },
+        { title: '借光恢复强冲突开头', target: '借光组', action: '下条前 3 秒回归历史人物强冲突事件', reason: '早期强冲突作品播放明显更高' },
+        { title: '小羽毛加更短萌宠', target: '小羽毛', action: '围绕黑猫拟人反差再拍 2 条同系列', reason: '单条互动率远高于均值' },
         { title: '补齐 B 站登录采集', target: 'B站·号2', action: '先重登账号再同步，纳入统一对比', reason: '目前无可用数据' },
       ],
-      watchouts: ['抖音粉丝历史仅 2 天，暂不按 7 天涨幅下结论'],
+      watchouts: ['抖音粉丝历史太短，暂不下涨幅结论'],
     }) + '\n```';
   };
 
@@ -278,11 +278,11 @@ test('Web API 与大屏/流量页前端渲染正常输出统计、Muse 3 条建�
       headline: '宠物号高互动领跑，借光需恢复故事钩子',
       diagnosis: '借光总播放高但近期下滑；小羽毛互动优秀。',
       suggestions: [
-        { title: '补强前3秒钩子', target: '借光组', action: '回到历史强冲突开场', reason: '早期达 3000 播' },
-        { title: '黑猫系列加更', target: '小羽毛', action: '多拍日常反差', reason: '互动 16.7%' },
+        { title: '补强前3秒钩子', target: '借光组', action: '回到历史强冲突开场', reason: '早期播放更高' },
+        { title: '黑猫系列加更', target: '小羽毛', action: '多拍日常反差', reason: '互动突出' },
         { title: '登录 B 站子号', target: 'B站·号2', action: '补登并采集', reason: '暂无数据' },
       ],
-      watchouts: ['抖音粉丝历史不足 7 天'],
+      watchouts: ['抖音粉丝历史不足'],
     }),
     lessonsPath: lessonsFile,
   });
