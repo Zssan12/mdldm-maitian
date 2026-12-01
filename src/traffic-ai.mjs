@@ -4,6 +4,7 @@ import { config } from './feishu.mjs';
 import { askReviewMuse, askChecked } from './muse-review.mjs';
 import { computeTrafficAnalytics, formatAnalyticsForAi } from './traffic-analytics.mjs';
 import { LESSONS_PATH, saveTrafficLesson } from './review.mjs';
+import { localDayOf, markTrafficAi, trafficAiState } from './traffic-schedule.mjs';
 
 const readMeta = (db, k) => (db.prepare('SELECT value FROM meta WHERE key=?').get(k) || {}).value;
 const writeMeta = (db, k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').run(k, String(v));
@@ -158,6 +159,22 @@ export function trafficAiText(res) {
   const r = res.report;
   return [`📊 每日流量总结（${r.day}）`, r.headline, '', r.diagnosis, '', ...r.suggestions.map((s, i) => `${i + 1}. [${s.target}] ${s.title}：${s.action}${s.reason ? `（依据：${s.reason}）` : ''}`),
     ...(r.watchouts.length ? ['', `盯紧：${r.watchouts.join('；')}`] : [])].filter((x, i, a) => x || a[i - 1]).join('\n');
+}
+
+/**
+ * 定时的每日总结：问 Muse、发到频道、记进当天排期。守护进程在采完数据后调一次；
+ * 没出结论当天每小时带 retryOnly 再来，只有当天问过但没出的才会真的再问。失败只在第一次说，之后出了才发总结。
+ */
+export async function scheduledTrafficAi({ send, retryOnly = false, now = Date.now(), run = runDailyTrafficAi, ...opt }) {
+  const day = localDayOf(now), was = trafficAiState(day);
+  if (retryOnly && was !== false && was !== 'pending') return null;
+  if (was !== false) markTrafficAi(day, 'pending');   // 先记：等 Muse 时进程被重启，也能接着补
+  let res;
+  try { res = await run({ ...opt, now }); } catch (e) { res = { ok: false, day: bjDay(now), error: e.message }; }
+  markTrafficAi(day, !!res.ok);
+  if (!res.ok) console.error('每日 Muse 流量总结失败：' + res.error);
+  if (!res.skipped && (res.ok || was !== false)) await send(trafficAiText(res));
+  return res;
 }
 
 /**

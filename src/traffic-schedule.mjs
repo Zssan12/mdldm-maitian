@@ -150,6 +150,16 @@ export function markTrafficScheduleDone({
   return slot;
 }
 
+/** 只记某天的 Muse 总结进度：'pending' 正在等、true 出了、false 没出；不动采集的完成时间。 */
+export function markTrafficAi(day, aiOk, { getFn = getMeta, setFn = setMeta } = {}) {
+  const store = loadStore(getFn);
+  if (!store[day]) return;
+  store[day].aiOk = aiOk;
+  saveStore(store, setFn);
+}
+
+export const trafficAiState = (day, { getFn = getMeta } = {}) => loadStore(getFn)[day]?.aiOk ?? null;
+
 /**
  * 供网页、CLI 和验收检查使用的排期视图：展示开关状态与未来数天随机排期。
  */

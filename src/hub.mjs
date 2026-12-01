@@ -23,8 +23,8 @@ import { evaluateTrafficAlerts } from './traffic-alerts.mjs';
 import { notifyAsMuse } from './muse-review.mjs';
 import { trendRadarTick, collectTrends, pushDigest, buildDigest } from './trends.mjs';
 import { collectFollowers } from './followers.mjs';
-import { runDailyTrafficAi, trafficAiText } from './traffic-ai.mjs';
-import { runScheduledTrafficCycle, trafficScheduleView, markTrafficScheduleDone, localDayOf } from './traffic-schedule.mjs';
+import { runDailyTrafficAi, scheduledTrafficAi } from './traffic-ai.mjs';
+import { runScheduledTrafficCycle, trafficScheduleView } from './traffic-schedule.mjs';
 import * as drv from './driver.mjs';
 import { ccbagAccountOf } from './chrome-shim.mjs';
 import { activeAccount } from './ccbag.mjs';
@@ -750,7 +750,18 @@ function scanPlans() {
 }
 
 // 常驻：每 5 分钟看一眼。到了定时时间自动取链接；你还没点的平台定时提醒并检查
-let reviewRun = null;   // 正在后台等 Muse 写的复盘，一次只跑一轮
+let reviewRun = null, aiRun = null;   // 正在后台等 Muse 写的复盘、每日总结，各自一次只跑一轮；后来的排在后面，不丢
+const startReview = (retryOnly = false) => {
+  const p = (reviewRun || Promise.resolve()).then(() => import('./review.mjs'))
+    .then(R => R.runDue({ retryOnly, isDone: (k) => !!getMeta(k), markDone: (k) => setMeta(k, Date.now()), send: (t) => notifyAsMuse(t) }))
+    .catch((e) => console.error('复盘出错：' + e.message)).finally(() => { if (reviewRun === p) reviewRun = null; });
+  reviewRun = p;
+};
+const startTrafficAi = (retryOnly = false) => {
+  const p = (aiRun || Promise.resolve()).then(() => scheduledTrafficAi({ db, cfg: config, retryOnly, send: (t) => notifyAsMuse(t) }))
+    .catch((e) => console.error('每日 Muse 流量总结失败：' + e.message)).finally(() => { if (aiRun === p) aiRun = null; });
+  aiRun = p;
+};
 async function daemon() {
   let webSrv = null;
   let mediaSup = null;
@@ -879,9 +890,7 @@ async function daemon() {
         await metricsReport(episodes().filter(e => Date.now() - Date.parse(e.created_at) < 30 * 86400e3), { accounts: false, followers: false }).catch((e) => console.error('流量采集出错：' + e.message));
         // 采完流量：到第 1/3/7 天的期出复盘卡片，周一出周报（每条只发一次）
         // 结论要等 Muse（它在生视频时会排队），不能卡住发布主循环，放后台跑
-        reviewRun ||= import('./review.mjs')
-          .then(R => R.runDue({ isDone: (k) => !!getMeta(k), markDone: (k) => setMeta(k, Date.now()), send: (t) => notifyAsMuse(t) }))
-          .catch((e) => console.error('复盘出错：' + e.message)).finally(() => { reviewRun = null; });
+        startReview();
       }
       // 每日一次随机时间自动采集账号作品、粉丝数并触发 Muse 每日分析（不跟固定钟点跑）
       await runScheduledTrafficCycle({
@@ -891,14 +900,10 @@ async function daemon() {
         evaluateAlertsFn: () => evaluateTrafficAlerts(),
         syncBoardFn: () => board(),
         // 同上：总结放后台等 Muse，写好了补记排期结果并发到频道
-        runAiFn: async () => {
-          const day = localDayOf();
-          runDailyTrafficAi({ db, cfg: config })
-            .then(async (res) => { markTrafficScheduleDone({ day, aiOk: !!res.ok }); if (!res.skipped) await notifyAsMuse(trafficAiText(res)); })
-            .catch((e) => { markTrafficScheduleDone({ day, aiOk: false }); console.error('每日 Muse 流量总结失败：' + e.message); });
-          return { pending: true };
-        },
+        runAiFn: async () => { startTrafficAi(); return { pending: true }; },
       }).catch((e) => console.error('每日随机采集调度出错：' + e.message));
+      // Muse 没出结论的复盘、周报、当天总结：每小时再问一次，出了只补结论（来源：沿用登录保活、NAS 提醒的 60 分钟）
+      if (!reviewRun && !aiRun && every('museRetry', 60 * MIN)) { startReview(true); startTrafficAi(true); }
       // 热点选题雷达：每 30 分钟抓一次热榜，早晚到点推一条 Discord
       await trendRadarTick().catch((e) => console.error('热点选题雷达出错：' + e.message));
       // 发布前一晚 20 点后：第二天要发、还没开跑的期，先查一遍登录，掉线的今晚就扫码

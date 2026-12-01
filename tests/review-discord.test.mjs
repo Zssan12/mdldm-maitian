@@ -55,7 +55,7 @@ test('Muse 引用数据里没有的数字：指出来让它改一次，还不对
   assert.equal(asked.length, 2);
   assert.match(asked[1], /98765/);
   assert.match(sent[0], /Muse 这次没出结论：Muse 引用了数据里没有的数字：98765/);
-  assert.deepEqual(marked, []);
+  assert.deepEqual(marked, ['review:cur:3:pending', 'review:cur:3:nums']);   // 没记 review:cur:3
   assert.equal(fs.readFileSync(R.LESSONS_PATH, 'utf8'), before);
   // 改对了就照常用
   let i = 0;

@@ -209,7 +209,8 @@ export async function reviewAndLearn(ep, ageDays, { ask, cfg = config } = {}) {
   if (cur0(r)) return { r, text: nums + '\n\n还没有播放数据，先不记经验', lesson: null, error: '' };
   try {
     const l = saveLesson(r, await lesson(r, { ask, cfg }));
-    return { r, text: `${nums}\n\n${lessonText(l)}\n（已记进复盘经验清单）`, lesson: l, error: '' };
+    const conclusion = `${lessonText(l)}\n（已记进复盘经验清单）`;
+    return { r, text: `${nums}\n\n${conclusion}`, conclusion, lesson: l, error: '' };
   } catch (e) {
     return { r, text: `${nums}\n\nMuse 这次没出结论：${e.message}`, lesson: null, error: e.message };
   }
@@ -232,29 +233,34 @@ ${w.text}`;
       parse: (raw) => { const o = jsonOf(raw), c = listOf(o.comment ?? [])[0]; if (!c) throw new Error('Muse 没写点评'); return { comment: c, next: listOf(o.next ?? []) }; },
       cited: (x) => [x.comment],
     });
-    return { ...w, text: [w.text, '', `点评：${out.comment}`, ...(out.next.length ? [`下周怎么做：${out.next.join('；')}`] : [])].join('\n'), error: '' };
+    const conclusion = [`点评：${out.comment}`, ...(out.next.length ? [`下周怎么做：${out.next.join('；')}`] : [])].join('\n');
+    return { ...w, text: `${w.text}\n\n${conclusion}`, conclusion, error: '' };
   } catch (e) {
     return { ...w, text: `${w.text}\n\nMuse 这次没出点评：${e.message}`, error: e.message };
   }
 }
 
 // 守护进程每天采完流量后调：到了第 1/3/7 天的期出复盘；周一出周报。逐条交给 send。
-// isDone/markDone 记哪些出过；复盘没出结论不记，下一天还在两天窗口里就再试；周报只在周一出，出过就记。
-export async function runDue({ isDone, markDone, send, ask, cfg = config, now = Date.now() }) {
+// 出了结论才记 k（做完）。没出结论的记 k:pending（开始过、还没做完），之后再补：守护进程每小时用 retryOnly 再问一次。
+// 数字发出去过就记 k:nums，补的时候只发结论，又失败就不再发。复盘补到两天窗口结束，周报补到下周一换新的一期。
+export async function runDue({ isDone, markDone, send, ask, cfg = config, now = Date.now(), retryOnly = false }) {
+  const once = async (k, inTime, make) => {
+    if (isDone(k) || !(isDone(`${k}:pending`) || (inTime && !retryOnly))) return;
+    markDone(`${k}:pending`);   // 先记：等 Muse 时进程被重启，也能接着补
+    const numsSent = isDone(`${k}:nums`), out = await make();
+    if (!out.error) markDone(k);
+    if (!numsSent) { if ((await send(out.text))?.ok !== false) markDone(`${k}:nums`); }
+    else if (out.conclusion) await send(`${out.text.split('\n')[0]}（补结论）\n${out.conclusion}`);
+    else if (out.error) console.error(`[Muse 复盘] ${k} 又没出结论：${out.error}`);
+  };
   for (const ep of episodes()) {
     const t0 = pubAt(ep); if (!t0 || t0 > now) continue;
     if (!getTasks(ep.id).some(t => t.state === 'published')) continue;
     for (const age of [1, 3, 7]) {
-      const k = `review:${ep.id}:${age}`;
-      if (!(now >= t0 + age * DAY && now < t0 + (age + 2) * DAY) || isDone(k)) continue;
-      const out = await reviewAndLearn(ep, age, { ask, cfg });
-      if (!out.error) markDone(k);
-      await send(out.text);
+      if (!(now >= t0 + age * DAY && now < t0 + (age + 2) * DAY)) continue;
+      await once(`review:${ep.id}:${age}`, true, () => reviewAndLearn(ep, age, { ask, cfg }));
     }
   }
-  const d = new Date(now + 8 * 3600e3);
-  if (d.getUTCDay() === 1) {
-    const k = `weekly:${weekly(now).key}`;
-    if (!isDone(k)) { const w = await weeklyWithMuse(now, { ask, cfg }); markDone(k); await send(w.text); }
-  }
+  const monday = new Date(now + 8 * 3600e3).getUTCDay() === 1;
+  await once(`weekly:${weekly(now).key}`, monday, () => weeklyWithMuse(now, { ask, cfg }));
 }
