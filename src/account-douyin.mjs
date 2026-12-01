@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto';
 import { withTab, evaluate, click, sleep } from './driver.mjs';
+import { fetchDouyinAudienceInTab } from './account-audience.mjs';
 
 const NEXT = '[aria-label="下一页"],[title="下一页"],[aria-label="Next Page"],[title="Next Page"],[class*="page-next"]';
 const PAGE_SIZE = 50; // 来源：沿用 account-bilibili.mjs 与实测 /janus/douyin/creator/pc/work_list 每页上限
@@ -261,11 +262,19 @@ export async function collectDouyinRetentionViaBatchApi(tab, rows, {
   return { skipped: false, matched, circuitBroken: false };
 }
 
-export async function collectDouyinVideos({ existingRetention = new Map(), nowMs = Date.now() } = {}) {
+export async function collectDouyinVideos({ existingRetention = new Map(), nowMs = Date.now(), onAudience = null } = {}) {
   return withTab('https://creator.douyin.com/creator-micro/content/manage', async tab => {
+    const captureAudience = async () => {
+      if (typeof onAudience !== 'function') return;
+      try {
+        const snap = await fetchDouyinAudienceInTab(tab);
+        if (snap) await onAudience(snap);
+      } catch {}
+    };
     const apiResult = await collectDouyinViaApi(tab);
     if (apiResult.ok) {
       await collectDouyinRetentionViaBatchApi(tab, apiResult.rows, { existingRetention, nowMs }).catch(() => {});
+      await captureAudience();
       return apiResult.rows;
     }
 
@@ -287,6 +296,7 @@ export async function collectDouyinVideos({ existingRetention = new Map(), nowMs
       if (data.finished) {
         const rows = [...videos.values()];
         await collectDouyinRetentionViaBatchApi(tab, rows, { existingRetention, nowMs }).catch(() => {});
+        await captureAudience();
         return rows;
       }
       previous = data.signature;

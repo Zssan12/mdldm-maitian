@@ -7,6 +7,7 @@ import { SITE } from './site.mjs';
 import { douyinTargets, verifyDouyinAccountIdentity, readDouyinPageIdentity } from './douyin-accounts.mjs';
 import { getXhsSiteOrigin, xhsUrlsForOrigin } from './xhs-accounts.mjs';
 import { getTargets } from './targets.mjs';
+import { parseXhsFansPageText, parseBilibiliFanPortrait, saveAccountAudience } from './account-audience.mjs';
 
 const { evaluate, withTab, sleep } = drv;
 const runInBrowser = (target, fn) => drv.withTargetBrowser ? drv.withTargetBrowser(target, fn) : fn();
@@ -20,8 +21,11 @@ const SHADOW_TEXT = `(()=>{const R=document.querySelector('wujie-app')&&document
 
 // 每个采集器返回 { total, history: [{ day, total?, net?, gain?, loss? }] }；history 里只有 net 的，由 fill() 从今天的总数往回推
 export const followerCollectors = {
-  async bilibili() {
-    const r = await withTab('https://member.bilibili.com/platform/home', (t) => evaluate(t, `Promise.all([${get('/x/web/index/stat')},${get('/x/web/data/v2/overview/stat/graph?period=2&s_locale=zh_CN&type=fan')}]).then(([a,b])=>({total:a.data&&a.data.total_fans,inc:a.data&&a.data.incr_fans,tend:(b.data&&b.data.tendency)||[]}))`));
+  async bilibili(target = null) {
+    const r = await withTab('https://member.bilibili.com/platform/home', (t) => evaluate(t, `Promise.all([${get('/x/web/index/stat')},${get('/x/web/data/v2/overview/stat/graph?period=2&s_locale=zh_CN&type=fan')},${get('/x/web/data/fan')}.catch(()=>null)]).then(([a,b,f])=>({total:a.data&&a.data.total_fans,inc:a.data&&a.data.incr_fans,tend:(b.data&&b.data.tendency)||[],fan:f}))`));
+    if (r && r.fan && target?.id) {
+      try { saveAccountAudience(db, target.id, parseBilibiliFanPortrait(r.fan, { followers: r.total ?? null })); } catch {}
+    }
     return r && r.total != null && { total: r.total, todayNet: r.inc || 0, history: r.tend.map(x => ({ day: dayOf(x.date_key * 1000), net: x.total_inc })) };
   },
   async douyin() {
@@ -30,7 +34,13 @@ export const followerCollectors = {
   },
   async xhs(target = null) {
     const fansUrl = xhsUrlsForOrigin(getXhsSiteOrigin(target?.id || 'xhs', getMeta)).fansData;
-    const r = await withTab(fansUrl, async (t) => { await sleep(3000); return evaluate(t, `${get('/api/galaxy/creator/data/fans/overall_new')}.then(x=>{const d=x.data.thirty,m=(a)=>Object.fromEntries((a||[]).map(i=>[i.date,i.count]));const g=m(d.rise_fans_list),l=m(d.leave_fans_list);return {total:d.fans_count,list:(d.fans_list||[]).map(i=>({date:i.date,total:i.count,gain:g[i.date],loss:l[i.date]}))}})`); }, { background: true });
+    const r = await withTab(fansUrl, async (t) => {
+      await sleep(3000);
+      return evaluate(t, `${get('/api/galaxy/creator/data/fans/overall_new')}.then(x=>{const d=x.data.thirty,m=(a)=>Object.fromEntries((a||[]).map(i=>[i.date,i.count]));const g=m(d.rise_fans_list),l=m(d.leave_fans_list);return {total:d.fans_count,list:(d.fans_list||[]).map(i=>({date:i.date,total:i.total??i.count,gain:g[i.date],loss:l[i.date]})),domText:document.body.innerText||''}})`);
+    }, { background: true });
+    if (r?.domText && target?.id) {
+      try { saveAccountAudience(db, target.id, parseXhsFansPageText(r.domText, { portalUrl: fansUrl })); } catch {}
+    }
     return r && r.total != null && { total: r.total, history: r.list.map(x => ({ day: dayOf(x.date), total: x.total, gain: x.gain ?? null, loss: x.loss ?? null })) };
   },
   async channels() {

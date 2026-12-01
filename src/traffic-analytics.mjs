@@ -2,6 +2,7 @@
 import { accountTargets } from './account-targets.mjs';
 import { groupsOf } from './groups.mjs';
 import { targetDisplayName } from './douyin-accounts.mjs';
+import { getAccountAudienceView, formatAudienceForAi } from './account-audience.mjs';
 
 // 来源：沿用 hub.mjs / review.mjs 一天的毫秒数定义
 const DAY_MS = 864e5;
@@ -319,7 +320,7 @@ function escHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, summary }) {
+function buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, summary, audience }) {
   const insights = [];
   const fmt = (n) => Math.round(n).toLocaleString('en-US');
 
@@ -415,6 +416,27 @@ function buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, s
     });
   }
 
+  // 7. 受众画像摘要（仅展示已解锁真实画像的账号特征）
+  const availAud = (audience?.accounts || []).filter(a => a.status === 'available' && (a.gender?.length || a.age?.length));
+  if (availAud.length) {
+    const a0 = availAud[0];
+    const accName = accounts.find(x => x.id === a0.platform)?.name || a0.platform;
+    const bits = [];
+    if (a0.gender?.length) bits.push(`${a0.gender[0].label} ${a0.gender[0].pct.toFixed(0)}%`);
+    if (a0.age?.length) {
+      const topAge = [...a0.age].sort((x, y) => y.pct - x.pct)[0];
+      if (topAge) bits.push(`主力年龄 ${topAge.label}(${topAge.pct.toFixed(0)}%)`);
+    }
+    if (a0.activeHours?.length) bits.push(`活跃 ${a0.activeHours[0].label}点`);
+    if (bits.length) {
+      insights.push({
+        kind: '',
+        tag: '受众',
+        text: `<b>${escHtml(accName)}</b> 已解锁粉丝画像（${escHtml(bits.join(' · '))}）${a0.lowSample ? '（样本偏少仅参考）' : ''}。`,
+      });
+    }
+  }
+
   return insights;
 }
 
@@ -449,6 +471,7 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
       videos: [],
       followerSeries: [],
       dailySeries: [],
+      audience: getAccountAudienceView(db, []),
       thresholds: {
         minRateViews: MIN_RATE_VIEWS,
         lowVideoRatio: LOW_VIDEO_RATIO,
@@ -574,7 +597,8 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
     avgViewSec: weightedAvg(retentionList, v => v.avgViewSec),
   };
 
-  const insights = buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, summary });
+  const audience = getAccountAudienceView(db, ids);
+  const insights = buildInsights({ accounts, groupStats, topVideos, bottomVideos, drops, summary, audience });
 
   const followerSeries = accounts
     .map(a => ({
@@ -613,6 +637,7 @@ export function computeTrafficAnalytics(db, cfg = {}, { groupId = 'all', now = D
     videos: enrichedVideos,
     followerSeries,
     dailySeries,
+    audience,
     thresholds: {
       minRateViews: MIN_RATE_VIEWS,
       lowVideoRatio: LOW_VIDEO_RATIO,
@@ -695,10 +720,35 @@ export function formatAnalyticsForAi(analytics, { lessonsText = '' } = {}) {
     for (const d of analytics.drops) lines.push(`- ${d.title}：${d.detail}`);
   }
 
+  const audienceBlock = formatAudienceForAi(
+    analytics.audience,
+    new Map((analytics.accounts || []).map(a => [a.id, a.name])),
+  );
+  if (audienceBlock) lines.push(audienceBlock);
+
   if (lessonsText) {
     lines.push('\n【历史复盘经验摘要】\n' + lessonsText);
   }
   return lines.join('\n');
+}
+
+/**
+ * 供 Muse 复盘或周报按需读取的独立受众画像摘要（与 traffic-ai.mjs / review.mjs 无冲突接缝）。
+ */
+export function getAudienceAnalysisSummary(db, cfg = {}, { groupId = 'all' } = {}) {
+  const allTargets = accountTargets(cfg);
+  const { groups } = buildGroupLookup(cfg);
+  const activeGrp = groupId && groupId !== 'all' ? groups.find(g => g.id === groupId) : null;
+  const allowSet = activeGrp ? new Set(activeGrp.targetIds || []) : null;
+  const targets = allowSet ? allTargets.filter(t => allowSet.has(t.id)) : allTargets;
+  const ids = targets.map(t => t.id);
+  const audience = getAccountAudienceView(db, ids);
+  const nameMap = new Map(targets.map(t => [t.id, t.name]));
+  return {
+    groupId: activeGrp ? activeGrp.id : 'all',
+    audience,
+    text: formatAudienceForAi(audience, nameMap),
+  };
 }
 
 export function accountDisplayName(id, cfg) {
