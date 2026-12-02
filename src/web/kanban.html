@@ -161,7 +161,7 @@ function waitHTML() {
 function feedHTML() {
   const ev = K.events || [];
   const rows = ev.map(e => `<li title="${esc(e.title)}${e.note ? ' · ' + esc(e.note) : ''}"><time>${hm(e.at)}</time><em class="${esc(e.kind)}">${esc(e.label)}</em><b><code>#${esc(e.id)}</code>${esc(e.title)}</b><span>${esc(e.who)}</span></li>`).join('');
-  return `<section class="kb-pane kb-feed"><h2><span class="ic">↻</span>今日动态<span>${ev.length}</span><small>派出 · 交回 · 放行 · 打回，新的在上</small></h2>${rows ? `<ul class="kb-tl">${rows}</ul>` : '<div class="kb-ok">今天还没有动静</div>'}</section>`;
+  return `<section class="kb-pane kb-feed"><h2><span class="ic">↻</span>动态<span>${ev.length}</span><small>近 24 小时的派出 · 交回 · 放行 · 打回，新的在上</small></h2>${rows ? `<ul class="kb-tl">${rows}</ul>` : '<div class="kb-ok">近 24 小时没有动静</div>'}</section>`;
 }
 
 function teamHTML() {
