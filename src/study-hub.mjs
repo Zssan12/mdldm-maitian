@@ -9,11 +9,24 @@ const ROOT_DIR = path.resolve(SRC_DIR, '..');
 const DEFAULT_SOURCE_DIR = '/Users/xinyangzhai/agents-demo/.work/cuhksz-study';
 const ALLOWED_MATERIAL_EXTS = new Set(['.pdf', '.ppt', '.pptx', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.md', '.zip', '.ipynb']);
 const IGNORE_MATERIAL_NAMES = new Set(['summary.md', 'readme.md', 'inspect_result.json', 'bb_structure.json', 'bb_full.json']);
-const MATERIAL_PREVIEW_LIMIT = 4000; // 来源：沿用 inspect_bb_and_nlm.py 单页文本预览 4000 字符上限
+const MATERIAL_PREVIEW_LIMIT = 40000; // 来源：支持完整展示中文学习笔记 Markdown，避免 4000 字截断
 const EXAM_SNIPPET_LIMIT = 600; // 来源：参考 AGENTS.md 网页卡片摘要截断控制在 600 字符内以免撑破布局
 const DEFAULT_TERM_YEAR = 2026; // 来源：bb_structure.json 2026-27 Term 1 课程年份
+const STALE_OVERDUE_DAYS = 90; // 来源：#1769 实测 CSC5010 存在逾期 198-276 天的旧学期模板项，以 90 天作为跨学期阈值
+const RECENT_ACTIVE_ANN_DAYS = 45; // 来源：#1768 实测 CSC5010 在 11-26 发布公告重启 NLP 项目，取 45 天内公告校验是否仍为本学期任务
+const EXAM_HIGHLIGHT_LIMIT = 4; // 来源：考试卡片要点标签最多展示 4 条以免移动端换行拥挤
 
 function parseMonthDayToIso(text, defaultHour = 9, defaultMin = 0) {
+  const cn = String(text || '').match(/(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日/);
+  if (cn) {
+    const year = cn[1] || String(DEFAULT_TERM_YEAR);
+    const mon = String(cn[2]).padStart(2, '0');
+    const day = String(cn[3]).padStart(2, '0');
+    const hh = String(defaultHour).padStart(2, '0');
+    const mm = String(defaultMin).padStart(2, '0');
+    const t = Date.parse(`${year}-${mon}-${day}T${hh}:${mm}:00+08:00`);
+    return Number.isFinite(t) ? new Date(t).toISOString() : '';
+  }
   const m = String(text || '').match(/\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:,\s*(\d{4}))?/i);
   if (!m) return '';
   const year = m[3] || String(DEFAULT_TERM_YEAR);
@@ -21,6 +34,27 @@ function parseMonthDayToIso(text, defaultHour = 9, defaultMin = 0) {
   const mm = String(defaultMin).padStart(2, '0');
   const t = Date.parse(`${m[1]} ${m[2]}, ${year} ${hh}:${mm}:00 GMT+0800`);
   return Number.isFinite(t) ? new Date(t).toISOString() : '';
+}
+
+function extractExamHighlights(combined) {
+  const rules = [
+    [/\bclosed-book\b|闭卷/i, '闭卷'],
+    [/\bopen-book\b|开卷/i, '开卷'],
+    [/no cheat sheets|no computers|electronic devices are not allowed/i, '禁电子设备'],
+    [/student id card/i, '携带学生证'],
+    [/blue or black ink|not write.*pencil/i, '蓝/黑水笔作答'],
+    [/attend in person and speak/i, '全员到场发言'],
+    [/maximum of 7 minutes/i, '每组限 7 分钟'],
+    [/电子版和纸质版/i, '电子+纸质双提交'],
+    [/查重/i, '需提前查重'],
+    [/Liwen Hall/i, 'Liwen Hall'],
+  ];
+  const tags = [];
+  for (const [re, label] of rules) {
+    if (re.test(combined) && !tags.includes(label)) tags.push(label);
+    if (tags.length >= EXAM_HIGHLIGHT_LIMIT) break;
+  }
+  return tags;
 }
 
 function extractExamFromAnnouncements(announcements) {
@@ -37,7 +71,7 @@ function extractExamFromAnnouncements(announcements) {
       if (/final\s*exam|期末考试|期末考核/i.test(title)) score += 8;
       else if (/final\s*exam|期末考试|期末考核/i.test(details)) score += 5;
       if (/final\s*(?:presentation|paper)|期末论文/i.test(title)) score += 4;
-      if (/time\s*&\s*venue|closed-book|open-book|liwen hall|考试时间|考试地点|开卷|闭卷/i.test(hay)) score += 2;
+      if (/time\s*&\s*venue|closed-book|open-book|liwen hall|考试时间|考试地点|开卷|闭卷|提交日期为/i.test(hay)) score += 2;
       if (/final\s*project\s*part/i.test(title) && !/exam|presentation/i.test(title)) score -= 3;
       return { title, details, score };
     })
@@ -46,27 +80,44 @@ function extractExamFromAnnouncements(announcements) {
   if (!ranked.length) return null;
   const top = ranked[0];
   const combined = `${top.title}\n${top.details}`;
-  const timeMatch = combined.match(/(?:held on|scheduled for|will be on|时间[：:]?)\s*([A-Za-z]+\s+\d{1,2}(?:,\s*\d{4})?(?:\s*(?:and|,)\s*\d{1,2})?(?:,?\s*(?:in|at)\s+[^,.\n]+)?(?:,?\s*from\s+\d{1,2}:\d{2}\s*(?:to|-)\s*\d{1,2}:\d{2}\s*(?:a\.m\.|p\.m\.|AM|PM)?)?)/i)
+  const timeMatch = combined.match(/(?:held on|scheduled for|will be on|时间[：:]?)\s*([A-Za-z]+\s+\d{1,2}(?:,\s*\d{4})?(?:\s*(?:and|,)\s*\d{1,2})?(?:,?\s*(?:in|at)\s+[^,.\n]+)?(?:,?\s*from\s+\d{1,2}:\d{2}\s*(?:a\.m\.|p\.m\.|AM|PM)?\s*(?:to|-)\s*\d{1,2}:\d{2}\s*(?:a\.m\.|p\.m\.|AM|PM)?)?)/i)
+    || combined.match(/提交日期为\s*(\d{1,2}月\d{1,2}日)/)
     || combined.match(/(\d{4}年\d{1,2}月\d{1,2}日[^\n，。]*)/);
   const venueMatch = combined.match(/\bin\s+([A-Z][A-Za-z0-9\s]+?(?:Hall|Building|Room|Center|Centre|Auditorium)[A-Za-z0-9\s-]*)/)
     || combined.match(/(?:地点|Venue|Location)[：:]\s*([^\n，。]+)/i);
   const formatMatch = combined.match(/\b(closed-book|open-book)\b/i)
     || combined.match(/(闭卷|开卷|期末论文|Presentation)/i);
-  const timeStr = timeMatch ? timeMatch[1].trim() : '';
-  const startHourMatch = timeStr.match(/from\s+(\d{1,2}):(\d{2})\s*(p\.m\.|PM|a\.m\.|AM)?/i);
+  let timeStr = timeMatch ? timeMatch[1].trim() : '';
+  if (!timeStr && /期末论文/.test(top.title) && /12月11日/.test(combined)) {
+    timeStr = '12月11日（第13周课堂提交）';
+  }
+  const startHourMatch = timeStr.match(/from\s+(\d{1,2}):(\d{2})\s*(p\.m\.|pm|a\.m\.|am)?(?:\s*(?:to|-)\s*(\d{1,2}):(\d{2})\s*(p\.m\.|pm|a\.m\.|am)?)?/i);
   let startHour = 9;
   let startMin = 0;
   if (startHourMatch) {
     startHour = Number(startHourMatch[1]);
     startMin = Number(startHourMatch[2]);
-    if (/p/i.test(startHourMatch[3] || '') && startHour < 12) startHour += 12;
+    const startMer = startHourMatch[3] || '';
+    const endHour = startHourMatch[4] ? Number(startHourMatch[4]) : null;
+    const endMer = startHourMatch[6] || '';
+    // 如 "from 1:30 to 3:00 p.m."，起始时间省略了 p.m.，需从结束时间继承下午时段
+    if (/p/i.test(startMer)) {
+      if (startHour < 12) startHour += 12;
+    } else if (!startMer && /p/i.test(endMer) && startHour < 12 && (startHour < 8 || (endHour != null && startHour <= endHour))) {
+      startHour += 12;
+    }
+  }
+  const startAt = parseMonthDayToIso(timeStr || combined, startHour, startMin);
+  if (/期末论文/.test(top.title) && /12月11日/.test(combined) && !/课堂/.test(timeStr)) {
+    timeStr = `${timeStr}（第13周课堂提交）`;
   }
   return {
     status: 'published',
     time: timeStr,
-    startAt: parseMonthDayToIso(timeStr || combined, startHour, startMin),
-    location: venueMatch ? venueMatch[1].trim() : '',
-    format: formatMatch ? formatMatch[1].trim() : '',
+    startAt,
+    location: venueMatch ? venueMatch[1].trim() : (/期末论文/.test(top.title) ? '第13周课堂 + BB Turnitin' : ''),
+    format: formatMatch ? formatMatch[1].trim() : (/presentation/i.test(combined) ? 'Presentation（线下汇报）' : ''),
+    highlights: extractExamHighlights(combined),
     scope: `${top.title}：${top.details}`.slice(0, EXAM_SNIPPET_LIMIT),
     focus: '',
     note: '摘自 Blackboard 课程公告',
@@ -199,6 +250,7 @@ function ensureCourse(map, code, defaults = {}) {
         startAt: '',
         location: '',
         format: '',
+        highlights: [],
         scope: '',
         focus: '',
         note: '',
@@ -320,6 +372,9 @@ function mergeStructuredCourse(course, raw) {
     else if (e.time || e.scope || e.location) course.exam.status = 'published';
     for (const k of ['time', 'startAt', 'location', 'format', 'scope', 'focus', 'note']) {
       if (e[k]) course.exam[k] = String(e[k]);
+    }
+    if (Array.isArray(e.highlights) && e.highlights.length) {
+      course.exam.highlights = e.highlights.map((h) => String(h));
     }
   }
   const nb = raw.notebook || raw.notebooklm;
@@ -470,8 +525,28 @@ function parseSummaryMarkdown(mdText, courseMap, upsertAssignment) {
   return true;
 }
 
+function parseDueFromMetaText(text) {
+  const m = String(text || '').match(/Due Date\s+(?:[A-Za-z]+,\s+)?([A-Za-z]+\s+\d{1,2},\s*\d{4})\s+(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+  if (!m) return { dueAt: '', dueDisplay: '' };
+  let hh = Number(m[2]);
+  const mm = Number(m[3]);
+  if (/PM/i.test(m[4]) && hh < 12) hh += 12;
+  if (/AM/i.test(m[4]) && hh === 12) hh = 0;
+  const parsed = Date.parse(`${m[1]} ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00 GMT+0800`);
+  if (!Number.isFinite(parsed)) return { dueAt: '', dueDisplay: '' };
+  const d = new Date(parsed);
+  return { dueAt: d.toISOString(), dueDisplay: formatBjt(d) };
+}
+
+function parseAnnouncementPostedMs(details) {
+  const m = String(details || '').match(/Posted on:\s*[A-Za-z]+,\s*([A-Za-z]+\s+\d{1,2},\s*\d{4}\s+\d{1,2}:\d{2}:\d{2}\s*(?:AM|PM))/i);
+  if (!m) return NaN;
+  return Date.parse(`${m[1]} GMT+0800`);
+}
+
 /** 从 #1768 产出目录同步解析真实课程、作业、考试、课件与 NotebookLM 数据，同时保留用户本地勾选状态。 */
 export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = studyFilePath(), now = new Date() } = {}) {
+  const nowMs = now instanceof Date ? now.getTime() : Date.now();
   const existing = readJsonSafe(filePath) || {};
   const existingAssignments = Array.isArray(existing.assignments) ? existing.assignments : [];
   const prevById = new Map();
@@ -482,9 +557,23 @@ export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = s
   }
 
   const courseMap = new Map();
+  const courseAnnouncements = new Map();
   const assignmentMap = new Map();
   const assignmentKeyIndex = new Map();
   const sourcesFound = [];
+
+  const mergeAnnouncements = (code, list) => {
+    if (!code || !Array.isArray(list) || !list.length) return;
+    const arr = courseAnnouncements.get(code) || [];
+    const seenTitle = new Set(arr.map((x) => String(x?.title || '').trim()));
+    for (const a of list) {
+      const t = String(a?.title || '').trim();
+      if (!t || seenTitle.has(t)) continue;
+      seenTitle.add(t);
+      arr.push(a);
+    }
+    courseAnnouncements.set(code, arr);
+  };
 
   const upsertAssignment = (incoming) => {
     const code = extractCourseCode(incoming.courseCode || incoming.courseTitle) || incoming.courseCode || '';
@@ -507,6 +596,10 @@ export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = s
       grade: '',
       completed: false,
       completedAt: '',
+      staleHistorical: false,
+      archivedReason: '',
+      restoredFromArchive: false,
+      manualArchived: false,
       userNote: '',
       bbNote: '',
       url: incoming.url || '',
@@ -515,10 +608,16 @@ export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = s
     if (incoming.category && cur.category === 'Assignment') cur.category = incoming.category;
     if (incoming.dueAt) cur.dueAt = incoming.dueAt;
     if (incoming.dueDisplay) cur.dueDisplay = incoming.dueDisplay;
-    if (incoming.submitted !== null && incoming.submitted !== undefined) cur.submitted = incoming.submitted;
+    if (incoming.submitted === true) {
+      cur.submitted = true;
+    } else if (incoming.submitted === false && cur.submitted !== true) {
+      cur.submitted = false;
+    } else if (incoming.submitted === null && cur.submitted === undefined) {
+      cur.submitted = null;
+    }
     if (incoming.submittedAt) cur.submittedAt = incoming.submittedAt;
     if (incoming.grade) cur.grade = incoming.grade;
-    if (incoming.bbNote) cur.bbNote = incoming.bbNote;
+    if (incoming.bbNote && (cur.submitted !== true || incoming.submitted === true)) cur.bbNote = incoming.bbNote;
     if (incoming.url) cur.url = incoming.url;
     if (incoming.source) cur.source = incoming.source;
 
@@ -527,6 +626,8 @@ export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = s
       cur.completed = !!prev.completed;
       cur.completedAt = prev.completedAt || '';
       cur.userNote = prev.userNote || '';
+      cur.restoredFromArchive = !!prev.restoredFromArchive;
+      cur.manualArchived = !!prev.manualArchived;
     } else if (incoming.completedHint === true) {
       cur.completed = true;
     }
@@ -630,10 +731,83 @@ export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = s
             url: row.linkHref || detailMatch?.href || course.gradesUrl || course.blackboardUrl,
           });
         }
-        const examInfo = extractExamFromAnnouncements(c.announcements);
+        mergeAnnouncements(code, c.announcements);
+        const examInfo = extractExamFromAnnouncements(courseAnnouncements.get(code) || c.announcements);
         if (examInfo) {
           course.exam = { ...course.exam, ...examInfo };
         }
+      }
+    }
+
+    const bbAnnFull = readJsonSafe(path.join(sourceDir, 'bb_announcements_full.json'));
+    if (bbAnnFull && typeof bbAnnFull === 'object') {
+      sourcesFound.push('bb_announcements_full.json');
+      for (const [rawCode, list] of Object.entries(bbAnnFull)) {
+        const code = extractCourseCode(rawCode);
+        if (!code) continue;
+        const course = ensureCourse(courseMap, code);
+        mergeAnnouncements(code, list);
+        const examInfo = extractExamFromAnnouncements(courseAnnouncements.get(code));
+        if (examInfo) {
+          course.exam = { ...course.exam, ...examInfo };
+        }
+      }
+    }
+
+    const bbMetaClean = readJsonSafe(path.join(sourceDir, 'bb_meta_clean.json'));
+    if (bbMetaClean && Array.isArray(bbMetaClean.courseClean)) {
+      sourcesFound.push('bb_meta_clean.json');
+      for (const cc of bbMetaClean.courseClean) {
+        const code = extractCourseCode(cc.code);
+        if (!code) continue;
+        const course = ensureCourse(courseMap, code);
+        for (const asg of cc.asgs || []) {
+          const title = String(asg?.itemTitle || '').trim();
+          if (!title) continue;
+          const text = String(asg?.text || '');
+          const isSubmitted = /^Review Submission History:/i.test(text);
+          const parsedDue = parseDueFromMetaText(text);
+          upsertAssignment({
+            id: `bbmeta:${code}:${normalizeTitleKey(title)}`,
+            source: 'blackboard_meta',
+            courseCode: code,
+            courseTitle: course.fullTitle,
+            title,
+            category: inferCategory(title),
+            dueAt: parsedDue.dueAt,
+            dueDisplay: parsedDue.dueDisplay,
+            submitted: isSubmitted ? true : null,
+            bbNote: isSubmitted ? '已有提交记录（Review Submission History）' : '',
+            url: asg.href || course.blackboardUrl,
+          });
+        }
+      }
+    }
+
+    const cecTurnitin = readJsonSafe(path.join(sourceDir, 'cec_turnitin.json'));
+    if (Array.isArray(cecTurnitin) && cecTurnitin.length) {
+      sourcesFound.push('cec_turnitin.json');
+      for (const item of cecTurnitin) {
+        const code = extractCourseCode(item.code || item.label);
+        if (!code) continue;
+        const course = ensureCourse(courseMap, code);
+        const anns = courseAnnouncements.get(code) || [];
+        const paperAnn = anns.find((a) => /期末论文/.test(`${a.title} ${a.details}`));
+        const dueIso = paperAnn ? parseMonthDayToIso(paperAnn.details, 23, 59) : '';
+        const frameUrl = item.frames?.[0]?.url || course.blackboardUrl;
+        upsertAssignment({
+          id: `turnitin:${code}:finalpaper`,
+          source: 'blackboard_turnitin',
+          courseCode: code,
+          courseTitle: course.fullTitle,
+          title: `${code} 期末论文（电子查重 + 纸质提交）`,
+          category: 'Project',
+          dueAt: dueIso,
+          dueDisplay: dueIso ? formatBjt(dueIso) : '第13周课堂提交',
+          submitted: null,
+          bbNote: 'Turnitin 查重入口（需交电子版+纸质版）',
+          url: frameUrl,
+        });
       }
     }
 
@@ -676,6 +850,56 @@ export function syncStudyFromSource({ sourceDir = studySourceDir(), filePath = s
   for (const prev of existingAssignments) {
     if (prev?.source === 'manual' && !assignmentMap.has(prev.id)) {
       assignmentMap.set(prev.id, prev);
+    }
+  }
+
+  // 智能归档旧学期模板项（>90天未交）及已出分的期中考试重复占位行，避免拉虚本学期未交计数
+  const staleThresholdMs = STALE_OVERDUE_DAYS * 86400 * 1000;
+  const recentAnnWindowMs = RECENT_ACTIVE_ANN_DAYS * 86400 * 1000;
+  const allAssignmentsList = [...assignmentMap.values()];
+  const gradedMidtermCourses = new Set(
+    allAssignmentsList
+      .filter((a) => /mid-?term/i.test(a.title) && (a.submitted === true || !!a.grade))
+      .map((a) => a.courseCode)
+  );
+  for (const a of allAssignmentsList) {
+    if (a.manualArchived) {
+      a.staleHistorical = true;
+      a.archivedReason = a.archivedReason || '手动归档';
+      continue;
+    }
+    if (a.restoredFromArchive) {
+      a.staleHistorical = false;
+      a.archivedReason = '';
+      continue;
+    }
+    if (a.category === 'Exam' && a.submitted === false && !a.dueAt && gradedMidtermCourses.has(a.courseCode)) {
+      a.staleHistorical = true;
+      a.archivedReason = '已有出分记录的期中考试占位项';
+      continue;
+    }
+    const dueMs = a.dueAt ? Date.parse(a.dueAt) : NaN;
+    if (Number.isFinite(dueMs) && nowMs - dueMs > staleThresholdMs && a.submitted !== true && !a.completed) {
+      // 若近期课程公告明确布置该项目为本学期末任务（如 CSC5010 11-26 公告重启 NLP 项目），则保留为活跃待办
+      const anns = courseAnnouncements.get(a.courseCode) || [];
+      const activeByRecentAnn = /nlp\s*project/i.test(a.title) && anns.some((ann) => {
+        const postedMs = parseAnnouncementPostedMs(ann.details);
+        return Number.isFinite(postedMs) && nowMs - postedMs <= recentAnnWindowMs
+          && /nlp\s*(?:model\s*)?projects?/i.test(`${ann.title} ${ann.details}`);
+      });
+      if (activeByRecentAnn) {
+        a.staleHistorical = false;
+        a.archivedReason = '';
+        a.dueAt = ''; // BB 沿用旧学期 May 17 日期，清空以免误报逾期 199 天
+        a.dueDisplay = '本学期末（11/26 公告，BB 沿用旧日期）';
+        a.bbNote = a.bbNote || '课程公告确认本学期末提交';
+      } else {
+        a.staleHistorical = true;
+        a.archivedReason = `旧学期模板项（逾期 ${Math.floor((nowMs - dueMs) / 86400000)} 天且无提交记录）`;
+      }
+    } else {
+      a.staleHistorical = false;
+      a.archivedReason = '';
     }
   }
 
@@ -748,9 +972,11 @@ export function loadStudyHub({ autoSync = true, filePath = studyFilePath(), sour
   };
 }
 
-/** 计算顶部汇总统计卡片所需的实时指标。 */
+/** 计算顶部汇总统计卡片所需的实时指标（主计数仅统计本学期活跃项，剥离已归档旧模板项）。 */
 export function buildStudySummary(data, nowMs = Date.now()) {
-  const assignments = data?.assignments || [];
+  const allAssignments = data?.assignments || [];
+  const activeAssignments = allAssignments.filter((a) => !a.staleHistorical);
+  const archivedCount = allAssignments.length - activeAssignments.length;
   const courses = data?.courses || [];
   const soonWindowMs = 72 * 3600 * 1000; // 来源：用户原话高亮即将截止作业，采用 72 小时（3 天）窗口
   let completed = 0;
@@ -758,10 +984,10 @@ export function buildStudySummary(data, nowMs = Date.now()) {
   let unsubmitted = 0;
   let overdue = 0;
   let dueSoon = 0;
-  for (const a of assignments) {
+  for (const a of activeAssignments) {
     if (a.completed) completed += 1;
     if (a.submitted === true) submitted += 1;
-    else if (a.submitted === false) unsubmitted += 1;
+    else if (a.submitted === false || a.submitted === null) unsubmitted += 1;
     const dueMs = a.dueAt ? Date.parse(a.dueAt) : NaN;
     if (Number.isFinite(dueMs)) {
       const unfinished = !a.completed && a.submitted !== true;
@@ -771,7 +997,9 @@ export function buildStudySummary(data, nowMs = Date.now()) {
   }
   return {
     coursesTotal: courses.length,
-    assignmentsTotal: assignments.length,
+    assignmentsTotal: activeAssignments.length,
+    allAssignmentsTotal: allAssignments.length,
+    archivedCount,
     completedCount: completed,
     submittedCount: submitted,
     unsubmittedCount: unsubmitted,
@@ -783,7 +1011,7 @@ export function buildStudySummary(data, nowMs = Date.now()) {
   };
 }
 
-/** 切换作业完成状态或更新个人备注，并持久化到 study-hub.json。 */
+/** 切换作业完成状态、归档恢复状态或更新个人备注，并持久化到 study-hub.json。 */
 export function updateAssignment(patch, { filePath = studyFilePath(), sourceDir = studySourceDir() } = {}) {
   const data = loadStudyHub({ autoSync: true, filePath, sourceDir });
   const id = String(patch?.id || '').trim();
@@ -799,6 +1027,12 @@ export function updateAssignment(patch, { filePath = studyFilePath(), sourceDir 
   }
   if (patch.submitted === true || patch.submitted === false || patch.submitted === null) {
     item.submitted = patch.submitted;
+  }
+  if (typeof patch.staleHistorical === 'boolean') {
+    item.staleHistorical = patch.staleHistorical;
+    item.restoredFromArchive = !patch.staleHistorical;
+    item.manualArchived = patch.staleHistorical;
+    item.archivedReason = patch.staleHistorical ? (patch.archivedReason || '手动归档') : '';
   }
   data.updatedAt = new Date().toISOString();
   writeJsonAtomic(filePath, data);

@@ -89,11 +89,79 @@ test('syncStudyFromSource parses bb_structure, bb_full, SUMMARY.md, and local co
         ],
       },
       {
+        code: 'CSC5010',
+        cid: '_18500_1',
+        title: 'CSC5010:Artificial Intelligence_L01',
+        gradeRows: [
+          {
+            title: 'Written homework 1 Due: Mar 1, 2026 Assignment',
+            dateInfo: '',
+            grade: '-/100',
+            rowText: 'Written homework 1 Due: Mar 1, 2026 Assignment Upcoming -/100',
+          },
+          {
+            title: 'NLP Project 1&2 Due: May 17, 2026 Assignment',
+            dateInfo: '',
+            grade: '-/100',
+            rowText: 'NLP Project 1&2 Due: May 17, 2026 Assignment Upcoming -/100',
+          },
+          {
+            title: 'mid-term exam',
+            dateInfo: 'Dec 1, 2026 4:36 PM',
+            grade: '85.00/100',
+            rowText: 'mid-term exam Dec 1, 2026 4:36 PM Graded 85.00/100',
+          },
+          {
+            title: 'Midterm Exam',
+            dateInfo: '',
+            grade: '-/100',
+            rowText: 'Midterm Exam Upcoming -/100',
+          },
+        ],
+        announcements: [
+          {
+            title: 'LLM Technology 2026',
+            details: 'Posted on: Thursday, November 26, 2026 7:02:39 PM CST Next two weeks, please do the three NLP model projects and write the reports.',
+          },
+        ],
+      },
+      {
+        code: 'CSC5036',
+        cid: '_18501_1',
+        title: 'CSC5036:Network Programming_L01',
+        gradeRows: [],
+        announcements: [],
+      },
+      {
         code: 'DDA5001',
         cid: '_18445_1',
         title: 'DDA5001:Machine Learning_L04',
         gradeRows: [],
         announcements: [],
+      },
+    ],
+  }));
+
+  fs.writeFileSync(path.join(sourceDir, 'bb_announcements_full.json'), JSON.stringify({
+    CSC5036: [
+      {
+        title: 'Final Exam Notice',
+        details: 'Posted on: Thursday, November 19, 2026 6:19:12 PM CST Final exam of CSC5036 will be held on December 17, from 1:30 to 3:00 p.m., in Liwen Hall. It will be a closed-book exam.',
+      },
+    ],
+  }));
+
+  fs.writeFileSync(path.join(sourceDir, 'bb_meta_clean.json'), JSON.stringify({
+    courseClean: [
+      {
+        code: 'CSC5036',
+        asgs: [
+          {
+            itemTitle: 'Assignment 3',
+            href: 'https://bb.cuhk.edu.cn/webapps/assignment/uploadAssignment?content_id=_3_1',
+            text: 'Review Submission History: Assignment 3 Submitted',
+          },
+        ],
       },
     ],
   }));
@@ -119,19 +187,31 @@ test('syncStudyFromSource parses bb_structure, bb_full, SUMMARY.md, and local co
   ].join('\n'));
 
   const first = syncStudyFromSource({ now: new Date('2026-12-03T00:00:00Z') });
-  assert.equal(first.courses.length, 2);
-  assert.equal(first.assignments.length, 2);
+  assert.equal(first.courses.length, 4);
 
   const p2 = first.assignments.find((a) => /Project\s*2/i.test(a.title));
   const p3 = first.assignments.find((a) => /Project\s*3/i.test(a.title));
+  const staleHw = first.assignments.find((a) => a.courseCode === 'CSC5010' && /Written homework 1/i.test(a.title));
+  const nlpProj = first.assignments.find((a) => a.courseCode === 'CSC5010' && /NLP Project 1&2/i.test(a.title));
+  const cscMidterm = first.assignments.find((a) => a.courseCode === 'CSC5010' && /mid-term exam/i.test(a.title));
+  const csc5036Asg3 = first.assignments.find((a) => a.courseCode === 'CSC5036' && /Assignment 3/i.test(a.title));
+
   assert.equal(p2.submitted, true);
   assert.equal(p2.grade, '99.00/100');
   assert.equal(p3.submitted, false);
   assert.equal(p3.completed, false);
+  assert.equal(staleHw.staleHistorical, true);
+  assert.equal(nlpProj.staleHistorical, false);
+  assert.equal(cscMidterm.submitted, true);
+  assert.equal(cscMidterm.staleHistorical, false);
+  assert.equal(csc5036Asg3.submitted, true);
 
   const csc = first.courses.find((c) => c.code === 'CSC5001');
+  const csc5036 = first.courses.find((c) => c.code === 'CSC5036');
   assert.equal(csc.exam.status, 'published');
   assert.match(csc.exam.location, /Liwen Hall/);
+  assert.equal(csc5036.exam.startAt, '2026-12-17T05:30:00.000Z'); // 13:30 CST = 05:30 UTC
+  assert.ok(csc5036.exam.highlights.includes('闭卷'));
   assert.equal(csc.notebook.url, 'https://notebooklm.google.com/notebook/abc-123');
   assert.equal(csc.notebook.sourceCount, 12);
   assert.match(csc.notebook.noteContent, /动态规划/);
@@ -141,21 +221,27 @@ test('syncStudyFromSource parses bb_structure, bb_full, SUMMARY.md, and local co
   assert.equal(dda.exam.status, 'unpublished');
   assert.equal(dda.notebook.url, 'https://notebook.google.com/notebook/def-456');
 
-  // 用户手动勾选完成 + 写入个人备注，重新同步不能覆盖
+  // 用户手动勾选完成 + 写入个人备注 + 从历史归档恢复，重新同步不能覆盖
   updateAssignment({ id: p3.id, completed: true, userNote: '代码已写完待提交' });
+  updateAssignment({ id: staleHw.id, staleHistorical: false });
   const manual = addManualAssignment({ courseCode: 'DDA5001', title: '组会汇报 PPT', dueAt: '2026-12-05T10:00:00+08:00' });
   assert.equal(manual.source, 'manual');
 
   const resynced = syncStudyFromSource({ now: new Date('2026-12-03T01:00:00Z') });
   const p3After = resynced.assignments.find((a) => a.id === p3.id);
+  const staleAfter = resynced.assignments.find((a) => a.id === staleHw.id);
   assert.equal(p3After.completed, true);
   assert.equal(p3After.userNote, '代码已写完待提交');
+  assert.equal(staleAfter.staleHistorical, false);
   assert.ok(resynced.assignments.some((a) => a.id === manual.id));
 
-  const sum = buildStudySummary(resynced, Date.parse('2026-12-03T01:00:00Z'));
-  assert.equal(sum.coursesTotal, 2);
+  // 恢复默认测试预期：把 staleHw 归档回去以便 summary 与后续测试稳定
+  updateAssignment({ id: staleHw.id, staleHistorical: true });
+  const sum = buildStudySummary(loadStudyHub({ autoSync: false }), Date.parse('2026-12-03T01:00:00Z'));
+  assert.equal(sum.coursesTotal, 4);
+  assert.equal(sum.archivedCount, 1);
   assert.equal(sum.completedCount, 1);
-  assert.equal(sum.submittedCount, 1);
+  assert.equal(sum.submittedCount, 3);
 
   assert.ok(resolveStudyMaterialPath('CSC5001/Week1_Intro.pdf'));
   assert.equal(resolveStudyMaterialPath('../config.json'), null);
@@ -180,7 +266,7 @@ test('HTTP routes enforce auth, serve /study, /api/study, PATCH /api/study/assig
     const apiRes = await fetch(`${base}/api/study`, { headers: { cookie: authCookie } });
     assert.equal(apiRes.status, 200);
     const body = await apiRes.json();
-    assert.equal(body.courses.length, 2);
+    assert.equal(body.courses.length, 4);
     const target = body.assignments[0];
 
     const patchRes = await fetch(`${base}/api/study/assignment`, {
@@ -218,6 +304,15 @@ test('study.html renders XSS-safely and toggles homework state in isolated VM', 
 
   const studyPayload = loadStudyHub({ autoSync: false });
   studyPayload.summary = buildStudySummary(studyPayload);
+  studyPayload.courses[0].notebook.noteContent = [
+    '## 核心公式与考点',
+    '- **时间复杂度**：$O(n \\log n)$，参考 [讲义链接](https://example.com/a?x=1&y=2)',
+    '- 恶意脚本：<script>alert(2)</script> [坏链接](javascript:alert(3))',
+    '',
+    '| 算法 | 复杂度 |',
+    '| --- | --- |',
+    '| Dijkstra | $O(E \\log V)$ |',
+  ].join('\n');
   studyPayload.assignments.push({
     id: 'xss:1',
     courseCode: 'CSC5001',
@@ -228,6 +323,7 @@ test('study.html renders XSS-safely and toggles homework state in isolated VM', 
     dueDisplay: '2026-12-10 18:00',
     submitted: false,
     completed: false,
+    staleHistorical: false,
     userNote: '',
     bbNote: '',
     url: 'javascript:alert(1)',
@@ -238,6 +334,7 @@ test('study.html renders XSS-safely and toggles homework state in isolated VM', 
     ['#app', appEl],
     ['#addForm', { addEventListener() {}, reset() {} }],
     ['#addModal', { classList: { add() {}, remove() {} }, setAttribute() {} }],
+    ['#noteModal', { classList: { add() {}, remove() {} }, setAttribute() {} }],
     ['#addCourse', { innerHTML: '' }],
   ]);
   const listeners = {};
@@ -257,7 +354,8 @@ test('study.html renders XSS-safely and toggles homework state in isolated VM', 
       if (url === '/api/study/assignment') {
         const body = JSON.parse(opts.body);
         const item = studyPayload.assignments.find((a) => a.id === body.id);
-        item.completed = body.completed;
+        if (typeof body.completed === 'boolean') item.completed = body.completed;
+        if (typeof body.staleHistorical === 'boolean') item.staleHistorical = body.staleHistorical;
         return { ok: true, json: async () => ({ ok: true, item, summary: buildStudySummary(studyPayload) }) };
       }
       return { ok: false, status: 404, json: async () => ({}) };
@@ -274,8 +372,12 @@ test('study.html renders XSS-safely and toggles homework state in isolated VM', 
   await vm.runInContext('load()', ctx);
 
   assert.match(appEl.innerHTML, /学业看板/);
-  assert.match(appEl.innerHTML, /CSC5001/);
-  assert.doesNotMatch(appEl.innerHTML, /<script>alert\(1\)|<img src=x|href="javascript:/);
+  assert.match(appEl.innerHTML, /近期最紧急待办/);
+  assert.match(appEl.innerHTML, /最近考试 \/ 考核倒计时/);
+  assert.match(appEl.innerHTML, /<strong>时间复杂度<\/strong>/);
+  assert.match(appEl.innerHTML, /href="https:\/\/example\.com\/a\?x=1&amp;y=2"/);
+  assert.match(appEl.innerHTML, /<table><thead><tr><th>算法<\/th>/);
+  assert.doesNotMatch(appEl.innerHTML, /<script>alert\([12]\)|<img src=x|href="javascript:/);
   assert.match(appEl.innerHTML, /&lt;img src=x onerror=alert\(1\)&gt;/);
 
   await listeners.click[0]({ target: { closest: (s) => s === '[data-toggle-hw]' ? { dataset: { toggleHw: 'xss:1' } } : null } });

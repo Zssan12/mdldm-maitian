@@ -49,6 +49,27 @@
 .st-tab-n{font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--fill2);color:var(--t2)}
 .st-tab.on .st-tab-n{background:var(--accent-bg);color:var(--accent)}
 
+.st-focus-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin-bottom:18px}
+.st-focus-card{padding:16px 18px;gap:10px}
+.st-focus-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.st-focus-head h2{margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:7px}
+.st-focus-head h2::before{content:"";width:4px;height:14px;border-radius:2px;background:var(--accent)}
+.st-focus-link{font:inherit;font-size:12px;font-weight:600;color:var(--accent);background:none;border:0;padding:2px 4px;cursor:pointer}
+.st-focus-link:hover{text-decoration:underline}
+.st-focus-list{display:flex;flex-direction:column;gap:7px}
+.st-focus-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border-radius:12px;background:var(--bg);border:1px solid var(--line);min-width:0}
+.st-focus-item.is-overdue{border-color:var(--crit-line);background:var(--crit-bg)}
+.st-focus-item.is-urgent{border-color:var(--warn-line);background:var(--warn-bg)}
+.st-focus-left{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
+.st-focus-info{min-width:0;flex:1;display:flex;flex-direction:column;gap:2px}
+.st-focus-title{font-size:13px;font-weight:650;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-focus-sub{font-size:11.5px;color:var(--t2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.st-focus-cd{font-size:11.5px;font-weight:700;white-space:nowrap;flex:none;color:var(--t1)}
+.st-focus-cd.overdue{color:var(--crit)}.st-focus-cd.urgent{color:var(--warn)}.st-focus-cd.info{color:var(--info)}
+
+.st-archive-hint{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:10px;padding:10px 14px;border-radius:12px;background:var(--fill);font-size:12.5px;color:var(--t2)}
+.st-exam-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
+
 .st-sec{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:24px 2px 12px}
 .st-sec h2{margin:0;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
 .st-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--accent)}
@@ -102,7 +123,27 @@
 .note-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .note-head h3{margin:2px 0 0;font-size:15px;font-weight:650;color:var(--t1);line-height:1.35}
 .note-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.note-body{background:var(--bg);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;color:var(--t2);white-space:pre-wrap;word-break:break-word;max-height:280px;overflow:auto}
+.note-body{background:var(--bg);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.65;color:var(--t2);word-break:break-word;max-height:280px;overflow:auto}
+.md-view h4,.md-view h5,.md-view h6{margin:10px 0 6px;color:var(--t1);font-weight:700;line-height:1.35}
+.md-view h4{font-size:15px}.md-view h5{font-size:14px}.md-view h6{font-size:13px}
+.md-view>:first-child{margin-top:0}.md-view>:last-child{margin-bottom:0}
+.md-view p{margin:6px 0}
+.md-view ul,.md-view ol{margin:6px 0;padding-left:18px}
+.md-view li{margin:3px 0}
+.md-view strong{color:var(--t1);font-weight:650}
+.md-view code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 5px;border-radius:5px;background:var(--fill2);color:var(--t1)}
+.md-view pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line);overflow:auto}
+.md-view pre code{background:none;padding:0;font-size:12px}
+.md-view blockquote{margin:8px 0;padding:6px 10px;border-left:3px solid var(--accent);background:var(--accent-bg);border-radius:0 8px 8px 0;color:var(--t1)}
+.md-view table{width:100%;border-collapse:collapse;margin:8px 0;font-size:12px}
+.md-view th,.md-view td{border:1px solid var(--line2);padding:5px 8px;text-align:left}
+.md-view th{background:var(--card2);color:var(--t1);font-weight:650}
+.md-view a{color:var(--accent);text-decoration:underline}
+.md-view .md-math{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--t1);background:var(--fill);padding:1px 4px;border-radius:4px}
+.md-view hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.mat-group{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
+.mat-group:last-child{margin-bottom:0}
+.mat-group-hd{font-size:11.5px;font-weight:700;color:var(--t2);display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0}
 .mat-list{display:flex;flex-direction:column;gap:5px}
 .mat-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:9px;background:var(--card2);border:1px solid var(--line);font-size:12.5px;color:var(--t1)}
 .mat-item:hover{border-color:var(--accent)}
@@ -112,19 +153,25 @@
 .st-modal-backdrop{position:fixed;inset:0;z-index:55;background:rgba(16,20,28,.56);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px}
 .st-modal-backdrop.open{display:flex}
 .st-modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:460px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px}
+.st-modal.st-modal-wide{max-width:780px;max-height:86vh}
+.st-modal-scroll{overflow:auto;padding-right:4px;flex:1;min-height:0}
 .st-modal h3{margin:0;font-size:17px}
 .st-modal label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--t2)}
 .st-empty{padding:26px 18px;text-align:center;color:var(--t3);font-size:13.5px;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow)}
 
 @media(max-width:1280px){.st-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:900px){.st-focus-grid{grid-template-columns:1fr}}
 @media(max-width:720px){
   .st-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .st-kpi{padding:11px 12px}
   .st-kpi>b{font-size:24px}
   .st-kpi.hasr{padding-right:52px}
   .st-kpi>.ring{right:10px;--s:36px;margin-top:-18px}
-  .st-tab{font-size:12px;padding:5px 10px;gap:4px}
-  .st-tab-n{font-size:10px;padding:1px 5px}
+  .st-tabs{width:100%;justify-content:space-between}
+  .st-tab{font-size:11.5px;padding:5px 7px;gap:3px;flex:1;justify-content:center}
+  .st-tab-n{font-size:10px;padding:1px 4px}
+  .st-focus-card{padding:13px 14px}
+  .st-sync-bar{padding:10px 12px}
   .hw-row{grid-template-columns:auto minmax(0,1fr)}
   .hw-right{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;width:100%;padding-top:6px;border-top:1px solid var(--line)}
   .hw-due small{text-align:left}
@@ -150,6 +197,22 @@
   </form>
 </div>
 
+<div class="st-modal-backdrop" id="noteModal" aria-hidden="true">
+  <div class="st-modal st-modal-wide" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+      <div>
+        <span class="hw-code" id="noteModalCode"></span>
+        <h3 id="noteModalTitle" style="margin-top:6px">中文学习笔记</h3>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <a class="btn pri" id="noteModalNlm" href="#" target="_blank" rel="noopener" style="display:none">打开 NotebookLM ↗</a>
+        <button type="button" class="btn" id="noteModalClose">关闭</button>
+      </div>
+    </div>
+    <div class="note-body md-view st-modal-scroll" id="noteModalBody"></div>
+  </div>
+</div>
+
 <script src="/static/mt.js"></script>
 <script src="/static/motion.js"></script>
 <script>
@@ -157,13 +220,123 @@ let O = null;
 let S = null;
 let ACTIVE_TAB = 'all';
 let COURSE_FILTER = 'all';
-let STATUS_FILTER = 'all';
+let STATUS_FILTER = 'todo';
 let SORT_BY = 'todo_first';
 let SEARCH_Q = '';
 let SYNCING = false;
+const EXPANDED_MATS = new Set();
 
 const DAY_MS = 86400e3;
 const SOON_MS = 72 * 3600e3;
+const MODULE_LABELS = {
+  syllabus_and_exam: '大纲与考务',
+  lectures: '课程讲义',
+  tutorials: '习题与实验',
+  assignments: '作业附件',
+  literature: '参考资料',
+  announcements_files: '公告附件',
+};
+
+function formatPlainMd(text) {
+  let out = esc(text);
+  out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+  return out;
+}
+
+function renderInlineMd(raw) {
+  const parts = String(raw || '').split(/(`[^`]+`|\$\$[^$]+\$\$|\$[^$\n]+\$|\[[^\]\n]+\]\([^)\s]+\))/g);
+  return parts.map((seg) => {
+    if (seg.startsWith('`') && seg.endsWith('`') && seg.length >= 2) {
+      return `<code>${esc(seg.slice(1, -1))}</code>`;
+    }
+    if ((seg.startsWith('$$') && seg.endsWith('$$') && seg.length >= 4) || (seg.startsWith('$') && seg.endsWith('$') && seg.length >= 2)) {
+      return `<span class="md-math">${esc(seg)}</span>`;
+    }
+    const linkM = seg.match(/^\[([^\]\n]+)\]\(([^)\s]+)\)$/);
+    if (linkM) {
+      const href = safeUrl(linkM[2]);
+      const label = formatPlainMd(linkM[1]);
+      return href ? `<a href="${href}" target="_blank" rel="noopener">${label}</a>` : `${label} (${esc(linkM[2])})`;
+    }
+    return formatPlainMd(seg);
+  }).join('');
+}
+
+function renderMarkdown(mdText) {
+  const lines = String(mdText || '').replace(/\r\n/g, '\n').split('\n');
+  const html = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line.trim())) {
+      const codeLines = [];
+      i += 1;
+      while (i < lines.length && !/^```/.test(lines[i].trim())) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      i += 1;
+      html.push(`<pre><code>${esc(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+    if (!line.trim()) { i += 1; continue; }
+    if (/^---+$/.test(line.trim())) { html.push('<hr>'); i += 1; continue; }
+    const hd = line.match(/^(#{1,4})\s+(.+)$/);
+    if (hd) {
+      const tag = `h${Math.min(6, hd[1].length + 3)}`;
+      html.push(`<${tag}>${renderInlineMd(hd[2].trim())}</${tag}>`);
+      i += 1;
+      continue;
+    }
+    if (line.trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|/.test(lines[i + 1])) {
+      const parseCells = (row) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+      const headers = parseCells(line);
+      i += 2;
+      const bodyRows = [];
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        bodyRows.push(parseCells(lines[i]));
+        i += 1;
+      }
+      html.push(`<table><thead><tr>${headers.map((h) => `<th>${renderInlineMd(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${headers.map((_, idx) => `<td>${renderInlineMd(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const qLines = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        qLines.push(lines[i].replace(/^\s*>\s?/, ''));
+        i += 1;
+      }
+      html.push(`<blockquote>${qLines.map((l) => renderInlineMd(l)).join('<br>')}</blockquote>`);
+      continue;
+    }
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push(`<li>${renderInlineMd(lines[i].replace(/^\s*[-*]\s+/, ''))}</li>`);
+        i += 1;
+      }
+      html.push(`<ul>${items.join('')}</ul>`);
+      continue;
+    }
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = [];
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(`<li>${renderInlineMd(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
+        i += 1;
+      }
+      html.push(`<ol>${items.join('')}</ol>`);
+      continue;
+    }
+    const pLines = [];
+    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s+|```|---+$|\s*>\s?|\s*[-*]\s+|\s*\d+\.\s+)/.test(lines[i])) {
+      pLines.push(lines[i]);
+      i += 1;
+    }
+    html.push(`<p>${pLines.map((l) => renderInlineMd(l)).join('<br>')}</p>`);
+  }
+  return html.join('');
+}
 
 function fallbackTopbar() {
   return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML('study', false)}<button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>`;
@@ -176,8 +349,8 @@ function fmtSize(bytes) {
   return (n / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
-function countdownInfo(dueAt, completed, submitted) {
-  if (!dueAt) return { label: '暂无截止时间', cls: '', ms: Infinity };
+function countdownInfo(dueAt, completed, submitted, dueDisplay = '') {
+  if (!dueAt) return { label: dueDisplay && /本学期末/.test(dueDisplay) ? '本学期末' : '暂无截止时间', cls: '', ms: Infinity };
   const ms = Date.parse(dueAt);
   if (!Number.isFinite(ms)) return { label: dueAt, cls: '', ms: Infinity };
   const diff = ms - Date.now();
@@ -197,17 +370,70 @@ function submitChip(a) {
   return '<span class="st-tag">提交状态待同步</span>';
 }
 
+function sortExamsList(courses) {
+  const now = Date.now();
+  return [...(courses || [])].sort((a, b) => {
+    const rank = (c) => {
+      const ex = c.exam || {};
+      if (ex.status === 'published') {
+        const t = ex.startAt ? Date.parse(ex.startAt) : NaN;
+        if (Number.isFinite(t) && t >= now - 6 * 3600e3) return 0; // 未开考的已确定安排最前
+        if (Number.isFinite(t)) return 1;
+        return 2;
+      }
+      return ex.status === 'unpublished' ? 3 : 4;
+    };
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+    const ta = a.exam?.startAt ? Date.parse(a.exam.startAt) : Infinity;
+    const tb = b.exam?.startAt ? Date.parse(b.exam.startAt) : Infinity;
+    return ta - tb || a.code.localeCompare(b.code);
+  });
+}
+
+function compareAssignments(a, b, now = Date.now()) {
+  const ta = a.dueAt ? Date.parse(a.dueAt) : NaN;
+  const tb = b.dueAt ? Date.parse(b.dueAt) : NaN;
+  if (SORT_BY === 'todo_first') {
+    const rank = (x, t) => {
+      const done = x.completed || x.submitted === true;
+      if (!done && Number.isFinite(t) && t >= now) return 0; // 未完成且未截止，最优先
+      if (!done && Number.isFinite(t) && now - t <= 45 * DAY_MS) return 1; // 近期逾期未交
+      if (!done && !Number.isFinite(t)) return 2; // 无截止时间待办
+      if (!done) return 4; // 更早期历史项放最后
+      return 3; // 已提交/已完成
+    };
+    const ra = rank(a, ta);
+    const rb = rank(b, tb);
+    if (ra !== rb) return ra - rb;
+    if (ra === 0) return ta - tb;
+    if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
+    return a.courseCode.localeCompare(b.courseCode);
+  }
+  if (SORT_BY === 'due_desc') return (Number.isFinite(tb) ? tb : -Infinity) - (Number.isFinite(ta) ? ta : -Infinity);
+  if (SORT_BY === 'course') return a.courseCode.localeCompare(b.courseCode) || (Number.isFinite(ta) ? ta : Infinity) - (Number.isFinite(tb) ? tb : Infinity);
+  return (Number.isFinite(ta) ? ta : Infinity) - (Number.isFinite(tb) ? tb : Infinity) || a.courseCode.localeCompare(b.courseCode);
+}
+
 function filterAssignments(list) {
   const q = SEARCH_Q.trim().toLowerCase();
   const now = Date.now();
   return list.filter((a) => {
+    const isArchived = !!a.staleHistorical;
+    if (STATUS_FILTER === 'archived') {
+      if (!isArchived) return false;
+    } else if (isArchived) {
+      return false;
+    }
     if (COURSE_FILTER !== 'all' && a.courseCode !== COURSE_FILTER) return false;
     if (q) {
-      const hay = `${a.courseCode} ${a.courseTitle} ${a.title} ${a.userNote} ${a.bbNote}`.toLowerCase();
+      const hay = `${a.courseCode} ${a.courseTitle} ${a.title} ${a.userNote} ${a.bbNote} ${a.archivedReason || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     const dueMs = a.dueAt ? Date.parse(a.dueAt) : NaN;
     const unfinished = !a.completed && a.submitted !== true;
+    if (STATUS_FILTER === 'todo') return unfinished;
     if (STATUS_FILTER === 'unsubmitted') return a.submitted !== true;
     if (STATUS_FILTER === 'incomplete') return !a.completed;
     if (STATUS_FILTER === 'soon') return Number.isFinite(dueMs) && dueMs >= now && dueMs - now <= SOON_MS && unfinished;
@@ -215,37 +441,75 @@ function filterAssignments(list) {
     if (STATUS_FILTER === 'submitted') return a.submitted === true;
     if (STATUS_FILTER === 'completed') return !!a.completed;
     return true;
-  }).sort((a, b) => {
-    const ta = a.dueAt ? Date.parse(a.dueAt) : NaN;
-    const tb = b.dueAt ? Date.parse(b.dueAt) : NaN;
-    if (SORT_BY === 'todo_first') {
-      const rank = (x, t) => {
-        const done = x.completed || x.submitted === true;
-        if (!done && Number.isFinite(t) && t >= now) return 0; // 未完成且未截止，最优先
-        if (!done && Number.isFinite(t) && now - t <= 45 * DAY_MS) return 1; // 近期逾期未交
-        if (!done && !Number.isFinite(t)) return 2; // 无截止时间待办
-        if (!done) return 4; // 超过45天的往期模板项放最后
-        return 3; // 已提交/已完成
-      };
-      const ra = rank(a, ta);
-      const rb = rank(b, tb);
-      if (ra !== rb) return ra - rb;
-      if (ra === 0) return ta - tb;
-      if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
-      return a.courseCode.localeCompare(b.courseCode);
-    }
-    if (SORT_BY === 'due_desc') return (Number.isFinite(tb) ? tb : -Infinity) - (Number.isFinite(ta) ? ta : -Infinity);
-    if (SORT_BY === 'course') return a.courseCode.localeCompare(b.courseCode) || (Number.isFinite(ta) ? ta : Infinity) - (Number.isFinite(tb) ? tb : Infinity);
-    return (Number.isFinite(ta) ? ta : Infinity) - (Number.isFinite(tb) ? tb : Infinity) || a.courseCode.localeCompare(b.courseCode);
-  });
+  }).sort((a, b) => compareAssignments(a, b, now));
+}
+
+function renderFocusBanner(data) {
+  const now = Date.now();
+  const urgentTodos = (data.assignments || [])
+    .filter((a) => !a.staleHistorical && !a.completed && a.submitted !== true)
+    .sort((a, b) => {
+      const ta = a.dueAt ? Date.parse(a.dueAt) : Infinity;
+      const tb = b.dueAt ? Date.parse(b.dueAt) : Infinity;
+      return ta - tb || a.courseCode.localeCompare(b.courseCode);
+    })
+    .slice(0, 5);
+
+  const upcomingExams = sortExamsList(data.courses || [])
+    .filter((c) => c.exam?.status === 'published')
+    .slice(0, 4);
+
+  const todoHtml = urgentTodos.length ? urgentTodos.map((a) => {
+    const cd = countdownInfo(a.dueAt, a.completed, a.submitted, a.dueDisplay);
+    const cls = cd.cls === 'overdue' ? 'is-overdue' : cd.cls === 'urgent' ? 'is-urgent' : '';
+    return `<div class="st-focus-item ${cls}">
+      <div class="st-focus-left">
+        <button type="button" class="hw-chk" data-toggle-hw="${esc(a.id)}" title="标记为已完成"></button>
+        <div class="st-focus-info">
+          <div class="st-focus-title" title="${esc(a.title)}"><span class="hw-code" style="margin-right:6px">${esc(a.courseCode)}</span>${esc(a.title)}</div>
+          <div class="st-focus-sub"><span>${esc(a.dueDisplay || '待确认具体截止日')}</span>${a.bbNote ? `<span>· ${esc(a.bbNote)}</span>` : ''}</div>
+        </div>
+      </div>
+      <div class="st-focus-cd ${cd.cls}">${esc(cd.label)}</div>
+    </div>`;
+  }).join('') : '<div class="empty" style="padding:18px 8px">本学期待办已全部处理完毕 🎉</div>';
+
+  const examHtml = upcomingExams.length ? upcomingExams.map((c) => {
+    const ex = c.exam || {};
+    const cd = ex.startAt ? countdownInfo(ex.startAt, false, false) : null;
+    return `<div class="st-focus-item">
+      <div class="st-focus-info">
+        <div class="st-focus-title"><span class="hw-code" style="margin-right:6px">${esc(c.code)}</span>${esc(c.title || c.fullTitle)}</div>
+        <div class="st-focus-sub">${ex.format ? `<span class="st-tag info">${esc(ex.format)}</span>` : ''}${ex.location ? `<span>${esc(ex.location)}</span>` : ''}<span>${esc(ex.time || '待公布时间')}</span></div>
+      </div>
+      <div class="st-focus-cd info">${cd ? esc(cd.label) : '已公布'}</div>
+    </div>`;
+  }).join('') : '<div class="empty" style="padding:18px 8px">暂无已发布的期末考试时间安排</div>';
+
+  return `<div class="st-focus-grid">
+    <div class="panel st-focus-card">
+      <div class="st-focus-head">
+        <h2>近期最紧急待办（Top ${urgentTodos.length}）</h2>
+        <button type="button" class="st-focus-link" data-jump="hw" data-filter="todo">全部待办 →</button>
+      </div>
+      <div class="st-focus-list">${todoHtml}</div>
+    </div>
+    <div class="panel st-focus-card">
+      <div class="st-focus-head">
+        <h2>最近考试 / 考核倒计时（Top ${upcomingExams.length}）</h2>
+        <button type="button" class="st-focus-link" data-jump="exams">全部考试 →</button>
+      </div>
+      <div class="st-focus-list">${examHtml}</div>
+    </div>
+  </div>`;
 }
 
 function renderKpis(sum) {
   const pctDone = sum.assignmentsTotal ? Math.round((sum.completedCount / sum.assignmentsTotal) * 100) : 0;
   return `<div class="st-kpis">
-    <div class="st-kpi ${sum.unsubmittedCount ? 'warn' : 'ok'}" data-jump="hw" data-filter="unsubmitted">
-      <span>未提交作业</span><b>${sum.unsubmittedCount}<u>/${sum.assignmentsTotal}</u></b>
-      <small>${sum.overdueCount ? `其中 ${sum.overdueCount} 项已逾期` : 'Blackboard 追踪'}</small>
+    <div class="st-kpi ${sum.unsubmittedCount ? 'warn' : 'ok'}" data-jump="hw" data-filter="todo">
+      <span>本学期待办</span><b>${sum.unsubmittedCount}<u>/${sum.assignmentsTotal}</u></b>
+      <small>${sum.overdueCount ? `其中 ${sum.overdueCount} 项近期逾期` : '已剥离旧学期模板项'}</small>
     </div>
     <div class="st-kpi ok hasr" data-jump="hw" data-filter="completed">
       <span>已完成标记</span><b>${sum.completedCount}<u>/${sum.assignmentsTotal}</u></b>
@@ -253,11 +517,11 @@ function renderKpis(sum) {
     </div>
     <div class="st-kpi ${sum.dueSoonCount ? 'warn' : ''}" data-jump="hw" data-filter="soon">
       <span>72 小时内截止</span><b>${sum.dueSoonCount}<i>项</i></b>
-      <small>${sum.overdueCount ? `逾期未交 ${sum.overdueCount} 项` : '近期无紧急逾期'}</small>
+      <small>${sum.overdueCount ? `近期逾期 ${sum.overdueCount} 项` : '近期无紧急逾期'}</small>
     </div>
     <div class="st-kpi info" data-jump="exams">
-      <span>考试信息</span><b>${sum.examsPublishedCount}<u>/${sum.coursesTotal}</u></b>
-      <small>已识别考试安排/公告</small>
+      <span>考试 / 考核安排</span><b>${sum.examsPublishedCount}<u>/${sum.coursesTotal}</u></b>
+      <small>已识别考试与论文节点</small>
     </div>
     <div class="st-kpi info" data-jump="notes">
       <span>NotebookLM 笔记</span><b>${sum.notebooksReadyCount}<u>/${sum.coursesTotal}</u></b>
@@ -265,26 +529,45 @@ function renderKpis(sum) {
     </div>
     <div class="st-kpi" data-jump="notes">
       <span>本地课件资料</span><b>${sum.materialsTotal}<i>份</i></b>
-      <small>共 ${sum.coursesTotal} 门课程目录</small>
+      <small>共 ${sum.coursesTotal} 门课 · 归档 ${sum.archivedCount || 0} 项</small>
     </div>
   </div>`;
 }
 
 function renderAssignmentsSection(data) {
-  const filtered = filterAssignments(data.assignments || []);
+  const all = data.assignments || [];
+  const active = all.filter((a) => !a.staleHistorical);
+  const archived = all.filter((a) => !!a.staleHistorical);
+  const now = Date.now();
+  const countBy = {
+    todo: active.filter((a) => !a.completed && a.submitted !== true).length,
+    soon: active.filter((a) => {
+      const t = a.dueAt ? Date.parse(a.dueAt) : NaN;
+      return Number.isFinite(t) && t >= now && t - now <= SOON_MS && !a.completed && a.submitted !== true;
+    }).length,
+    overdue: active.filter((a) => {
+      const t = a.dueAt ? Date.parse(a.dueAt) : NaN;
+      return Number.isFinite(t) && t < now && !a.completed && a.submitted !== true;
+    }).length,
+    submitted: active.filter((a) => a.submitted === true).length,
+    completed: active.filter((a) => !!a.completed).length,
+    all: active.length,
+    archived: archived.length,
+  };
+  const filtered = filterAssignments(all);
   const courses = data.courses || [];
   const chips = [
-    ['all', '全部'],
-    ['unsubmitted', '未提交'],
-    ['incomplete', '未完成'],
-    ['soon', '即将截止'],
-    ['overdue', '已逾期'],
-    ['submitted', '已提交'],
-    ['completed', '已完成'],
+    ['todo', `本学期待办 (${countBy.todo})`],
+    ['soon', `72h 即将截止 (${countBy.soon})`],
+    ['overdue', `近期逾期 (${countBy.overdue})`],
+    ['submitted', `已提交/已评分 (${countBy.submitted})`],
+    ['completed', `已完成标记 (${countBy.completed})`],
+    ['all', `本学期全部 (${countBy.all})`],
+    ['archived', `历史/旧模板归档 (${countBy.archived})`],
   ];
   const rows = filtered.length ? filtered.map((a) => {
-    const cd = countdownInfo(a.dueAt, a.completed, a.submitted);
-    const cls = a.completed ? 'is-done' : cd.cls === 'overdue' ? 'is-overdue' : cd.cls === 'urgent' ? 'is-urgent' : '';
+    const cd = countdownInfo(a.dueAt, a.completed, a.submitted, a.dueDisplay);
+    const cls = a.completed ? 'is-done' : (!a.staleHistorical && cd.cls === 'overdue') ? 'is-overdue' : (!a.staleHistorical && cd.cls === 'urgent') ? 'is-urgent' : '';
     const bbHref = safeUrl(a.url);
     return `<div class="hw-row ${cls}" data-hw-id="${esc(a.id)}">
       <button type="button" class="hw-chk${a.completed ? ' on' : ''}" data-toggle-hw="${esc(a.id)}" aria-pressed="${a.completed ? 'true' : 'false'}" title="${a.completed ? '标记为未完成' : '标记为已完成'}">${a.completed ? '✓' : ''}</button>
@@ -294,26 +577,35 @@ function renderAssignmentsSection(data) {
           <span class="hw-cat">${esc(a.category || 'Assignment')}</span>
           <span class="hw-title">${esc(a.title)}</span>
           ${submitChip(a)}
+          ${a.staleHistorical ? '<span class="st-tag">历史归档</span>' : ''}
         </div>
         <div class="hw-meta">
           <span>${esc(a.courseTitle || a.courseCode)}</span>
           ${a.submittedAt ? `<span>提交时间：${esc(a.submittedAt)}</span>` : ''}
           ${a.bbNote ? `<span>BB：${esc(a.bbNote)}</span>` : ''}
+          ${a.archivedReason ? `<span>归档原因：${esc(a.archivedReason)}</span>` : ''}
         </div>
         ${a.userNote ? `<div class="hw-note">📝 ${esc(a.userNote)}</div>` : ''}
       </div>
       <div class="hw-right">
-        <div class="hw-due ${cd.cls}">${esc(cd.label)}<small>${esc(a.dueDisplay || (a.dueAt ? when(a.dueAt) : '无截止时间'))}</small></div>
+        <div class="hw-due ${a.staleHistorical ? '' : cd.cls}">${esc(cd.label)}<small>${esc(a.dueDisplay || (a.dueAt ? when(a.dueAt) : '无截止时间'))}</small></div>
         <div class="hw-btns">
+          ${a.staleHistorical
+            ? `<button type="button" class="hw-mini" data-restore-hw="${esc(a.id)}">恢复到待办</button>`
+            : `<button type="button" class="hw-mini" data-archive-hw="${esc(a.id)}" title="移入历史归档">归档</button>`}
           <button type="button" class="hw-mini" data-edit-note="${esc(a.id)}">${a.userNote ? '改备注' : '加备注'}</button>
           ${bbHref ? `<a class="hw-mini" href="${bbHref}" target="_blank" rel="noopener">Blackboard ↗</a>` : ''}
         </div>
       </div>
     </div>`;
-  }).join('') : `<div class="st-empty">${(data.assignments || []).length ? '当前筛选条件下没有作业记录' : '暂未抓取到作业记录，请等待 #1768 同步或点击右上角刷新'}</div>`;
+  }).join('') : `<div class="st-empty">${all.length ? '当前筛选条件下没有作业记录（可切换「本学期全部」或「历史/旧模板归档」）' : '暂未抓取到作业记录，请等待 #1768 同步或点击右上角刷新'}</div>`;
+
+  const archiveHint = STATUS_FILTER !== 'archived' && archived.length
+    ? `<div class="st-archive-hint"><span>已自动将 ${archived.length} 条旧学期模板项 / 已出分重复占位项剥离到历史归档，确保本学期统计准确。</span><button type="button" class="hw-mini" data-status="archived">查看或恢复归档 (${archived.length})</button></div>`
+    : '';
 
   return `<section id="sec-hw">
-    <div class="st-sec"><h2>作业追踪（完成 / 提交 / 截止）</h2><small>共显示 ${filtered.length} / ${(data.assignments || []).length} 条 · 本地勾选实时保存</small></div>
+    <div class="st-sec"><h2>作业追踪（完成 / 提交 / 截止）</h2><small>当前显示 ${filtered.length} 条 · 本学期活跃 ${active.length} 条 · 历史归档 ${archived.length} 条</small></div>
     <div class="panel st-toolbar">
       <div class="st-filters">
         <input class="st-inp st-search" id="hwSearch" type="search" placeholder="搜索课程、作业名或备注…" value="${esc(SEARCH_Q)}">
@@ -333,14 +625,12 @@ function renderAssignmentsSection(data) {
       </div>
     </div>
     <div class="hw-list">${rows}</div>
+    ${archiveHint}
   </section>`;
 }
 
 function renderExamsSection(data) {
-  const courses = [...(data.courses || [])].sort((a, b) => {
-    const rank = (c) => c.exam?.status === 'published' ? 0 : c.exam?.status === 'unpublished' ? 1 : 2;
-    return rank(a) - rank(b) || a.code.localeCompare(b.code);
-  });
+  const courses = sortExamsList(data.courses || []);
   const cards = courses.length ? courses.map((c) => {
     const ex = c.exam || {};
     const statusBadge = ex.status === 'published'
@@ -349,6 +639,7 @@ function renderExamsSection(data) {
         ? '<span class="st-tag warn">课程网暂未公布</span>'
         : '<span class="st-tag">待同步</span>';
     const cd = ex.startAt ? countdownInfo(ex.startAt, false, false) : null;
+    const tags = Array.isArray(ex.highlights) ? ex.highlights : [];
     return `<div class="panel exam-card">
       <div class="exam-head">
         <div>
@@ -357,6 +648,7 @@ function renderExamsSection(data) {
         </div>
         ${statusBadge}
       </div>
+      ${tags.length ? `<div class="st-exam-tags">${tags.map((t) => `<span class="st-tag info">${esc(t)}</span>`).join('')}</div>` : ''}
       <dl class="exam-kv">
         <dt>考试时间</dt><dd>${ex.time ? esc(ex.time) : '<span style="color:var(--t3)">暂未公布 / 待同步</span>'}${cd ? ` <span class="st-tag info">${esc(cd.label)}</span>` : ''}</dd>
         <dt>考试地点</dt><dd>${ex.location ? esc(ex.location) : '<span style="color:var(--t3)">未标注</span>'}</dd>
@@ -369,9 +661,37 @@ function renderExamsSection(data) {
   }).join('') : '<div class="st-empty">尚未同步课程考试信息</div>';
 
   return `<section id="sec-exams">
-    <div class="st-sec"><h2>考试时间与考试范围</h2><small>优先提取已发布期末/考核安排，未公布项如实标注</small></div>
+    <div class="st-sec"><h2>考试时间与考试范围</h2><small>按考核时间由近到远排序，已确定安排排在「待公布」前面</small></div>
     <div class="exam-grid">${cards}</div>
   </section>`;
+}
+
+function renderGroupedMaterials(courseCode, mats) {
+  if (!mats.length) {
+    return '<div style="font-size:12.5px;color:var(--t3)">暂无本地已下载课件（待 #1768 落盘后点「同步 #1768 数据」）</div>';
+  }
+  const expanded = EXPANDED_MATS.has(courseCode);
+  const visible = expanded ? mats : mats.slice(0, 8);
+  const groups = new Map();
+  for (const m of visible) {
+    const key = m.weekOrModule || '';
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(m);
+  }
+  const groupHtml = [...groups.entries()].map(([k, list]) => {
+    const label = MODULE_LABELS[k] || (k || '课程资料');
+    return `<div class="mat-group">
+      <div class="mat-group-hd"><span>${esc(label)}</span><span>${list.length} 份</span></div>
+      <div class="mat-list">${list.map((m) => `<a class="mat-item" href="/api/study/file?path=${encodeURIComponent(m.relPath)}" target="_blank" rel="noopener" title="${esc(m.relPath)}">
+        <span class="mat-name">${esc(m.name)}</span>
+        <span class="mat-meta">${m.inExamScope ? '<span class="st-tag ok">考纲内</span>' : ''}<span class="st-tag">${esc((m.ext || '').toUpperCase())}</span><span>${fmtSize(m.sizeBytes)}</span></span>
+      </a>`).join('')}</div>
+    </div>`;
+  }).join('');
+  const toggleBtn = mats.length > 8
+    ? `<div style="margin-top:8px"><button type="button" class="hw-mini" data-toggle-mats="${esc(courseCode)}">${expanded ? '收起课件列表' : `展开全部 ${mats.length} 份课件`}</button></div>`
+    : '';
+  return groupHtml + toggleBtn;
 }
 
 function renderNotesSection(data) {
@@ -383,12 +703,6 @@ function renderNotesSection(data) {
     const nbTag = nbUrl || nb.noteContent
       ? `<span class="st-tag ok">已就绪${nb.sourceCount != null ? ` · ${nb.sourceCount} 份来源` : ''}</span>`
       : '<span class="st-tag">待 #1768 写入 NotebookLM</span>';
-    const matHtml = mats.length
-      ? `<div class="mat-list">${mats.slice(0, 12).map((m) => `<a class="mat-item" href="/api/study/file?path=${encodeURIComponent(m.relPath)}" target="_blank" rel="noopener" title="${esc(m.relPath)}">
-          <span class="mat-name">${esc(m.name)}</span>
-          <span class="mat-meta">${m.inExamScope ? '<span class="st-tag ok">考纲内</span>' : ''}<span class="st-tag">${esc((m.ext || '').toUpperCase())}</span><span>${fmtSize(m.sizeBytes)}</span></span>
-        </a>`).join('')}${mats.length > 12 ? `<div style="font-size:12px;color:var(--t3);padding:4px 2px">还有 ${mats.length - 12} 份课件文件…</div>` : ''}</div>`
-      : '<div style="font-size:12.5px;color:var(--t3)">暂无本地已下载课件（待 #1768 落盘后点「同步 #1768 数据」）</div>';
 
     return `<div class="panel note-card">
       <div class="note-head">
@@ -400,20 +714,21 @@ function renderNotesSection(data) {
       </div>
       <div class="note-actions">
         ${nbUrl ? `<a class="btn pri" href="${nbUrl}" target="_blank" rel="noopener">${esc(nb.name || '打开 NotebookLM 笔记本')} ↗</a>` : '<span class="st-tag">NotebookLM 链接待同步</span>'}
+        ${nb.noteContent ? `<button type="button" class="btn" data-read-note="${esc(c.code)}">专注阅读笔记</button>` : ''}
         ${safeUrl(c.blackboardUrl) ? `<a class="btn" href="${safeUrl(c.blackboardUrl)}" target="_blank" rel="noopener">Blackboard ↗</a>` : ''}
       </div>
       ${nb.noteContent
-        ? `<details open><summary><b>中文笔记</b><span>${esc(nb.noteTitle || '核心概念与考点梳理')}</span></summary><div class="note-body">${esc(nb.noteContent)}</div></details>`
+        ? `<details open><summary><b>中文笔记</b><span>${esc(nb.noteTitle || '核心概念与考点梳理')}</span></summary><div class="note-body md-view">${renderMarkdown(nb.noteContent)}</div></details>`
         : '<div style="font-size:12.5px;color:var(--t3);background:var(--bg);padding:9px 11px;border-radius:10px">暂无中文学习笔记，待 #1768 生成后自动展示</div>'}
       <details${mats.length ? ' open' : ''}>
         <summary><b>本地课件</b><span>共 ${mats.length} 份资料</span></summary>
-        <div style="margin-top:8px">${matHtml}</div>
+        <div style="margin-top:8px">${renderGroupedMaterials(c.code, mats)}</div>
       </details>
     </div>`;
   }).join('') : '<div class="st-empty">尚未同步课程笔记本与课件目录</div>';
 
   return `<section id="sec-notes">
-    <div class="st-sec"><h2>学习笔记与课件资料</h2><small>NotebookLM 直达链接、中文学习笔记与本地整理课件</small></div>
+    <div class="st-sec"><h2>学习笔记与课件资料</h2><small>支持 Markdown 排版阅读、专注弹窗与按模块分组预览课件</small></div>
     <div class="note-grid">${cards}</div>
   </section>`;
 }
@@ -460,7 +775,8 @@ function render() {
     </details>
   </div>`;
 
-  const bodyHtml = `${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'hw' ? renderAssignmentsSection(S) : ''}
+  const bodyHtml = `${ACTIVE_TAB === 'all' ? renderFocusBanner(S) : ''}
+    ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'hw' ? renderAssignmentsSection(S) : ''}
     ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'exams' ? renderExamsSection(S) : ''}
     ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'notes' ? renderNotesSection(S) : ''}`;
 
@@ -551,6 +867,49 @@ async function editHomeworkNote(id) {
   }
 }
 
+async function toggleArchiveHomework(id, archive) {
+  const item = (S?.assignments || []).find((a) => a.id === id);
+  if (!item) return;
+  try {
+    const r = await fetch('/api/study/assignment', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, staleHistorical: archive }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    Object.assign(item, j.item);
+    S.summary = j.summary;
+    render();
+    toast(archive ? '已移入历史归档' : '已恢复到本学期待办');
+  } catch (e) {
+    toast(e.message || '操作失败');
+  }
+}
+
+function openNoteModal(courseCode) {
+  const course = (S?.courses || []).find((c) => c.code === courseCode);
+  if (!course?.notebook?.noteContent) return;
+  $('#noteModalCode').textContent = course.code;
+  $('#noteModalTitle').textContent = `${course.title || course.fullTitle} · ${course.notebook.noteTitle || '中文学习笔记'}`;
+  $('#noteModalBody').innerHTML = renderMarkdown(course.notebook.noteContent);
+  const nlmEl = $('#noteModalNlm');
+  const nbUrl = safeUrl(course.notebook.url);
+  if (nbUrl) {
+    nlmEl.href = nbUrl;
+    nlmEl.style.display = 'inline-flex';
+  } else {
+    nlmEl.style.display = 'none';
+  }
+  $('#noteModal').classList.add('open');
+  $('#noteModal').setAttribute('aria-hidden', 'false');
+}
+
+function closeNoteModal() {
+  $('#noteModal')?.classList.remove('open');
+  $('#noteModal')?.setAttribute('aria-hidden', 'true');
+}
+
 function openAddModal() {
   const sel = $('#addCourse');
   const courses = S?.courses || [];
@@ -580,9 +939,27 @@ document.addEventListener('click', (e) => {
   }
   const tog = e.target.closest('[data-toggle-hw]');
   if (tog) { toggleHomework(tog.dataset.toggleHw); return; }
+  const restoreBtn = e.target.closest('[data-restore-hw]');
+  if (restoreBtn) { toggleArchiveHomework(restoreBtn.dataset.restoreHw, false); return; }
+  const archBtn = e.target.closest('[data-archive-hw]');
+  if (archBtn) { toggleArchiveHomework(archBtn.dataset.archiveHw, true); return; }
+  const readNoteBtn = e.target.closest('[data-read-note]');
+  if (readNoteBtn) { openNoteModal(readNoteBtn.dataset.readNote); return; }
+  const matToggle = e.target.closest('[data-toggle-mats]');
+  if (matToggle) {
+    const code = matToggle.dataset.toggleMats;
+    if (EXPANDED_MATS.has(code)) EXPANDED_MATS.delete(code);
+    else EXPANDED_MATS.add(code);
+    render();
+    return;
+  }
   const noteBtn = e.target.closest('[data-edit-note]');
   if (noteBtn) { editHomeworkNote(noteBtn.dataset.editNote); return; }
-  if (e.target.id === 'addModal' || e.target.id === 'addCancel') { closeAddModal(); }
+  if (e.target.id === 'addModal' || e.target.id === 'addCancel') { closeAddModal(); return; }
+  if (e.target.id === 'noteModal' || e.target.id === 'noteModalClose') { closeNoteModal(); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeAddModal(); closeNoteModal(); }
 });
 
 $('#addForm').addEventListener('submit', async (e) => {
