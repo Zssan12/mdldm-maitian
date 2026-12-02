@@ -7,7 +7,7 @@ import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { fetchNewapiOverview, readNewapiConfig, invalidateNewapiSessionCache } = await import('../src/newapi-status.mjs');
+const { fetchNewapiOverview, readNewapiConfig } = await import('../src/newapi-status.mjs');
 
 const NOW = Date.parse('2026-12-02T17:30:00+11:00');
 
@@ -28,13 +28,32 @@ test('未配置中转站凭据时优雅降级且不编数、不泄露路径', as
   assert.doesNotMatch(JSON.stringify(out), /no-zzzxx/);
 });
 
-test('完整只读拉取：并发、近1小时请求与报错率、盈利(exclude_self=true)、渠道分页与异常标红，且凭据绝不进返回体', async () => {
-  invalidateNewapiSessionCache();
+test('readNewapiConfig 忽略通用 BASE_URL / API_KEY 并校验非回环 HTTPS', async () => {
+  const cfg = readNewapiConfig({}, {
+    envFile: '',
+    env: { BASE_URL: 'https://evil.example.com', API_KEY: 'other_service_key' },
+  });
+  assert.equal(cfg.configured, false);
+  assert.equal(cfg.accessToken, '');
+  assert.equal(cfg.baseUrl, 'https://zzzxx.online');
+
+  const badHttp = await fetchNewapiOverview({}, {
+    envFile: '',
+    env: { ZZZXX_BASE_URL: 'http://zzzxx.online', ZZZXX_ACCESS_TOKEN: 'nap_test_123' },
+    now: NOW,
+    fetchFn: async () => { throw new Error('must not fetch plain http remote'); },
+  });
+  assert.equal(badHttp.ok, false);
+  assert.equal(badHttp.alert, true);
+  assert.match(badHttp.error, /HTTPS/);
+  assert.doesNotMatch(JSON.stringify(badHttp), /nap_test_123/);
+});
+
+test('完整只读拉取：单枚只读 PAT 覆盖并发、近1小时请求与报错率、盈利(exclude_self=true)、渠道分页与异常标红，且凭据绝不进返回体', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'na-env-'));
   const envFile = path.join(tmpDir, 'zzzxx-readonly.env');
-  const secretPat = 'pat_super_secret_token_12345';
-  const secretSess = 'sess_super_secret_jwt_67890';
-  fs.writeFileSync(envFile, `ZZZXX_BASE_URL="https://zzzxx.online/"\nZZZXX_ACCESS_TOKEN=${secretPat}\nZZZXX_SESSION_TOKEN=${secretSess}\n`);
+  const secretPat = 'nap_super_secret_readonly_12345';
+  fs.writeFileSync(envFile, `ZZZXX_BASE_URL="https://zzzxx.online/"\nZZZXX_ACCESS_TOKEN=${secretPat}\n`);
 
   const seenUrls = [];
   const fetchFn = async (url, init = {}) => {
@@ -57,7 +76,7 @@ test('完整只读拉取：并发、近1小时请求与报错率、盈利(exclud
     if (u.pathname === '/api/log/profit') {
       assert.equal(u.searchParams.get('window'), '24h');
       assert.equal(u.searchParams.get('exclude_self'), 'true');
-      assert.equal(init.headers?.authorization, `Bearer ${secretSess}`);
+      assert.equal(init.headers?.authorization, `Bearer ${secretPat}`);
       return new Response(JSON.stringify({
         success: true,
         data: {
@@ -131,27 +150,22 @@ test('完整只读拉取：并发、近1小时请求与报错率、盈利(exclud
 
     const serialized = JSON.stringify(out);
     assert.doesNotMatch(serialized, new RegExp(secretPat));
-    assert.doesNotMatch(serialized, new RegExp(secretSess));
     assert.doesNotMatch(serialized, /zzzxx-readonly\.env/);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('PAT 被盈利接口拒绝(403 AUTH_SESSION_REQUIRED)时降级拉取今日消耗总额且不编造净利', async () => {
-  invalidateNewapiSessionCache();
-  const pat = 'pat_readonly_only';
+test('部分接口失败时优雅降级不编数，其余指标正常展示', async () => {
+  const pat = 'nap_partial_err';
   const fetchFn = async (url) => {
     const u = new URL(url);
     if (u.pathname === '/api/status') return new Response(JSON.stringify({ success: true, data: { quota_per_unit: 500000 } }), { status: 200 });
-    if (u.pathname === '/api/dashboard/concurrency') return new Response(JSON.stringify({ success: true, data: { total: 0, items: [] } }), { status: 200 });
-    if (u.pathname === '/api/log/') {
-      const t = u.searchParams.get('type');
-      return new Response(JSON.stringify({ success: true, data: { total: t === '2' ? 100 : 0, items: [] } }), { status: 200 });
-    }
+    if (u.pathname === '/api/dashboard/concurrency') return new Response(JSON.stringify({ success: true, data: { total: 1, items: [] } }), { status: 200 });
+    if (u.pathname === '/api/log/') return new Response(JSON.stringify({ success: true, data: { total: u.searchParams.get('type') === '2' ? 10 : 0, items: [] } }), { status: 200 });
     if (u.pathname === '/api/log/stat') return new Response(JSON.stringify({ success: true, data: { quota: 500000, rpm: 1, tpm: 500 } }), { status: 200 });
     if (u.pathname === '/api/log/profit') {
-      return new Response(JSON.stringify({ success: false, code: 'AUTH_SESSION_REQUIRED', message: 'a dashboard login session is required' }), { status: 403 });
+      return new Response(JSON.stringify({ success: false, code: 'ACCESS_TOKEN_SCOPE_DENIED', message: 'missing log:read' }), { status: 403 });
     }
     if (u.pathname === '/api/channel/') return new Response(JSON.stringify({ success: true, data: { items: [{ id: 1, name: 'C1', status: 1, group: 'default' }], total: 1 } }), { status: 200 });
     return new Response('{}', { status: 404 });
@@ -159,52 +173,15 @@ test('PAT 被盈利接口拒绝(403 AUTH_SESSION_REQUIRED)时降级拉取今日�
 
   const out = await fetchNewapiOverview({}, { envFile: '', env: { ZZZXX_ACCESS_TOKEN: pat }, now: NOW, fetchFn });
   assert.equal(out.ok, true);
-  assert.equal(out.alert, false);
-  assert.equal(out.profit.mode, 'token_fallback');
-  assert.equal(out.profit.sessionRequired, true);
-  assert.equal(out.profit.todayUsedUsd, 1);
-  assert.equal(out.profit.costUsd, undefined);
+  assert.equal(out.alert, true);
+  assert.match(out.profit.error, /盈利概况读不到/);
   assert.equal(out.profit.profitUsd, undefined);
+  assert.equal(out.concurrency.total, 1);
+  assert.equal(out.channels.enabled, 1);
   assert.doesNotMatch(JSON.stringify(out), new RegExp(pat));
 });
 
-test('refresh cookie 自动换取并缓存会话 access_token 供盈利接口使用', async () => {
-  invalidateNewapiSessionCache();
-  let refreshCount = 0;
-  const fetchFn = async (url, init = {}) => {
-    const u = new URL(url);
-    if (u.pathname === '/api/user/auth/refresh') {
-      refreshCount++;
-      assert.equal(init.method, 'POST');
-      assert.equal(init.headers?.cookie, 'new_api_refresh=sid.secret1');
-      return new Response(JSON.stringify({
-        success: true,
-        data: { access_token: 'jwt_session_ok', access_expires_at: Math.floor(NOW / 1000) + 900 },
-      }), { status: 200, headers: { 'set-cookie': 'new_api_refresh=sid.secret2; Path=/; HttpOnly' } });
-    }
-    if (u.pathname === '/api/status') return new Response(JSON.stringify({ success: true, data: { quota_per_unit: 500000 } }), { status: 200 });
-    if (u.pathname === '/api/dashboard/concurrency') return new Response(JSON.stringify({ success: true, data: { total: 2, items: [] } }), { status: 200 });
-    if (u.pathname === '/api/log/') return new Response(JSON.stringify({ success: true, data: { total: 5, items: [] } }), { status: 200 });
-    if (u.pathname === '/api/log/stat') return new Response(JSON.stringify({ success: true, data: { quota: 250000, rpm: 2, tpm: 100 } }), { status: 200 });
-    if (u.pathname === '/api/log/profit') {
-      assert.equal(init.headers?.authorization, 'Bearer jwt_session_ok');
-      return new Response(JSON.stringify({ success: true, data: { exclude_self: true, summary: { requests: 5, revenue: 1000000, cost: 400000, profit: 600000, margin_rate: 0.6 } } }), { status: 200 });
-    }
-    if (u.pathname === '/api/channel/') return new Response(JSON.stringify({ success: true, data: { items: [], total: 0 } }), { status: 200 });
-    return new Response('{}', { status: 404 });
-  };
-
-  const env = { ZZZXX_REFRESH_COOKIE: 'new_api_refresh=sid.secret1' };
-  const first = await fetchNewapiOverview({}, { envFile: '', env, now: NOW, fetchFn });
-  const second = await fetchNewapiOverview({}, { envFile: '', env, now: NOW + 60_000, fetchFn });
-  assert.equal(refreshCount, 1);
-  assert.equal(first.profit.mode, 'profit');
-  assert.equal(first.profit.profitUsd, 1.2);
-  assert.equal(second.profit.profitUsd, 1.2);
-  assert.doesNotMatch(JSON.stringify(first), /jwt_session_ok|secret1|secret2/);
-});
-
-test('home.html 中转站运行概况卡片正确渲染未接入、正常盈利、降级与异常标红状态', () => {
+test('home.html 中转站运行概况卡片正确渲染未接入、正常盈利与异常标红状态', () => {
   const html = fs.readFileSync(path.join(ROOT, 'src/web/home.html'), 'utf8');
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
   const mtJs = fs.readFileSync(path.join(ROOT, 'src/web/mt.js'), 'utf8');

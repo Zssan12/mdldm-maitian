@@ -1,6 +1,5 @@
 // 中转站（zzzxx.online / new-api）只读运行概况：实时并发、近 1 小时请求与报错率、盈利概况、渠道健康与故障预警。
-// 凭据仅在本模块（后端）只读读取，绝不进前端或返回体；未配置或拉取失败时优雅降级，不编数。
-import crypto from 'node:crypto';
+// 凭据仅在本模块（后端）只读读取专用只读 PAT，绝不进前端或返回体；未配置或拉取失败时优雅降级，不编数。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,15 +22,6 @@ const TOP_ISSUE_CHANNELS = 5;   // 来源：前端故障预警列表最多展示
 const ERROR_RATE_ALERT_THRESHOLD = 0.1;   // 来源：沿用 home.html:140 一成（10%）异常标红档位
 const ERROR_MIN_SAMPLE = 5;   // 来源：防止极低样本（如 1/1 报错）误触发飙红告警，至少 5 次请求才按报错率判断
 const ERROR_COUNT_ALERT_THRESHOLD = 20;   // 来源：近 1 小时累计 20 次以上报错（约每 3 分钟 1 次），防高流量下比例被稀释漏报
-const SESSION_SKEW_SECONDS = 60;   // 来源：提前 60 秒刷新即将过期的浏览器会话 access_token
-
-const sessionCache = new Map();
-const sessionInflight = new Map();
-
-export function invalidateNewapiSessionCache() {
-  sessionCache.clear();
-  sessionInflight.clear();
-}
 
 export function parseEnvText(text = '') {
   const out = {};
@@ -52,15 +42,18 @@ export function parseEnvText(text = '') {
 
 function normalizeBaseUrl(rawUrl) {
   const trimmed = String(rawUrl || '').trim();
-  if (!trimmed) return DEFAULT_BASE_URL;
-  return trimmed.replace(/\/+$/, '').replace(/\/v1$/, '');
-}
-
-function normalizeRefreshCookie(raw) {
-  const val = String(raw || '').trim();
-  if (!val) return '';
-  const m = val.match(/(?:^|;\s*)new_api_refresh=([^;]+)/);
-  return m ? m[1].trim() : val;
+  if (!trimmed) return { url: DEFAULT_BASE_URL, error: '' };
+  const cleaned = trimmed.replace(/\/+$/, '').replace(/\/v1$/, '');
+  try {
+    const u = new URL(cleaned);
+    const isLoopback = u.hostname === '127.0.0.1' || u.hostname === 'localhost' || u.hostname === '::1';
+    if (u.protocol !== 'https:' && !(isLoopback && u.protocol === 'http:')) {
+      return { url: DEFAULT_BASE_URL, error: '中转站地址必须使用 HTTPS' };
+    }
+    return { url: u.origin, error: '' };
+  } catch {
+    return { url: DEFAULT_BASE_URL, error: '中转站地址格式无效' };
+  }
 }
 
 export function readNewapiConfig(config = {}, opts = {}) {
@@ -72,7 +65,8 @@ export function readNewapiConfig(config = {}, opts = {}) {
       fileVars = parseEnvText(fs.readFileSync(envFile, 'utf8'));
     } catch {}
   }
-  const pick = (...keys) => {
+  // 环境变量仅认专用前缀 ZZZXX_* / NEWAPI_*，绝不读取通用的 BASE_URL / API_KEY，避免把别的服务凭据发错目标
+  const pickScoped = (...keys) => {
     for (const k of keys) {
       if (envObj && typeof envObj[k] === 'string' && envObj[k].trim()) return envObj[k].trim();
       if (typeof fileVars[k] === 'string' && fileVars[k].trim()) return fileVars[k].trim();
@@ -80,23 +74,20 @@ export function readNewapiConfig(config = {}, opts = {}) {
     return '';
   };
 
-  const rawBase = pick('ZZZXX_BASE_URL', 'NEWAPI_BASE_URL', 'BASE_URL') || config?.gateway?.newapiUrl || DEFAULT_BASE_URL;
-  const baseUrl = normalizeBaseUrl(rawBase);
-  const accessToken = pick('ZZZXX_ACCESS_TOKEN', 'NEWAPI_ACCESS_TOKEN', 'API_KEY');
-  const sessionToken = pick('ZZZXX_SESSION_TOKEN', 'NEWAPI_SESSION_TOKEN');
-  const refreshCookie = normalizeRefreshCookie(pick('ZZZXX_REFRESH_COOKIE', 'NEWAPI_REFRESH_COOKIE'));
-  const configured = !!(accessToken || sessionToken || refreshCookie);
+  const rawBase = pickScoped('ZZZXX_BASE_URL', 'NEWAPI_BASE_URL') || config?.gateway?.newapiUrl || DEFAULT_BASE_URL;
+  const { url: baseUrl, error: urlError } = normalizeBaseUrl(rawBase);
+  const accessToken = pickScoped('ZZZXX_ACCESS_TOKEN', 'NEWAPI_ACCESS_TOKEN');
+  const configured = !!accessToken;
 
   return {
     configured,
+    urlError,
     baseUrl,
     consoleUrl: `${baseUrl}/dashboard/overview`,
     profitUrl: `${baseUrl}/dashboard/profit`,
     channelsUrl: `${baseUrl}/channels`,
     securityUrl: `${baseUrl}/security`,
     accessToken,
-    sessionToken,
-    refreshCookie,
   };
 }
 
@@ -114,58 +105,7 @@ async function fetchJson(url, { fetchFn = fetch, method = 'GET', headers = {}, t
     signal: AbortSignal.timeout(timeoutMs),
   });
   const data = await res.json().catch(() => null);
-  return { ok: res.ok, status: res.status, headers: res.headers, data };
-}
-
-function extractRefreshCookieFromHeaders(headers) {
-  if (!headers) return '';
-  const list = typeof headers.getSetCookie === 'function'
-    ? headers.getSetCookie()
-    : (headers.get?.('set-cookie') ? [headers.get('set-cookie')] : []);
-  for (const raw of list) {
-    const m = String(raw || '').match(/(?:^|,\s*)new_api_refresh=([^;]+)/);
-    if (m && m[1]) return m[1].trim();
-  }
-  return '';
-}
-
-async function resolveSessionToken(cfg, { fetchFn = fetch, now = Date.now(), timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
-  if (cfg.sessionToken) return { token: cfg.sessionToken, error: '' };
-  if (!cfg.refreshCookie) return { token: '', error: '' };
-
-  const cacheKey = `${cfg.baseUrl}:${crypto.createHash('sha256').update(cfg.refreshCookie).digest('hex')}`;
-  const cached = sessionCache.get(cacheKey);
-  const nowSec = Math.floor(now / 1000);
-  if (cached?.accessToken && cached.expiresAt > nowSec + SESSION_SKEW_SECONDS) {
-    return { token: cached.accessToken, error: '' };
-  }
-  if (sessionInflight.has(cacheKey)) return sessionInflight.get(cacheKey);
-
-  const task = (async () => {
-    const activeRefresh = cached?.refreshCookie || cfg.refreshCookie;
-    try {
-      const res = await fetchJson(`${cfg.baseUrl}/api/user/auth/refresh`, {
-        fetchFn,
-        method: 'POST',
-        headers: { cookie: `new_api_refresh=${activeRefresh}` },
-        timeoutMs,
-      });
-      const d = res.data?.data;
-      if (!res.ok || !res.data?.success || !d?.access_token) {
-        sessionCache.delete(cacheKey);
-        return { token: '', error: res.data?.message || `会话续期失败（HTTP ${res.status}）` };
-      }
-      const nextRefresh = extractRefreshCookieFromHeaders(res.headers) || activeRefresh;
-      const expiresAt = Number(d.access_expires_at) || (nowSec + HOUR_SECONDS);
-      sessionCache.set(cacheKey, { accessToken: d.access_token, expiresAt, refreshCookie: nextRefresh });
-      return { token: d.access_token, error: '' };
-    } catch (e) {
-      return { token: '', error: `会话续期失败：${e.message}` };
-    }
-  })().finally(() => sessionInflight.delete(cacheKey));
-
-  sessionInflight.set(cacheKey, task);
-  return task;
+  return { ok: res.ok, status: res.status, data };
 }
 
 async function fetchApiWithBearer(url, token, { fetchFn = fetch, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
@@ -254,56 +194,32 @@ async function fetchHourStats(baseUrl, token, nowSec, quotaPerUnit, opts) {
   };
 }
 
-function localDayStartSec(nowMs) {
-  const d = new Date(nowMs);
-  d.setHours(0, 0, 0, 0);
-  return Math.floor(d.getTime() / 1000);
-}
-
-async function fetchProfitOverview(baseUrl, { sessionToken, accessToken, sessionError }, nowMs, quotaPerUnit, opts) {
-  const token = sessionToken || accessToken;
+async function fetchProfitOverview(baseUrl, token, quotaPerUnit, opts) {
   const res = await fetchApiWithBearer(`${baseUrl}/api/log/profit?window=24h&exclude_self=true`, token, opts);
-  if (res.ok) {
-    const d = res.data || {};
-    const s = d.summary || {};
-    const revenueUsd = quotaToUsd(s.revenue ?? 0, quotaPerUnit);
-    const costUsd = quotaToUsd(s.cost ?? 0, quotaPerUnit);
-    const profitUsd = quotaToUsd(s.profit ?? 0, quotaPerUnit);
-    return {
-      mode: 'profit',
-      window: '24h',
-      excludeSelf: !!d.exclude_self,
-      excludedRequests: Number(d.excluded_requests) || 0,
-      selfRequests: Number(d.self_requests) || 0,
-      requests: Number(s.requests) || 0,
-      revenueUsd,
-      costUsd,
-      profitUsd,
-      marginRate: typeof s.margin_rate === 'number' && Number.isFinite(s.margin_rate) ? s.margin_rate : null,
-      coverageRate: typeof s.coverage_rate === 'number' && Number.isFinite(s.coverage_rate) ? s.coverage_rate : null,
-      unknownCosts: Number(s.unknown_costs) || 0,
-      errors: Number(s.errors) || 0,
-      loss: profitUsd != null && profitUsd < 0,
-    };
+  if (!res.ok) {
+    return { error: `盈利概况读不到：${res.error}` };
   }
-
-  const sessionBlocked = res.code === 'AUTH_SESSION_REQUIRED' || (res.status === 403 && /session/i.test(res.error));
-  if ((sessionBlocked || (!sessionToken && sessionError)) && accessToken) {
-    const todayStart = localDayStartSec(nowMs);
-    const nowSec = Math.floor(nowMs / 1000);
-    const stat = await fetchApiWithBearer(`${baseUrl}/api/log/stat?start_timestamp=${todayStart}&end_timestamp=${nowSec}`, accessToken, opts);
-    return {
-      mode: 'token_fallback',
-      window: 'today',
-      excludeSelf: false,
-      sessionRequired: true,
-      todayUsedUsd: stat.ok ? quotaToUsd(stat.data?.quota ?? 0, quotaPerUnit) : null,
-      note: sessionError || '盈利明细仅支持浏览器会话，当前只读令牌已拉取今日消耗总额',
-      error: stat.ok ? '' : stat.error,
-    };
-  }
-
-  return { error: `盈利概况读不到：${sessionError || res.error}` };
+  const d = res.data || {};
+  const s = d.summary || {};
+  const revenueUsd = quotaToUsd(s.revenue ?? 0, quotaPerUnit);
+  const costUsd = quotaToUsd(s.cost ?? 0, quotaPerUnit);
+  const profitUsd = quotaToUsd(s.profit ?? 0, quotaPerUnit);
+  return {
+    mode: 'profit',
+    window: '24h',
+    excludeSelf: !!d.exclude_self,
+    excludedRequests: Number(d.excluded_requests) || 0,
+    selfRequests: Number(d.self_requests) || 0,
+    requests: Number(s.requests) || 0,
+    revenueUsd,
+    costUsd,
+    profitUsd,
+    marginRate: typeof s.margin_rate === 'number' && Number.isFinite(s.margin_rate) ? s.margin_rate : null,
+    coverageRate: typeof s.coverage_rate === 'number' && Number.isFinite(s.coverage_rate) ? s.coverage_rate : null,
+    unknownCosts: Number(s.unknown_costs) || 0,
+    errors: Number(s.errors) || 0,
+    loss: profitUsd != null && profitUsd < 0,
+  };
 }
 
 function parseChannelReason(otherInfo) {
@@ -334,8 +250,8 @@ async function fetchChannelsHealth(baseUrl, token, opts) {
   let cooling = 0;
   let hasCoolingField = false;
   const issues = [];
-
   const channelNames = {};
+
   for (const ch of items) {
     const id = Number(ch?.id) || 0;
     if (id > 0 && ch?.name) channelNames[id] = String(ch.name);
@@ -425,18 +341,28 @@ export async function fetchNewapiOverview(config = {}, opts = {}) {
     };
   }
 
-  const reqOpts = { fetchFn, timeoutMs };
-  const [siteStatus, sessionRes] = await Promise.all([
-    fetchSiteStatus(cfg.baseUrl, reqOpts),
-    resolveSessionToken(cfg, { fetchFn, now, timeoutMs }),
-  ]);
+  if (cfg.urlError) {
+    return {
+      ...base,
+      ok: false,
+      alert: true,
+      alerts: [cfg.urlError],
+      error: cfg.urlError,
+      concurrency: { error: cfg.urlError },
+      hourStats: { error: cfg.urlError },
+      profit: { error: cfg.urlError },
+      channels: { error: cfg.urlError },
+    };
+  }
 
-  const primaryToken = cfg.accessToken || sessionRes.token;
+  const reqOpts = { fetchFn, timeoutMs };
+  const siteStatus = await fetchSiteStatus(cfg.baseUrl, reqOpts);
+
   const [concurrency, hourStats, profit, channels] = await Promise.all([
-    fetchConcurrency(cfg.baseUrl, primaryToken, reqOpts),
-    fetchHourStats(cfg.baseUrl, primaryToken, nowSec, siteStatus.quotaPerUnit, reqOpts),
-    fetchProfitOverview(cfg.baseUrl, { sessionToken: sessionRes.token, accessToken: cfg.accessToken, sessionError: sessionRes.error }, now, siteStatus.quotaPerUnit, reqOpts),
-    fetchChannelsHealth(cfg.baseUrl, primaryToken, reqOpts),
+    fetchConcurrency(cfg.baseUrl, cfg.accessToken, reqOpts),
+    fetchHourStats(cfg.baseUrl, cfg.accessToken, nowSec, siteStatus.quotaPerUnit, reqOpts),
+    fetchProfitOverview(cfg.baseUrl, cfg.accessToken, siteStatus.quotaPerUnit, reqOpts),
+    fetchChannelsHealth(cfg.baseUrl, cfg.accessToken, reqOpts),
   ]);
 
   const alerts = [];
@@ -448,7 +374,7 @@ export async function fetchNewapiOverview(config = {}, opts = {}) {
     concurrency?.error,
     hourStats?.error,
     channels?.error,
-    profit?.error && !profit?.sessionRequired ? profit.error : '',
+    profit?.error,
   ].filter(Boolean);
   if (fetchErrors.length) alerts.push('部分运行数据拉取失败');
 
