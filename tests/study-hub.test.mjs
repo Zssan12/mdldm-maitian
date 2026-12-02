@@ -385,3 +385,101 @@ test('study.html renders XSS-safely and toggles homework state in isolated VM', 
     '/api/study/assignment', 'PATCH', { id: 'xss:1', completed: true },
   ]);
 });
+
+test('study.html calendar aligns UTC+8 dates, splits multi-day presentations, switches months, and opens detail modal', async () => {
+  const mtJs = fs.readFileSync(new URL('../src/web/mt.js', import.meta.url), 'utf8');
+  const html = fs.readFileSync(new URL('../src/web/study.html', import.meta.url), 'utf8');
+  const script = html.match(/<script>([\s\S]*?)<\/script>\s*<\/body>/)[1].replace(/^load\(\);\s*$/m, '');
+
+  const studyPayload = loadStudyHub({ autoSync: false });
+  studyPayload.summary = buildStudySummary(studyPayload);
+  studyPayload.courses.push({
+    code: 'CSC5056',
+    title: 'Human-Computer Interaction_L01',
+    fullTitle: 'CSC5056:Human-Computer Interaction_L01',
+    exam: {
+      status: 'published',
+      time: 'December 7 and 9, from 8:30 to 9:54 a.m.',
+      startAt: '2026-12-07T00:30:00.000Z',
+      location: 'Rm 201',
+      format: 'Presentation',
+      highlights: ['全员到场发言'],
+      scope: 'Final presentations on December 7 and 9.',
+    },
+    notebook: { url: '', noteContent: '', sourceCount: 0 },
+    materials: [],
+  });
+  studyPayload.assignments.push({
+    id: 'cal:dec6',
+    courseCode: 'CSC5001',
+    courseTitle: 'Design and Analysis of Computer Algorithms_L01',
+    title: 'Project3',
+    category: 'Project',
+    dueAt: '2026-12-06T15:59:00.000Z', // 北京时间 2026-12-06 23:59
+    dueDisplay: '2026-12-06 23:59',
+    submitted: false,
+    completed: false,
+    staleHistorical: false,
+    userNote: '',
+    bbNote: '',
+    url: 'https://bb.cuhk.edu.cn/test',
+  });
+
+  const appEl = { innerHTML: '', querySelectorAll: () => [] };
+  const calCodeEl = { textContent: '' };
+  const calTitleEl = { textContent: '' };
+  const calBodyEl = { innerHTML: '' };
+  const calModalEl = { classes: new Set(), classList: { add(c) { calModalEl.classes.add(c); }, remove(c) { calModalEl.classes.delete(c); } }, setAttribute() {} };
+  const elements = new Map([
+    ['#app', appEl],
+    ['#addForm', { addEventListener() {}, reset() {} }],
+    ['#addModal', { classList: { add() {}, remove() {} }, setAttribute() {} }],
+    ['#noteModal', { classList: { add() {}, remove() {} }, setAttribute() {} }],
+    ['#calModal', calModalEl],
+    ['#calModalCode', calCodeEl],
+    ['#calModalTitle', calTitleEl],
+    ['#calModalBody', calBodyEl],
+    ['#addCourse', { innerHTML: '' }],
+  ]);
+  const listeners = {};
+  const ctx = vm.createContext({
+    location: { search: '?tab=cal', pathname: '/study' },
+    URLSearchParams,
+    document: {
+      createElement: () => ({ className: '', role: '', textContent: '', remove() {} }),
+      querySelector: (s) => elements.get(s) || null,
+      addEventListener(type, cb) { (listeners[type] ||= []).push(cb); },
+      body: { append() {} },
+    },
+    fetch: async (url) => {
+      if (url === '/api/overview') return { ok: true, json: async () => ({ health: { nas: true, chrome: true, platforms: [] }, siteSalesOnly: false }) };
+      if (url === '/api/study') return { ok: true, json: async () => studyPayload };
+      return { ok: false, status: 404, json: async () => ({}) };
+    },
+    setInterval() {},
+    clearInterval() {},
+    setTimeout() {},
+    window: {},
+  });
+  ctx.window = ctx;
+
+  vm.runInContext(mtJs, ctx);
+  vm.runInContext(script, ctx);
+  vm.runInContext('CAL_YEAR = 2026; CAL_MONTH = 12;', ctx);
+  await vm.runInContext('load()', ctx);
+
+  assert.match(appEl.innerHTML, /2026 年 12 月/);
+  assert.match(appEl.innerHTML, /data-cal-day="2026-12-06"[\s\S]*?Project3/);
+  assert.match(appEl.innerHTML, /data-cal-ev="exam:CSC5056:2026-12-07"/);
+  assert.match(appEl.innerHTML, /data-cal-ev="exam:CSC5056:2026-12-09"/);
+  assert.match(appEl.innerHTML, /08:30–09:54/);
+  assert.equal(vm.runInContext('formatExamShortTime({ time: "December 21, in Liwen Hall, from 9:00 to 12:00 a.m." })', ctx), '09:00–12:00');
+
+  await listeners.click[0]({ target: { closest: (s) => s === '[data-cal-ev]' ? { dataset: { calEv: 'exam:CSC5056:2026-12-09' } } : null } });
+  assert.ok(calModalEl.classes.has('open'));
+  assert.equal(calCodeEl.textContent, 'CSC5056');
+  assert.match(calBodyEl.innerHTML, /2026-12-09/);
+
+  await listeners.click[0]({ target: { closest: (s) => s === '[data-cal-nav]' ? { dataset: { calNav: '-1' } } : null } });
+  assert.match(appEl.innerHTML, /2026 年 11 月/);
+});

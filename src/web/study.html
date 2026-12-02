@@ -150,6 +150,70 @@
 .mat-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .mat-meta{display:flex;align-items:center;gap:6px;flex:none;font-size:11px;color:var(--t3)}
 
+/* 月历日历图 */
+.st-cal-panel{padding:18px 20px;gap:14px;--cal-exam:#6d28d9;--cal-exam-bg:rgba(109,40,217,.10);--cal-exam-line:rgba(109,40,217,.34)}
+:root[data-theme=dark] .st-cal-panel{--cal-exam:#c4b5fd;--cal-exam-bg:rgba(139,92,246,.20);--cal-exam-line:rgba(167,139,250,.44)}
+.st-cal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.st-cal-title-wrap{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.st-cal-month{margin:0;font-size:20px;font-weight:750;letter-spacing:-.02em;color:var(--t1)}
+.st-cal-stats{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.st-cal-ops{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-cal-nav{display:inline-flex;align-items:center;gap:4px;padding:3px;border-radius:10px;background:var(--fill)}
+.st-cal-nav .btn{padding:5px 10px;font-size:12.5px;border-radius:8px;box-shadow:none;background:transparent}
+.st-cal-nav .btn:hover{background:var(--card);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.st-cal-legend{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;font-size:12px;color:var(--t2);padding:8px 12px;border-radius:11px;background:var(--bg);border:1px solid var(--line)}
+.st-cal-leg{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.st-cal-dot{width:9px;height:9px;border-radius:3px;flex:none;display:inline-block}
+.st-cal-dot.todo{background:var(--warn)}.st-cal-dot.overdue{background:var(--crit)}.st-cal-dot.done{background:var(--good)}.st-cal-dot.exam{background:var(--cal-exam)}.st-cal-dot.today{background:var(--accent);border-radius:50%}
+
+.st-cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:1px solid var(--line2);border-radius:14px;overflow:hidden;background:var(--line)}
+.st-cal-wk{padding:9px 8px;text-align:center;font-size:12px;font-weight:700;color:var(--t2);background:var(--card2);border-bottom:1px solid var(--line2)}
+.st-cal-wk.is-wknd{color:var(--t3)}
+.st-cal-cell{min-height:118px;padding:8px 7px;background:var(--card);border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:5px;min-width:0;cursor:pointer;transition:background .15s}
+.st-cal-cell:nth-child(7n){border-right:0}
+.st-cal-cell.is-wknd{background:color-mix(in srgb,var(--bg) 55%,var(--card))}
+.st-cal-cell.is-out{background:var(--card2);opacity:.54}
+.st-cal-cell:hover{background:color-mix(in srgb,var(--accent-bg) 35%,var(--card))}
+.st-cal-cell.is-today{background:color-mix(in srgb,var(--accent-bg) 52%,var(--card));box-shadow:inset 0 0 0 2px var(--accent)}
+.st-cal-day{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:13px;font-weight:700;color:var(--t1);font-family:var(--num);padding:0 2px}
+.st-cal-cell.is-out .st-cal-day{color:var(--t3)}
+.st-cal-today-tag{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--pri);color:#fff;letter-spacing:.02em}
+.st-cal-day-cnt{font-size:10.5px;font-weight:600;color:var(--t3)}
+.st-cal-events{display:flex;flex-direction:column;gap:4px;min-width:0}
+.st-cal-ev{width:100%;text-align:left;font:inherit;display:flex;flex-direction:column;gap:2px;padding:5px 7px;border-radius:8px;border:1px solid transparent;cursor:pointer;min-width:0;transition:transform .12s,box-shadow .12s}
+.st-cal-ev:hover{transform:translateY(-1px);box-shadow:0 3px 10px rgba(0,0,0,.1)}
+.st-cal-ev.is-exam{background:var(--cal-exam-bg);border-color:var(--cal-exam-line);color:var(--cal-exam)}
+.st-cal-ev.is-overdue{background:var(--crit-bg);border-color:var(--crit-line);color:var(--crit)}
+.st-cal-ev.is-todo{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn)}
+.st-cal-ev.is-pending{background:var(--info-bg);border-color:var(--accent-line);color:var(--info)}
+.st-cal-ev.is-done{background:var(--good-bg);border-color:var(--good-line);color:var(--good);opacity:.88}
+.st-cal-ev-top{display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:10.5px;font-weight:750;letter-spacing:.01em}
+.st-cal-ev-code{white-space:nowrap}
+.st-cal-ev-badge{font-size:10px;font-weight:700;white-space:nowrap;opacity:.92}
+.st-cal-ev-title{font-size:11.5px;font-weight:650;color:var(--t1);line-height:1.28;word-break:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.st-cal-ev.is-done .st-cal-ev-title{text-decoration:line-through;color:var(--t2)}
+.st-cal-ev-sub{font-size:10.5px;color:var(--t2);line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-cal-dots{display:none;gap:3px;flex-wrap:wrap;justify-content:center;margin-top:2px}
+.st-cal-dots i{width:6px;height:6px;border-radius:50%;display:block}
+.st-cal-dots i.is-exam{background:var(--cal-exam)}.st-cal-dots i.is-overdue{background:var(--crit)}.st-cal-dots i.is-todo{background:var(--warn)}.st-cal-dots i.is-pending{background:var(--info)}.st-cal-dots i.is-done{background:var(--good)}
+
+.st-cal-undated{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.st-cal-undated-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:var(--t1)}
+.st-cal-undated-hd small{font-weight:500;color:var(--t3)}
+.st-cal-undated-list{display:flex;gap:7px;flex-wrap:wrap}
+.st-cal-chip-btn{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border-radius:9px;border:1px solid var(--line2);background:var(--card);color:var(--t1);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.st-cal-chip-btn:hover{border-color:var(--accent);background:var(--card2)}
+.st-cal-chip-btn.is-exam{border-color:var(--cal-exam-line);background:var(--cal-exam-bg);color:var(--cal-exam)}
+.st-cal-chip-btn.is-todo{border-color:var(--warn-line);background:var(--warn-bg);color:var(--warn)}
+
+.st-cal-mobile-agenda{display:none;flex-direction:column;gap:10px}
+.st-cal-m-day{padding:11px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.st-cal-m-day.is-today{border-color:var(--accent);background:color-mix(in srgb,var(--accent-bg) 38%,var(--bg))}
+.st-cal-m-hd{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:700;color:var(--t1)}
+.st-cal-day-list{display:flex;flex-direction:column;gap:8px}
+.st-cal-detail-kv{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 10px;font-size:12.5px;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}
+.st-cal-detail-kv dt{margin:0;color:var(--t3)}.st-cal-detail-kv dd{margin:0;color:var(--t1);word-break:break-word}
+
 .st-modal-backdrop{position:fixed;inset:0;z-index:55;background:rgba(16,20,28,.56);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px}
 .st-modal-backdrop.open{display:flex}
 .st-modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:460px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px}
@@ -167,14 +231,21 @@
   .st-kpi>b{font-size:24px}
   .st-kpi.hasr{padding-right:52px}
   .st-kpi>.ring{right:10px;--s:36px;margin-top:-18px}
-  .st-tabs{width:100%;justify-content:space-between}
-  .st-tab{font-size:11.5px;padding:5px 7px;gap:3px;flex:1;justify-content:center}
+  .st-tabs{width:100%;justify-content:flex-start}
+  .st-tab{font-size:11.5px;padding:5px 9px;gap:4px;flex:0 0 auto;justify-content:center}
   .st-tab-n{font-size:10px;padding:1px 4px}
   .st-focus-card{padding:13px 14px}
   .st-sync-bar{padding:10px 12px}
   .hw-row{grid-template-columns:auto minmax(0,1fr)}
   .hw-right{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;width:100%;padding-top:6px;border-top:1px solid var(--line)}
   .hw-due small{text-align:left}
+  .st-cal-panel{padding:14px 12px}
+  .st-cal-cell{min-height:54px;padding:6px 3px;align-items:center}
+  .st-cal-cell.is-selected{box-shadow:inset 0 0 0 2px var(--pri)}
+  .st-cal-day{justify-content:center;font-size:12px;gap:2px}
+  .st-cal-today-tag,.st-cal-day-cnt,.st-cal-events{display:none}
+  .st-cal-dots{display:flex}
+  .st-cal-mobile-agenda{display:flex}
 }
 </style>
 </head>
@@ -213,6 +284,19 @@
   </div>
 </div>
 
+<div class="st-modal-backdrop" id="calModal" aria-hidden="true">
+  <div class="st-modal st-modal-wide" role="dialog" aria-modal="true" aria-labelledby="calModalTitle">
+    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
+      <div>
+        <span class="hw-code" id="calModalCode"></span>
+        <h3 id="calModalTitle" style="margin-top:6px">日程详情</h3>
+      </div>
+      <button type="button" class="btn" id="calModalClose">关闭</button>
+    </div>
+    <div class="st-modal-scroll" id="calModalBody"></div>
+  </div>
+</div>
+
 <script src="/static/mt.js"></script>
 <script src="/static/motion.js"></script>
 <script>
@@ -228,6 +312,18 @@ const EXPANDED_MATS = new Set();
 
 const DAY_MS = 86400e3;
 const SOON_MS = 72 * 3600e3;
+const BJT_OFFSET_MS = 8 * 3600e3; // 来源：CUHKSZ 校历与 Blackboard 均采用北京时间 UTC+8
+const CAL_WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+const CAL_MONTH_NAMES = {
+  january: 1, february: 2, march: 3, april: 4, may: 5, june: 6,
+  july: 7, august: 8, september: 9, october: 10, november: 11, december: 12,
+};
+let CAL_YEAR = 0;
+let CAL_MONTH = 0;
+let CAL_ONLY_FOCUS = false;
+let CAL_SELECTED_DAY = '';
+let CAL_EVENT_MAP = new Map();
+let CAL_DAY_MAP = new Map();
 const MODULE_LABELS = {
   syllabus_and_exam: '大纲与考务',
   lectures: '课程讲义',
@@ -733,13 +829,379 @@ function renderNotesSection(data) {
   </section>`;
 }
 
+function bjtParts(input) {
+  if (input == null || input === '') return null;
+  let ms = typeof input === 'number' ? input : NaN;
+  if (!Number.isFinite(ms)) {
+    const s = String(input).trim();
+    if (/^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(s) && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) {
+      ms = Date.parse(s.replace(' ', 'T') + '+08:00');
+    } else {
+      ms = Date.parse(s);
+    }
+  }
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms + BJT_OFFSET_MS);
+  const year = d.getUTCFullYear();
+  const month = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  const hour = d.getUTCHours();
+  const minute = d.getUTCMinutes();
+  const p2 = (n) => String(n).padStart(2, '0');
+  return {
+    year,
+    month,
+    day,
+    hour,
+    minute,
+    ms,
+    key: `${year}-${p2(month)}-${p2(day)}`,
+    hhmm: `${p2(hour)}:${p2(minute)}`,
+  };
+}
+
+function ensureCalendarMonth(nowMs = Date.now()) {
+  const today = bjtParts(nowMs);
+  if (!CAL_YEAR || !CAL_MONTH) {
+    CAL_YEAR = today.year;
+    CAL_MONTH = today.month;
+  }
+  if (!CAL_SELECTED_DAY) CAL_SELECTED_DAY = today.key;
+  return today;
+}
+
+function stripCoursePrefix(title, courseCode) {
+  const s = String(title || '').trim();
+  const code = String(courseCode || '').trim();
+  if (!code) return s;
+  return s.replace(new RegExp(`^${code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[:：\\-]?\\s*`, 'i'), '').trim() || s;
+}
+
+function extractExamDateKeys(exam) {
+  const keys = [];
+  const pushKey = (y, m, d) => {
+    if (!y || !m || !d) return;
+    const key = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (!keys.includes(key)) keys.push(key);
+  };
+  const primary = bjtParts(exam?.startAt);
+  const defaultYear = primary ? primary.year : (CAL_YEAR || 2026);
+  if (primary) pushKey(primary.year, primary.month, primary.day);
+
+  const text = String(exam?.time || '');
+  const enRe = /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}(?:\s*(?:,|and|&)\s*\d{1,2})*)(?:,\s*(\d{4}))?/gi;
+  let m;
+  while ((m = enRe.exec(text)) !== null) {
+    const mon = CAL_MONTH_NAMES[m[1].toLowerCase()];
+    const yr = Number(m[3] || defaultYear);
+    const days = m[2].match(/\d{1,2}/g) || [];
+    for (const d of days) pushKey(yr, mon, Number(d));
+  }
+  const cnRe = /(?:(\d{4})年)?(\d{1,2})月(\d{1,2})日((?:\s*[、,和及]\s*\d{1,2}日?)*)/g;
+  while ((m = cnRe.exec(text)) !== null) {
+    const yr = Number(m[1] || defaultYear);
+    const mon = Number(m[2]);
+    pushKey(yr, mon, Number(m[3]));
+    if (m[4]) {
+      for (const d of (m[4].match(/\d{1,2}/g) || [])) pushKey(yr, mon, Number(d));
+    }
+  }
+  return keys;
+}
+
+function formatExamShortTime(exam) {
+  const timeStr = String(exam?.time || '');
+  const rangeM = timeStr.match(/(\d{1,2}):(\d{2})\s*(p\.m\.|pm|a\.m\.|am)?\s*(?:to|-|–)\s*(\d{1,2}):(\d{2})\s*(p\.m\.|pm|a\.m\.|am)?/i);
+  if (rangeM) {
+    const to24 = (hStr, mStr, mer, refEndMer, isEnd) => {
+      let h = Number(hStr);
+      if (/p/i.test(mer || '')) {
+        if (h < 12) h += 12;
+      } else if (/a/i.test(mer || '')) {
+        if (h === 12 && !isEnd) h = 0; // "9:00 to 12:00 a.m." 指中午 12:00 交卷
+      } else if (/p/i.test(refEndMer || '') && h < 12) {
+        h += 12;
+      }
+      return `${String(h).padStart(2, '0')}:${mStr}`;
+    };
+    const start24 = to24(rangeM[1], rangeM[2], rangeM[3], rangeM[6], false);
+    const end24 = to24(rangeM[4], rangeM[5], rangeM[6], '', true);
+    return `${start24}–${end24}`;
+  }
+  if (/课堂/.test(timeStr)) return '第13周课堂';
+  const p = bjtParts(exam?.startAt);
+  return p ? p.hhmm : '';
+}
+
+function buildCalendarData(data, nowMs = Date.now()) {
+  const today = ensureCalendarMonth(nowMs);
+  const byDate = new Map();
+  const undatedTodos = [];
+  const pendingExams = [];
+  const eventMap = new Map();
+  const courses = data.courses || [];
+  const courseByCode = new Map(courses.map((c) => [c.code, c]));
+
+  const pushEvent = (ev) => {
+    eventMap.set(ev.id, ev);
+    if (!ev.dateKey) {
+      if (ev.tone !== 'is-done') undatedTodos.push(ev);
+      return;
+    }
+    if (!byDate.has(ev.dateKey)) byDate.set(ev.dateKey, []);
+    byDate.get(ev.dateKey).push(ev);
+  };
+
+  for (const a of (data.assignments || [])) {
+    if (a.staleHistorical) continue;
+    if (COURSE_FILTER !== 'all' && a.courseCode !== COURSE_FILTER) continue;
+    const done = !!a.completed || a.submitted === true;
+    if (CAL_ONLY_FOCUS && done) continue;
+
+    const p = bjtParts(a.dueAt) || bjtParts(a.dueDisplay);
+    const dueMs = a.dueAt ? Date.parse(a.dueAt) : (p ? p.ms : NaN);
+    let tone = 'is-pending';
+    let badge = '待核';
+    let sortRank = 3;
+    if (done) {
+      tone = 'is-done';
+      badge = a.submitted === true ? '已交' : '已完成';
+      sortRank = 4;
+    } else if (Number.isFinite(dueMs) && dueMs < nowMs) {
+      tone = 'is-overdue';
+      badge = '逾期';
+      sortRank = 1;
+    } else if (a.submitted === false) {
+      tone = 'is-todo';
+      badge = '未交';
+      sortRank = 2;
+    }
+
+    const shortTitle = stripCoursePrefix(a.title, a.courseCode);
+    const timeText = p ? p.hhmm : (a.dueDisplay || '待定');
+    pushEvent({
+      id: `hw:${a.id}`,
+      kind: 'assignment',
+      dateKey: p ? p.key : '',
+      courseCode: a.courseCode,
+      courseTitle: a.courseTitle || courseByCode.get(a.courseCode)?.title || a.courseCode,
+      title: shortTitle,
+      fullTitle: a.title,
+      tone,
+      badge,
+      subline: p ? `${timeText} · ${badge}` : `${badge} · ${a.dueDisplay || '无截止时间'}`,
+      timeSort: p ? `${p.hhmm}1` : '99:99',
+      sortRank,
+      assignment: a,
+      course: courseByCode.get(a.courseCode) || null,
+    });
+  }
+
+  for (const c of courses) {
+    if (COURSE_FILTER !== 'all' && c.code !== COURSE_FILTER) continue;
+    const ex = c.exam || {};
+    if (ex.status === 'published') {
+      const dateKeys = extractExamDateKeys(ex);
+      const shortTime = formatExamShortTime(ex);
+      const isPaper = /期末论文/.test(ex.format || '');
+      const isPres = /presentation/i.test(ex.format || '');
+      const fmtCn = /closed-book/i.test(ex.format || '') ? '闭卷' : /open-book/i.test(ex.format || '') ? '开卷' : (ex.format || '');
+      const examLabel = isPaper ? '期末论文（课堂提交）' : isPres ? '期末汇报 Presentation' : `期末考试${fmtCn ? `（${fmtCn}）` : ''}`;
+      const badge = isPaper ? '论文' : isPres ? '汇报' : '考试';
+      const loc = String(ex.location || '');
+      const subParts = loc && shortTime && loc.includes(shortTime) ? [loc] : [shortTime, loc].filter(Boolean);
+      const subline = subParts.join(' · ') || '已公布安排';
+
+      if (!dateKeys.length) {
+        pendingExams.push(c);
+        continue;
+      }
+      for (const dk of dateKeys) {
+        pushEvent({
+          id: `exam:${c.code}:${dk}`,
+          kind: 'exam',
+          dateKey: dk,
+          courseCode: c.code,
+          courseTitle: c.title || c.fullTitle || c.code,
+          title: examLabel,
+          fullTitle: `${c.code} ${examLabel}`,
+          tone: 'is-exam',
+          badge,
+          subline,
+          timeSort: `${shortTime.slice(0, 5) || '09:00'}0`,
+          sortRank: 0,
+          course: c,
+          exam: ex,
+        });
+      }
+    } else {
+      pendingExams.push(c);
+    }
+  }
+
+  for (const list of byDate.values()) {
+    list.sort((x, y) => x.sortRank - y.sortRank || x.timeSort.localeCompare(y.timeSort) || x.courseCode.localeCompare(y.courseCode));
+  }
+
+  CAL_EVENT_MAP = eventMap;
+  CAL_DAY_MAP = byDate;
+  return { today, byDate, undatedTodos, pendingExams };
+}
+
+function renderCalendarSection(data) {
+  const nowMs = Date.now();
+  const { today, byDate, undatedTodos, pendingExams } = buildCalendarData(data, nowMs);
+  const monthPrefix = `${CAL_YEAR}-${String(CAL_MONTH).padStart(2, '0')}`;
+
+  // 本月统计（用于月历头部汇总标签）
+  let monthTodo = 0;
+  let monthDone = 0;
+  let monthExam = 0;
+  for (const [dk, list] of byDate.entries()) {
+    if (!dk.startsWith(monthPrefix)) continue;
+    for (const ev of list) {
+      if (ev.kind === 'exam') monthExam += 1;
+      else if (ev.tone === 'is-done') monthDone += 1;
+      else monthTodo += 1;
+    }
+  }
+
+  const firstDayOfWeek = (new Date(Date.UTC(CAL_YEAR, CAL_MONTH - 1, 1)).getUTCDay() + 6) % 7; // 周一=0 .. 周日=6
+  const daysInMonth = new Date(Date.UTC(CAL_YEAR, CAL_MONTH, 0)).getUTCDate();
+  const totalCells = Math.ceil((firstDayOfWeek + daysInMonth) / CAL_WEEKDAYS.length) * CAL_WEEKDAYS.length;
+  const startUtcMs = Date.UTC(CAL_YEAR, CAL_MONTH - 1, 1 - firstDayOfWeek);
+
+  const cells = [];
+  const monthDaysWithEvents = [];
+  for (let idx = 0; idx < totalCells; idx += 1) {
+    const d = new Date(startUtcMs + idx * DAY_MS);
+    const y = d.getUTCFullYear();
+    const m = d.getUTCMonth() + 1;
+    const day = d.getUTCDate();
+    const key = `${y}-${String(m).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const inMonth = y === CAL_YEAR && m === CAL_MONTH;
+    const isToday = key === today.key;
+    const isWeekend = idx % 7 >= 5;
+    const isSelected = key === CAL_SELECTED_DAY;
+    const evs = byDate.get(key) || [];
+    if (inMonth && (evs.length || isToday)) {
+      monthDaysWithEvents.push({ key, m, day, wk: CAL_WEEKDAYS[idx % 7], isToday, evs });
+    }
+    const cls = [
+      'st-cal-cell',
+      inMonth ? '' : 'is-out',
+      isWeekend ? 'is-wknd' : '',
+      isToday ? 'is-today' : '',
+      isSelected ? 'is-selected' : '',
+    ].filter(Boolean).join(' ');
+
+    const evHtml = evs.map((ev) => `<button type="button" class="st-cal-ev ${ev.tone}" data-cal-ev="${esc(ev.id)}" title="${esc(ev.courseCode)} · ${esc(ev.fullTitle)} (${esc(ev.subline)})">
+      <div class="st-cal-ev-top"><span class="st-cal-ev-code">${esc(ev.courseCode)}</span><span class="st-cal-ev-badge">${esc(ev.badge)}</span></div>
+      <div class="st-cal-ev-title">${esc(ev.title)}</div>
+      <div class="st-cal-ev-sub">${esc(ev.subline)}</div>
+    </button>`).join('');
+
+    const dotsHtml = evs.length
+      ? `<div class="st-cal-dots">${evs.slice(0, 6).map((ev) => `<i class="${ev.tone}"></i>`).join('')}</div>`
+      : '';
+
+    cells.push(`<div class="${cls}" data-cal-day="${key}">
+      <div class="st-cal-day">
+        <span>${inMonth ? day : `${m}/${day}`}</span>
+        ${isToday ? '<span class="st-cal-today-tag">今天</span>' : (evs.length ? `<span class="st-cal-day-cnt">${evs.length}项</span>` : '')}
+      </div>
+      <div class="st-cal-events">${evHtml}</div>
+      ${dotsHtml}
+    </div>`);
+  }
+
+  const courses = data.courses || [];
+  const mobileDaysHtml = monthDaysWithEvents.length
+    ? monthDaysWithEvents.map((d) => `<div class="st-cal-m-day${d.isToday ? ' is-today' : ''}">
+        <div class="st-cal-m-hd">
+          <span>${d.m}月${d.day}日 · ${d.wk}${d.isToday ? '（今天）' : ''}</span>
+          <small style="color:var(--t3);font-weight:500">${d.evs.length ? `${d.evs.length} 项安排` : '今日暂无截止'}</small>
+        </div>
+        ${d.evs.length
+          ? `<div class="st-cal-day-list">${d.evs.map((ev) => `<button type="button" class="st-cal-ev ${ev.tone}" data-cal-ev="${esc(ev.id)}">
+              <div class="st-cal-ev-top"><span class="st-cal-ev-code">${esc(ev.courseCode)}</span><span class="st-cal-ev-badge">${esc(ev.badge)}</span></div>
+              <div class="st-cal-ev-title">${esc(ev.title)}</div>
+              <div class="st-cal-ev-sub">${esc(ev.subline)}</div>
+            </button>`).join('')}</div>`
+          : ''}
+      </div>`).join('')
+    : '<div class="st-empty">本月当前筛选条件下暂无已排期作业或考试</div>';
+
+  const undatedHtml = (undatedTodos.length || pendingExams.length) ? `<div class="st-cal-undated">
+    <div class="st-cal-undated-hd">
+      <span>待定具体日期 / 本学期末事项</span>
+      <small>以下事项暂未公布精确日期，已附在月历下方防遗漏</small>
+    </div>
+    <div class="st-cal-undated-list">
+      ${undatedTodos.map((ev) => `<button type="button" class="st-cal-chip-btn is-todo" data-cal-ev="${esc(ev.id)}"><span>${esc(ev.courseCode)}</span><span>${esc(ev.title)}</span><small style="opacity:.8">· ${esc(ev.assignment?.dueDisplay || '待定')}</small></button>`).join('')}
+      ${pendingExams.map((c) => `<button type="button" class="st-cal-chip-btn is-exam" data-jump="exams"><span>${esc(c.code)}</span><span>期末考时间待公布</span></button>`).join('')}
+    </div>
+  </div>` : '';
+
+  return `<section id="sec-cal">
+    <div class="st-sec"><h2>月历日历图（作业截止与考试安排）</h2><small>按北京时间（UTC+8）对齐，点击任意卡片可查看详情、勾选完成或跳转课程链接</small></div>
+    <div class="panel st-cal-panel">
+      <div class="st-cal-head">
+        <div class="st-cal-title-wrap">
+          <h3 class="st-cal-month">${CAL_YEAR} 年 ${CAL_MONTH} 月</h3>
+          <div class="st-cal-stats">
+            <span class="st-tag ${monthTodo ? 'warn' : 'ok'}">待交作业 ${monthTodo}</span>
+            <span class="st-tag ok">已交/已完成 ${monthDone}</span>
+            <span class="st-tag info">考试/考核 ${monthExam}</span>
+          </div>
+        </div>
+        <div class="st-cal-ops">
+          <button type="button" class="st-chip${CAL_ONLY_FOCUS ? ' on' : ''}" id="btnCalFocus">${CAL_ONLY_FOCUS ? '✓ 仅看未交+考试' : '仅看未交+考试'}</button>
+          <select class="st-sel" id="calCourse" aria-label="按课程筛选日历">
+            <option value="all">全部课程（${courses.length}）</option>
+            ${courses.map((c) => `<option value="${esc(c.code)}"${COURSE_FILTER === c.code ? ' selected' : ''}>${esc(c.code)}</option>`).join('')}
+          </select>
+          <div class="st-cal-nav">
+            <button type="button" class="btn" data-cal-nav="-1" title="上一个月">◀ 上月</button>
+            <button type="button" class="btn" data-cal-nav="0" title="回到本月">今天</button>
+            <button type="button" class="btn" data-cal-nav="1" title="下一个月">下月 ▶</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="st-cal-legend">
+        <span class="st-cal-leg"><i class="st-cal-dot todo"></i>未交作业</span>
+        <span class="st-cal-leg"><i class="st-cal-dot overdue"></i>已逾期未交</span>
+        <span class="st-cal-leg"><i class="st-cal-dot done"></i>已交 / 已完成</span>
+        <span class="st-cal-leg"><i class="st-cal-dot exam"></i>考试 / 汇报 / 期末论文</span>
+        <span class="st-cal-leg"><i class="st-cal-dot today"></i>今天（${today.month}月${today.day}日）</span>
+      </div>
+
+      <div class="st-cal-grid" role="grid" aria-label="${CAL_YEAR}年${CAL_MONTH}月学业日历">
+        ${CAL_WEEKDAYS.map((w, i) => `<div class="st-cal-wk${i >= 5 ? ' is-wknd' : ''}">${w}</div>`).join('')}
+        ${cells.join('')}
+      </div>
+
+      <div class="st-cal-mobile-agenda">${mobileDaysHtml}</div>
+      ${undatedHtml}
+    </div>
+  </section>`;
+}
+
 function render() {
   const app = $('#app');
   if (!S) return;
   const sum = S.summary || {};
   const st = S.syncStatus || {};
+  const calOverview = buildCalendarData(S);
+  const calPrefix = `${CAL_YEAR}-${String(CAL_MONTH).padStart(2, '0')}`;
+  let calMonthCount = 0;
+  for (const [dk, list] of calOverview.byDate.entries()) {
+    if (dk.startsWith(calPrefix)) calMonthCount += list.length;
+  }
   const tabs = [
     ['all', '全部视图', sum.assignmentsTotal || 0],
+    ['cal', '日历图', calMonthCount],
     ['hw', '作业追踪', sum.unsubmittedCount || 0],
     ['exams', '考试时间', sum.examsPublishedCount || 0],
     ['notes', '笔记与课件', sum.materialsTotal || 0],
@@ -776,6 +1238,7 @@ function render() {
   </div>`;
 
   const bodyHtml = `${ACTIVE_TAB === 'all' ? renderFocusBanner(S) : ''}
+    ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'cal' ? renderCalendarSection(S) : ''}
     ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'hw' ? renderAssignmentsSection(S) : ''}
     ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'exams' ? renderExamsSection(S) : ''}
     ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'notes' ? renderNotesSection(S) : ''}`;
@@ -797,6 +1260,8 @@ function bindControls() {
     }
   });
   $('#hwCourse')?.addEventListener('change', (e) => { COURSE_FILTER = e.target.value; render(); });
+  $('#calCourse')?.addEventListener('change', (e) => { COURSE_FILTER = e.target.value; render(); });
+  $('#btnCalFocus')?.addEventListener('click', () => { CAL_ONLY_FOCUS = !CAL_ONLY_FOCUS; render(); });
   $('#hwSort')?.addEventListener('change', (e) => { SORT_BY = e.target.value; render(); });
   $('#btnSyncSource')?.addEventListener('click', () => triggerSync('source'));
   $('#btnSyncBB')?.addEventListener('click', () => triggerSync('blackboard'));
@@ -840,6 +1305,7 @@ async function toggleHomework(id) {
     Object.assign(item, j.item);
     S.summary = j.summary;
     render();
+    refreshCalModalIfOpen();
     toast(next ? '已标记为完成' : '已改回未完成');
   } catch (e) {
     toast(e.message || '保存失败');
@@ -861,6 +1327,7 @@ async function editHomeworkNote(id) {
     if (!r.ok) throw new Error(j.error || r.status);
     Object.assign(item, j.item);
     render();
+    refreshCalModalIfOpen();
     toast('备注已保存');
   } catch (e) {
     toast(e.message || '保存失败');
@@ -905,6 +1372,101 @@ function openNoteModal(courseCode) {
   $('#noteModal').setAttribute('aria-hidden', 'false');
 }
 
+let ACTIVE_CAL_MODAL = null;
+
+function openCalEventModal(evId) {
+  const ev = CAL_EVENT_MAP.get(evId);
+  const modal = $('#calModal');
+  if (!ev || !modal) return;
+  ACTIVE_CAL_MODAL = { type: 'ev', id: evId };
+  $('#calModalCode').textContent = ev.courseCode;
+  $('#calModalTitle').textContent = `${ev.courseTitle || ev.courseCode} · ${ev.title}`;
+
+  if (ev.kind === 'assignment') {
+    const a = ev.assignment;
+    const cd = countdownInfo(a.dueAt, a.completed, a.submitted, a.dueDisplay);
+    const bbHref = safeUrl(a.url);
+    $('#calModalBody').innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span class="hw-cat">${esc(a.category || 'Assignment')}</span>
+        ${submitChip(a)}
+        <span class="st-tag ${a.completed ? 'ok' : ''}">${a.completed ? '已勾选完成' : '未勾选完成'}</span>
+      </div>
+      <dl class="st-cal-detail-kv">
+        <dt>截止时间</dt><dd>${esc(a.dueDisplay || (a.dueAt ? when(a.dueAt) : '待定'))}（${esc(cd.label)}）</dd>
+        ${a.submittedAt ? `<dt>提交记录</dt><dd>${esc(a.submittedAt)}</dd>` : ''}
+        ${a.bbNote ? `<dt>BB 状态</dt><dd>${esc(a.bbNote)}</dd>` : ''}
+        <dt>个人备注</dt><dd>${a.userNote ? esc(a.userNote) : '<span style="color:var(--t3)">暂无备注</span>'}</dd>
+      </dl>
+      <div class="btns">
+        <button type="button" class="btn pri" data-toggle-hw="${esc(a.id)}">${a.completed ? '改回未完成' : '✓ 标记为已完成'}</button>
+        <button type="button" class="btn" data-edit-note="${esc(a.id)}">${a.userNote ? '修改备注' : '添加备注'}</button>
+        ${bbHref ? `<a class="btn" href="${bbHref}" target="_blank" rel="noopener">打开 Blackboard ↗</a>` : ''}
+      </div>
+    </div>`;
+  } else {
+    const c = ev.course || {};
+    const ex = ev.exam || {};
+    const nb = c.notebook || {};
+    const nbUrl = safeUrl(nb.url);
+    const bbUrl = safeUrl(c.blackboardUrl);
+    const tags = Array.isArray(ex.highlights) ? ex.highlights : [];
+    $('#calModalBody').innerHTML = `<div style="display:flex;flex-direction:column;gap:12px">
+      ${tags.length ? `<div class="st-exam-tags">${tags.map((t) => `<span class="st-tag info">${esc(t)}</span>`).join('')}</div>` : ''}
+      <dl class="st-cal-detail-kv">
+        <dt>日程日期</dt><dd>${esc(ev.dateKey)}（${esc(ex.time || '已公布')}）</dd>
+        <dt>考试地点</dt><dd>${ex.location ? esc(ex.location) : '<span style="color:var(--t3)">未标注</span>'}</dd>
+        <dt>考核形式</dt><dd>${ex.format ? esc(ex.format) : '<span style="color:var(--t3)">未标注</span>'}</dd>
+      </dl>
+      ${ex.scope ? `<div class="exam-scope">${esc(ex.scope)}</div>` : ''}
+      <div class="btns">
+        ${nb.noteContent ? `<button type="button" class="btn pri" data-read-note="${esc(c.code)}">查看中文学习笔记</button>` : ''}
+        ${nbUrl ? `<a class="btn" href="${nbUrl}" target="_blank" rel="noopener">打开 NotebookLM ↗</a>` : ''}
+        ${bbUrl ? `<a class="btn" href="${bbUrl}" target="_blank" rel="noopener">课程首页 ↗</a>` : ''}
+      </div>
+    </div>`;
+  }
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function openCalDayModal(dateKey) {
+  const modal = $('#calModal');
+  if (!modal) return;
+  ACTIVE_CAL_MODAL = { type: 'day', dateKey };
+  const evs = CAL_DAY_MAP.get(dateKey) || [];
+  $('#calModalCode').textContent = dateKey;
+  $('#calModalTitle').textContent = `${dateKey} 当日日程（${evs.length} 项）`;
+  $('#calModalBody').innerHTML = evs.length
+    ? `<div class="st-cal-day-list">${evs.map((ev) => `<div class="st-focus-item">
+        <div class="st-focus-left">
+          ${ev.kind === 'assignment'
+            ? `<button type="button" class="hw-chk${ev.assignment?.completed ? ' on' : ''}" data-toggle-hw="${esc(ev.assignment.id)}" title="切换完成状态">${ev.assignment?.completed ? '✓' : ''}</button>`
+            : `<span class="st-tag info">${esc(ev.badge)}</span>`}
+          <div class="st-focus-info">
+            <div class="st-focus-title"><span class="hw-code" style="margin-right:6px">${esc(ev.courseCode)}</span>${esc(ev.title)}</div>
+            <div class="st-focus-sub"><span>${esc(ev.subline)}</span></div>
+          </div>
+        </div>
+        <button type="button" class="hw-mini" data-cal-ev="${esc(ev.id)}">详情</button>
+      </div>`).join('')}</div>`
+    : '<div class="st-empty">该日期暂无已排期作业或考试</div>';
+  modal.classList.add('open');
+  modal.setAttribute('aria-hidden', 'false');
+}
+
+function closeCalModal() {
+  ACTIVE_CAL_MODAL = null;
+  $('#calModal')?.classList.remove('open');
+  $('#calModal')?.setAttribute('aria-hidden', 'true');
+}
+
+function refreshCalModalIfOpen() {
+  if (!ACTIVE_CAL_MODAL) return;
+  if (ACTIVE_CAL_MODAL.type === 'ev') openCalEventModal(ACTIVE_CAL_MODAL.id);
+  else if (ACTIVE_CAL_MODAL.type === 'day') openCalDayModal(ACTIVE_CAL_MODAL.dateKey);
+}
+
 function closeNoteModal() {
   $('#noteModal')?.classList.remove('open');
   $('#noteModal')?.setAttribute('aria-hidden', 'true');
@@ -926,12 +1488,31 @@ function closeAddModal() {
 }
 
 document.addEventListener('click', (e) => {
+  const calNav = e.target.closest('[data-cal-nav]');
+  if (calNav) {
+    const step = Number(calNav.dataset.calNav);
+    if (step === 0) {
+      const today = bjtParts(Date.now());
+      CAL_YEAR = today.year;
+      CAL_MONTH = today.month;
+      CAL_SELECTED_DAY = today.key;
+    } else {
+      const d = new Date(Date.UTC(CAL_YEAR, CAL_MONTH - 1 + step, 1));
+      CAL_YEAR = d.getUTCFullYear();
+      CAL_MONTH = d.getUTCMonth() + 1;
+    }
+    render();
+    return;
+  }
+  const calEv = e.target.closest('[data-cal-ev]');
+  if (calEv) { openCalEventModal(calEv.dataset.calEv); return; }
   const tab = e.target.closest('[data-tab]');
   if (tab) { ACTIVE_TAB = tab.dataset.tab; render(); return; }
   const st = e.target.closest('[data-status]');
   if (st) { STATUS_FILTER = st.dataset.status; render(); return; }
   const jump = e.target.closest('[data-jump]');
   if (jump) {
+    closeCalModal();
     ACTIVE_TAB = jump.dataset.jump;
     if (jump.dataset.filter) STATUS_FILTER = jump.dataset.filter;
     render();
@@ -944,7 +1525,7 @@ document.addEventListener('click', (e) => {
   const archBtn = e.target.closest('[data-archive-hw]');
   if (archBtn) { toggleArchiveHomework(archBtn.dataset.archiveHw, true); return; }
   const readNoteBtn = e.target.closest('[data-read-note]');
-  if (readNoteBtn) { openNoteModal(readNoteBtn.dataset.readNote); return; }
+  if (readNoteBtn) { closeCalModal(); openNoteModal(readNoteBtn.dataset.readNote); return; }
   const matToggle = e.target.closest('[data-toggle-mats]');
   if (matToggle) {
     const code = matToggle.dataset.toggleMats;
@@ -955,11 +1536,18 @@ document.addEventListener('click', (e) => {
   }
   const noteBtn = e.target.closest('[data-edit-note]');
   if (noteBtn) { editHomeworkNote(noteBtn.dataset.editNote); return; }
+  const calDay = e.target.closest('[data-cal-day]');
+  if (calDay) {
+    CAL_SELECTED_DAY = calDay.dataset.calDay;
+    openCalDayModal(calDay.dataset.calDay);
+    return;
+  }
   if (e.target.id === 'addModal' || e.target.id === 'addCancel') { closeAddModal(); return; }
-  if (e.target.id === 'noteModal' || e.target.id === 'noteModalClose') { closeNoteModal(); }
+  if (e.target.id === 'noteModal' || e.target.id === 'noteModalClose') { closeNoteModal(); return; }
+  if (e.target.id === 'calModal' || e.target.id === 'calModalClose') { closeCalModal(); }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeAddModal(); closeNoteModal(); }
+  if (e.key === 'Escape') { closeAddModal(); closeNoteModal(); closeCalModal(); }
 });
 
 $('#addForm').addEventListener('submit', async (e) => {
@@ -991,6 +1579,10 @@ $('#addForm').addEventListener('submit', async (e) => {
 
 async function load() {
   try {
+    if (typeof URLSearchParams === 'function' && location?.search) {
+      const t = new URLSearchParams(location.search).get('tab');
+      if (['all', 'cal', 'hw', 'exams', 'notes'].includes(t)) ACTIVE_TAB = t;
+    }
     const [o, s] = await Promise.all([api('/api/overview').catch(() => O), api('/api/study')]);
     O = o;
     S = s;
