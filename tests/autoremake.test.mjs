@@ -508,3 +508,151 @@ test('同原片多版本按项目区分不丢弃、老库 url UNIQUE 自动迁�
   assert.equal(checkDb.prepare('SELECT COUNT(*) AS c FROM autoremake_tasks WHERE url=?').get('https://v.douyin.com/mig-same/').c, 2);
   checkDb.close();
 });
+
+test('抖音口令解析、查重防呆、播报频道选择、多人分工、档位与 IP 三视图、派活播报与重试', async () => {
+  // 1) 抖音 App 分享口令提取 + 短链跳转 + 防重复识别 + 待抓取降级
+  const shareCopy = '4.61 复制打开抖音，看看【小猫跳水手舞的作品】超丝滑踩点 https://v.douyin.com/share123/ 复制此链接，打开Dou音搜索，直接观看视频！';
+  const ext = R.extractVideoInput(shareCopy);
+  assert.equal(ext.url, 'https://v.douyin.com/share123/');
+  assert.equal(ext.platform, 'douyin');
+  assert.equal(ext.titleHint, '小猫跳水手舞');
+
+  const fakeFetch = async (u) => {
+    if (String(u).includes('v.douyin.com/share123')) {
+      return { ok: false, status: 302, headers: { get: (k) => k.toLowerCase() === 'location' ? 'https://www.douyin.com/video/7711223344556677889?previous_page=app' : null } };
+    }
+    // 模拟抖音反爬页返回泛型标题，应当判成 partial/pending_fetch 而非写入假标题
+    return { ok: true, text: async () => '<html><head><title>抖音-记录美好生活</title></head></html>' };
+  };
+  const inspected = await R.inspectRemakeInput(shareCopy, { fetchFn: fakeFetch });
+  assert.equal(inspected.canonicalUrl, 'https://www.douyin.com/video/7711223344556677889');
+  assert.equal(inspected.postId, '7711223344556677889');
+  assert.equal(inspected.title, '小猫跳水手舞');
+  assert.equal(inspected.metaStatus, 'partial');
+  assert.equal(inspected.duplicates.length, 0);
+
+  // 无标题线索且抓取被拦截时，清晰标为 pending_fetch（待抓取）
+  const bareInspected = await R.inspectRemakeInput('https://v.douyin.com/share-notitle/', {
+    fetchFn: async () => { throw new Error('blocked'); },
+  });
+  assert.equal(bareInspected.metaStatus, 'pending_fetch');
+  assert.match(bareInspected.metaNote, /待抓取/);
+
+  // 2) IP 预设与缩略图读取、真实频道列表与 guildId 构造进度帖链接
+  const faceImg = path.join(dir, 'ip-face.png');
+  const turnImg = path.join(dir, 'ip-turn.png');
+  fs.writeFileSync(faceImg, TINY_PNG);
+  fs.writeFileSync(turnImg, TINY_PNG);
+  const fakeBoard = path.join(dir, 'board.jsonl');
+  fs.writeFileSync(fakeBoard, JSON.stringify({ id: 99, post: 'https://discord.com/channels/1560320195388768438/1577148579317817354/1577148579317817354' }) + '\n');
+  const cfgNow = JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8'));
+  cfgNow.gateway = { boardFile: fakeBoard };
+  cfgNow.autoremake.characterPresets = [{
+    id: 'test-greyeye',
+    name: '灰瞳白皮测试IP',
+    sourceLabel: '单测三视图',
+    face_ref: faceImg,
+    turnaround: turnImg,
+    face_anchor: '灰瞳白皮',
+    wardrobe: '黑色水手服',
+  }];
+  fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify(cfgNow));
+  // 同步刷新内存 config 引用
+  const { config: liveCfg } = await import('../src/feishu.mjs');
+  liveCfg.gateway = cfgNow.gateway;
+  liveCfg.autoremake.characterPresets = cfgNow.autoremake.characterPresets;
+
+  const presets = R.listCharacterPresets(liveCfg);
+  assert.equal(presets.length, 1);
+  assert.equal(presets[0].id, 'test-greyeye');
+  assert.equal(R.characterPresetThumb('test-greyeye', liveCfg).file, faceImg);
+  assert.equal(R.characterPresetThumb('../nope', liveCfg), null);
+  assert.ok(R.knownChannelOptions(liveCfg).some(c => c.session === 'discord:1575406014088347759' && c.label === '#擦边'));
+
+  // 3) 建单落库：播报频道、负责人+协作分工、preview/final 档位、IP 三视图、改法标签+备注、记住常用设置、真实派活与退出播报
+  const cliCalls = [];
+  const mockCli = (cli, args, opts, cb) => {
+    cliCalls.push({ cli, args });
+    if (args[0] === 'send') cb(null, '已发到 #擦边（1575406014088347759）\nhttps://discord.com/channels/1560320195388768438/1575406014088347759/1577999000111222333\n', '');
+    else cb(null, 'timer_mock_create_01\n', '');
+  };
+  const sp = fakeSpawn(0, (args) => {
+    const projFile = args[args.indexOf('run') + 1];
+    const pj = JSON.parse(fs.readFileSync(projFile, 'utf8'));
+    const stFile = path.join(pj.workdir, 'artifacts', 'state.json');
+    fs.mkdirSync(path.dirname(stFile), { recursive: true });
+    fs.writeFileSync(stFile, JSON.stringify({ stages: { source: { status: 'completed' }, edit: { status: 'awaiting_human', note: '初版预览待看方向' } } }));
+  });
+
+  const created = R.createTask({
+    rawInput: shareCopy,
+    title: '小猫水手舞复刻',
+    versionLabel: 'v1 · 灰瞳测试',
+    reportChannel: '#擦边',
+    reportSession: 'discord:1575406014088347759',
+    lead: { project: 'gjiang', role: '剪辑合片', note: '先出 24fps 预览' },
+    ownerRole: '剪辑合片',
+    ownerNote: '先出 24fps 预览',
+    assignments: [
+      { project: 'gjiang', role: '剪辑合片', note: '先出 24fps 预览' },
+      { project: 'cjiang', role: '质检把关', note: '核对脸部与切点' },
+    ],
+    deliveryMode: 'preview',
+    characterPreset: 'test-greyeye',
+    changeTags: ['换人', '节奏快切'],
+    note: '去掉原片顶部字幕',
+    notifyOwner: true,
+    rememberDefaults: true,
+  }, { spawnFn: sp, execFileFn: mockCli });
+
+  await created.dispatchJob;
+  await created.job;
+
+  // 校验 spawn 参数带上 --mode preview
+  assert.ok(sp.calls[0].args.includes('--mode'));
+  assert.equal(sp.calls[0].args[sp.calls[0].args.indexOf('--mode') + 1], 'preview');
+
+  // 校验落库 project.json 与 view 字段
+  const pjSaved = JSON.parse(fs.readFileSync(created.project, 'utf8'));
+  assert.equal(pjSaved.delivery_mode, 'preview');
+  assert.equal(pjSaved.character.preset_id, 'test-greyeye');
+  assert.equal(pjSaved.character.face_ref, faceImg);
+  assert.equal(pjSaved.character.turnaround, turnImg);
+  assert.equal(pjSaved.owner.project, 'gjiang');
+  assert.equal(pjSaved.owner.role, '剪辑合片');
+  assert.equal(pjSaved.assignments.length, 2);
+  assert.equal(pjSaved.assignments[1].project, 'cjiang');
+  assert.deepEqual(pjSaved.remake_options.change_tags, ['换人', '节奏快切']);
+  assert.equal(pjSaved.report.session, 'discord:1575406014088347759');
+  assert.equal(pjSaved.report.status, 'dispatched');
+  assert.match(pjSaved.report.url, /^https:\/\/discord\.com\/channels\/1560320195388768438\/1575406014088347759/);
+
+  // 校验派活（create 时 send + timer add）和退出播报（exit 时 send）都真的触发了
+  assert.ok(cliCalls.some(c => c.args[0] === 'send' && c.args[c.args.indexOf('-s') + 1] === 'discord:1575406014088347759'));
+  assert.ok(cliCalls.some(c => c.args[0] === 'timer' && c.args[c.args.indexOf('-p') + 1] === 'gjiang' && c.args[c.args.indexOf('-s') + 1] === 'discord:1575406014088347759'));
+
+  // 校验记住上次常用配置
+  const defs = R.readRemakeDefaults();
+  assert.equal(defs.reportSession, 'discord:1575406014088347759');
+  assert.equal(defs.owner, 'gjiang');
+  assert.equal(defs.deliveryMode, 'preview');
+
+  // 校验重复粘贴同一口令时，inspectRemakeInput 能查重并给出已有任务
+  const dupCheck = await R.inspectRemakeInput(shareCopy, { fetchFn: fakeFetch });
+  assert.equal(dupCheck.duplicates.length, 1);
+  assert.equal(dupCheck.duplicates[0].id, created.id);
+
+  // 校验 tasksView 返回的完整任务视图与重试链路
+  const v = R.tasksView().tasks.find(x => x.id === created.id);
+  assert.equal(v.report.channel, '#擦边');
+  assert.equal(v.report.status, 'dispatched');
+  assert.equal(v.assignments.length, 2);
+  assert.equal(v.characterInfo.name, '灰瞳白皮测试IP');
+  assert.deepEqual(v.remakeOptions.changeTags, ['换人', '节奏快切']);
+
+  const retrySp = fakeSpawn(0);
+  const retryRes = await R.retryTask(created.id, { rerun: true, redispatch: true }, { spawnFn: retrySp, execFileFn: mockCli });
+  assert.equal(retryRes.ok, true);
+  assert.equal(retryRes.started, true);
+  assert.equal(retryRes.report.status, 'dispatched');
+});

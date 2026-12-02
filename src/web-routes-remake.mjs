@@ -102,6 +102,15 @@ export async function handleRemakeRoutes(req, res, u, ctx) {
     return true;
   }
 
+  if (u.pathname === '/api/autoremake/ip-thumb') {
+    if (!requireMethod(req, res, 'GET')) return true;
+    const f = (await import('./autoremake.mjs')).characterPresetThumb(u.searchParams.get('id') || '');
+    if (!f) { send(res, 404, ''); return true; }
+    res.writeHead(200, { 'content-type': f.type, 'content-length': fs.statSync(f.file).size, 'cache-control': 'private, max-age=3600' });
+    fs.createReadStream(f.file).pipe(res);
+    return true;
+  }
+
   if (u.pathname === '/api/autoremake/file') {
     const f = (await import('./autoremake.mjs')).taskFile(u.searchParams.get('id'), u.searchParams.get('f') || '', u.searchParams.get('ref') || '');
     if (!f) { send(res, 404, ''); return true; }
@@ -125,19 +134,65 @@ export async function handleRemakeRoutes(req, res, u, ctx) {
     if (!requireJsonContentType(req, res)) return true;
     const a = await readJson(req);
     try {
+      if (a.action === 'parse') {
+        const info = await R.inspectRemakeInput(a.input || a.url || '');
+        send(res, 200, { ok: true, ...info });
+        return true;
+      }
       if (a.action === 'create') {
         await R.refreshBridgeChannels();
         const t = R.createTask({
-          url: a.url, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead,
+          url: a.url, rawInput: a.rawInput, title: a.title, platform: a.platform, postId: a.postId, owner: a.owner, stats: a.stats, why: a.why, lead: a.lead,
           group: a.group, sourceChannel: a.sourceChannel, source_channel: a.source_channel, channel: a.channel,
           sourceSession: a.sourceSession, source_session: a.source_session, session: a.session, topic: a.topic, topics: a.topics,
+          reportChannel: a.reportChannel, reportSession: a.reportSession,
+          deliveryMode: a.deliveryMode, delivery_mode: a.delivery_mode,
+          characterPreset: a.characterPreset, character: a.character,
+          changeTags: a.changeTags, note: a.note,
+          ownerRole: a.ownerRole, ownerNote: a.ownerNote, assignments: a.assignments,
+          notifyOwner: a.notifyOwner, rememberDefaults: a.rememberDefaults,
           newVersion: a.newVersion === true, versionLabel: a.versionLabel, versionNote: a.versionNote,
         }, { noRun: a.noRun === true, newVersion: a.newVersion === true });
+        let report = t.report || null;
+        if (t.dispatchJob) {
+          const settled = await Promise.race([t.dispatchJob, new Promise(r => setTimeout(() => r(null), 5000))]);
+          if (settled) report = settled;
+        }
         send(res, 200, {
           ok: true, id: t.id, existed: !!t.existed, state: t.state || '',
           group: t.group || null, groupSource: t.groupSource || '', groupMatched: t.groupMatched || '',
           sourceChannel: t.sourceChannel || '', sourceSession: t.sourceSession || '',
+          reportChannel: t.reportChannel || '', reportSession: t.reportSession || '',
+          report, owner: t.owner || null, assignments: t.assignments || [],
+          deliveryMode: t.deliveryMode || 'preview', characterPreset: t.characterPreset || '',
         });
+        return true;
+      }
+      if (a.action === 'retry') {
+        const resRetry = await R.retryTask(Number(a.id), {
+          rerun: a.rerun !== false,
+          redispatch: a.redispatch !== false,
+          notifyOwner: a.notifyOwner !== false,
+        });
+        send(res, 200, resRetry);
+        return true;
+      }
+      if (a.action === 'dispatch') {
+        const report = await R.dispatchTaskNotification(Number(a.id), { kind: 'retry', notifyOwner: a.notifyOwner !== false });
+        send(res, 200, { ok: true, report });
+        return true;
+      }
+      if (a.action === 'assign') {
+        const out = R.assignTask({
+          id: Number(a.id),
+          owner: a.owner,
+          ownerRole: a.ownerRole,
+          ownerNote: a.ownerNote,
+          assignments: a.assignments,
+          reportChannel: a.reportChannel,
+          reportSession: a.reportSession,
+        });
+        send(res, 200, { ok: true, ...out });
         return true;
       }
       if (a.action === 'adopt') {

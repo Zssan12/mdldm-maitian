@@ -2540,11 +2540,284 @@ async function loadRemake() {
   const data = await api('/api/autoremake').catch(e => ({ error: e.message, tasks: [] }));
   if (seq !== rmReqSeq) return;   // 丢弃过期响应，防止旧 GET 覆盖新 POST 后的数据
   RM = data;
+  rmInitCreateDefaults();
   clearTimeout(rmTimer);
   if ((location.hash || '').startsWith('#/remake') && RM.tasks.some(t => t.running)) rmTimer = setTimeout(async () => {
     await loadRemake();
-    if (!document.activeElement?.closest?.('.rm-composer')) rmRedraw();
+    if (!document.activeElement?.closest?.('.rm-composer, .rm-create-panel')) rmRedraw();
   }, 5000);
+}
+const RM_LAST_CH_KEY = 'zjia.remake.lastChannel';
+const RM_LAST_OWNER_KEY = 'zjia.remake.lastOwner';
+const rmCreateDraft = {
+  inited: false,
+  open: true,
+  rawInput: '',
+  parsing: false,
+  parseResult: null,
+  parseError: '',
+  title: '',
+  titleDirty: false,
+  versionLabel: '',
+  reportSession: '',
+  reportChannel: '',
+  group: '',
+  owner: '',
+  ownerRole: '整条跟进',
+  ownerNote: '',
+  assignments: [],
+  deliveryMode: 'preview',
+  characterPreset: '',
+  changeTags: [],
+  note: '',
+  notifyOwner: true,
+  newVersion: false,
+  submitting: false,
+};
+let rmParseTimer = null, rmParseSeq = 0;
+
+function rmInitCreateDefaults() {
+  if (!RM || rmCreateDraft.inited) return;
+  const opts = RM.channelOptions || [];
+  const bots = RM.bots || [];
+  const savedCh = (() => { try { return localStorage.getItem(RM_LAST_CH_KEY) || ''; } catch { return ''; } })();
+  const savedOwner = (() => { try { return localStorage.getItem(RM_LAST_OWNER_KEY) || ''; } catch { return ''; } })();
+  const def = RM.lastDefaults || {};
+  const chPick = savedCh || def.reportSession || def.reportChannel || opts[0]?.session || opts[0]?.label || '';
+  const chObj = opts.find(c => (c.session && c.session === chPick) || rmNormChKey(c.label) === rmNormChKey(chPick)) || opts[0] || null;
+  if (chObj) {
+    rmCreateDraft.reportSession = chObj.session || '';
+    rmCreateDraft.reportChannel = chObj.label || '';
+  }
+  const ownerPick = savedOwner || def.owner || bots.find(b => b.project === 'gjiang')?.project || bots[0]?.project || 'gjiang';
+  if (ownerPick) rmCreateDraft.owner = ownerPick;
+  if (def.ownerRole) rmCreateDraft.ownerRole = def.ownerRole;
+  if (def.deliveryMode === 'final' || def.deliveryMode === 'preview') rmCreateDraft.deliveryMode = def.deliveryMode;
+  rmCreateDraft.inited = true;
+}
+
+function rmQuickExtract(raw) {
+  const text = String(raw || '').trim();
+  const m = text.match(/https?:\/\/[^\s，,。）】》"'<>]+/i);
+  const url = m ? m[0].replace(/[，,。！!？?）)】》"']+$/, '') : '';
+  const platform = /douyin\.com|iesdouyin\.com/i.test(url) ? 'douyin'
+    : /bilibili\.com|b23\.tv/i.test(url) ? 'bilibili'
+    : /xiaohongshu\.com|xhslink\.com/i.test(url) ? 'xhs'
+    : /youtube\.com|youtu\.be/i.test(url) ? 'youtube' : null;
+  const bh = text.match(/看看【([^】]+)】/) || text.match(/【([^】]+)】/);
+  const titleHint = bh ? bh[1].replace(/的作品$/, '').trim() : '';
+  const localDups = url ? (RM?.tasks || []).filter(t => t.url === url || (rmCreateDraft.parseResult?.canonicalUrl && t.url === rmCreateDraft.parseResult.canonicalUrl)) : [];
+  return { url, platform, titleHint, localDups };
+}
+
+function rmParseBoxHtml() {
+  const raw = rmCreateDraft.rawInput.trim();
+  if (!raw) return '<div class="rm-parse-strip"><span>粘贴抖音 App 分享整段口令或视频链接后，会自动提取链接、查重并识别标题</span></div>';
+  const quick = rmQuickExtract(raw);
+  const pr = rmCreateDraft.parseResult;
+  if (rmCreateDraft.parseError) return `<div class="rm-parse-strip err"><span>⚠ ${esc(rmCreateDraft.parseError)}</span></div>`;
+  const url = pr?.url || quick.url;
+  if (!url) return '<div class="rm-parse-strip err"><span>没识别到 http(s) 视频链接，请检查是否完整复制了分享口令</span></div>';
+  const plat = PLAT_NAME[pr?.platform || quick.platform] || (pr?.platform || quick.platform || '视频');
+  const dups = pr?.duplicates?.length ? pr.duplicates : quick.localDups;
+  const statusTxt = rmCreateDraft.parsing ? '正在解析短链与基础信息…'
+    : pr?.metaNote ? pr.metaNote
+    : (quick.titleHint ? `已提取分享口令线索「${quick.titleHint}」` : '已提取链接，正在检查重复与标题…');
+  const dupHtml = dups.length ? `<div class="rm-dup-box">
+    <span>⚠️ 已有相同原片任务：${dups.slice(0, 2).map(d => `#${d.id}「${esc(d.title || d.versionLabel)}」`).join('、')}${dups.length > 2 ? ` 等 ${dups.length} 条` : ''}</span>
+    <div class="rm-dup-btns">
+      <button type="button" class="btn" data-rm-goto="${dups[0].id}">跳到已有任务</button>
+      <button type="button" class="btn ${rmCreateDraft.newVersion ? 'pri' : ''}" data-rm-newver-toggle>${rmCreateDraft.newVersion ? '✓ 已切为新版本创建' : '作为新版本继续'}</button>
+    </div>
+  </div>` : '';
+  return `<div class="rm-parse-strip">
+    <div><span class="rm-pill tag">${esc(plat)}</span> <span class="rm-parse-url">${esc(pr?.canonicalUrl && pr.canonicalUrl !== url ? `${url} → ${pr.canonicalUrl}` : url)}</span></div>
+    <small>${esc(statusTxt)}</small>
+  </div>${dupHtml}`;
+}
+
+async function rmRunInspect(raw) {
+  const quick = rmQuickExtract(raw);
+  const box = document.getElementById('rm-create-parse-box');
+  if (!quick.url) {
+    rmCreateDraft.parseResult = null;
+    rmCreateDraft.parseError = '';
+    rmCreateDraft.parsing = false;
+    if (box) box.innerHTML = rmParseBoxHtml();
+    return;
+  }
+  const seq = ++rmParseSeq;
+  rmCreateDraft.parsing = true;
+  rmCreateDraft.parseError = '';
+  if (box) box.innerHTML = rmParseBoxHtml();
+  try {
+    const r = await postJson('/api/autoremake', { action: 'parse', input: raw });
+    if (seq !== rmParseSeq) return;
+    rmCreateDraft.parseResult = r;
+    rmCreateDraft.parsing = false;
+    if (r.title && !rmCreateDraft.titleDirty) {
+      rmCreateDraft.title = r.title;
+      const ti = document.getElementById('rm-create-title');
+      if (ti) ti.value = r.title;
+    }
+    if (r.duplicates?.length && !rmCreateDraft.versionLabel && rmCreateDraft.newVersion) {
+      rmCreateDraft.versionLabel = `v${r.duplicates.length + 1}`;
+      const vi = document.getElementById('rm-create-version');
+      if (vi) vi.value = rmCreateDraft.versionLabel;
+    }
+  } catch (err) {
+    if (seq !== rmParseSeq) return;
+    rmCreateDraft.parsing = false;
+    rmCreateDraft.parseError = err.message;
+  }
+  const liveBox = document.getElementById('rm-create-parse-box');
+  if (liveBox) liveBox.innerHTML = rmParseBoxHtml();
+}
+
+function rmMatchedGroupForChannel(session, channelLabel) {
+  const details = RM?.groupDetails || [];
+  const lk = rmNormChKey(channelLabel);
+  const sk = rmNormChKey(session);
+  return details.find(g => (g.channels || []).some(c => {
+    const ck = rmNormChKey(c);
+    return ck && (ck === lk || (sk && ck === sk));
+  })) || null;
+}
+
+function rmCreatePanelHtml() {
+  const d = rmCreateDraft;
+  const chOpts = RM?.channelOptions || (RM?.knownChannels || []).map(label => ({ session: '', label, matchedGroup: null }));
+  const bots = RM?.bots || [];
+  const groups = RM?.groupDetails || RM?.groups || [];
+  const ipPresets = RM?.characterPresets || [];
+  const tagPresets = RM?.changeTagPresets || ['换人', '换背景', '节奏快切', '重配音', '换服装', '去原片字幕', '保留原动作', '加花字贴纸'];
+  const rolePresets = RM?.ownerRolePresets || ['整条跟进', '拆解与分镜', '首帧与生视频', '剪辑合片', '质检把关', '文案与发布'];
+  const selectedChVal = d.reportSession || d.reportChannel || '';
+  const matchedGrp = d.group ? groups.find(g => g.id === d.group) : rmMatchedGroupForChannel(d.reportSession, d.reportChannel);
+  const chBadge = d.reportChannel || chOpts[0]?.label || '未选频道';
+  const ownerBot = bots.find(b => b.project === d.owner) || bots[0] || { display: '大豆包' };
+
+  return `<section class="panel rm-create-panel" aria-label="粘贴抖音链接发起复刻">
+    <div class="rm-create-head" data-rm-create-toggle role="button" tabindex="0" aria-expanded="${d.open ? 'true' : 'false'}">
+      <div class="rm-create-head-l">
+        <span class="rm-create-title">${d.open ? '▾' : '▸'} ＋ 发起新复刻（粘贴抖音口令 / 链接）</span>
+        <span class="rm-pill tag">播报 ${esc(chBadge)}</span>
+        <span class="rm-pill">主负责 ${esc(ownerBot.display)}</span>
+      </div>
+      <span class="rm-create-sub">${d.open ? '填完直接建单并通知频道' : '展开粘贴链接、选播报频道与负责人'}</span>
+    </div>
+    ${d.open ? `<div class="rm-create-body">
+      <div class="rm-create-sec">
+        <label class="rm-create-lab" for="rm-create-raw">
+          <span>① 粘贴抖音链接或分享口令</span>
+          <small>支持整段 App 分享口令自动提取 URL、防重复提示与基础信息预解析</small>
+        </label>
+        <div class="rm-paste-wrap">
+          <div class="rm-paste-row">
+            <textarea id="rm-create-raw" class="rm-paste-input" placeholder="把抖音分享口令整段贴进来（例：4.61 复制打开抖音，看看【xxx】 https://v.douyin.com/... ），或直接贴视频链接">${esc(d.rawInput)}</textarea>
+            <button type="button" class="btn" id="rm-create-parse-btn" ${d.parsing ? 'disabled' : ''}>${d.parsing ? '解析中…' : '解析'}</button>
+          </div>
+          <div id="rm-create-parse-box">${rmParseBoxHtml()}</div>
+        </div>
+        <div class="rm-create-grid">
+          <label class="rm-field"><span>作品标题 <small>（可留空，跑起来后 watchvid 自动填）</small></span><input id="rm-create-title" class="rm-inp" type="text" value="${esc(d.title)}" placeholder="自动识别或手动填个好认的名字"></label>
+          <label class="rm-field"><span>版本标签 <small>（重拍同原片时便于区分）</small></span><input id="rm-create-version" class="rm-inp" type="text" value="${esc(d.versionLabel)}" placeholder="如 v1 · 初版预览 / 换水手服"></label>
+        </div>
+      </div>
+
+      <div class="rm-create-grid">
+        <label class="rm-field">
+          <span>② 进度播报频道 <em>记住上次常用</em></span>
+          <select id="rm-create-channel" class="rm-sel">
+            ${chOpts.map(c => {
+              const val = c.session || c.label;
+              const sel = (c.session && c.session === selectedChVal) || (!c.session && c.label === d.reportChannel) || (rmNormChKey(c.label) === rmNormChKey(d.reportChannel));
+              return `<option value="${esc(val)}" data-ch-label="${esc(c.label)}" ${sel ? 'selected' : ''}>${esc(c.label)}${c.matchedGroup ? `（默认发往 ${esc(c.matchedGroup.name)}）` : ''}</option>`;
+            }).join('')}
+          </select>
+        </label>
+        <label class="rm-field">
+          <span>目标发布账号分组 <em>${matchedGrp ? `将归入 ${esc(matchedGrp.name)}` : '未匹配，可手动选'}</em></span>
+          <select id="rm-create-group" class="rm-sel">
+            <option value="" ${!d.group ? 'selected' : ''}>自动按播报频道/题材匹配${matchedGrp ? `（${esc(matchedGrp.name)}）` : ''}</option>
+            ${groups.map(g => `<option value="${esc(g.id)}" ${d.group === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+
+      <div class="rm-create-sec">
+        <div class="rm-create-lab">
+          <span>③ 分配给谁负责啥</span>
+          <small>选择主负责人及协作分工，提交后写进任务并通知到播报频道</small>
+        </div>
+        <div class="rm-assign-box">
+          <div class="rm-assign-row">
+            <select id="rm-create-owner" class="rm-sel" aria-label="主负责人">
+              ${bots.map(b => `<option value="${esc(b.project)}" ${b.project === d.owner ? 'selected' : ''}>主负责：${esc(b.display)}${b.online === true ? (b.busy ? ' · 忙碌' : ' · 在线') : b.online === false ? ' · 离线' : ''}</option>`).join('')}
+            </select>
+            <select id="rm-create-owner-role" class="rm-sel" aria-label="主负责环节">
+              ${rolePresets.map(r => `<option value="${esc(r)}" ${r === d.ownerRole ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+            </select>
+            <input id="rm-create-owner-note" class="rm-inp" type="text" value="${esc(d.ownerNote)}" placeholder="补充负责啥（例：先出初版粗剪看方向）">
+            <button type="button" class="btn rm-assign-add" data-rm-add-assign>＋ 协作分工</button>
+          </div>
+          ${d.assignments.map((a, idx) => `<div class="rm-assign-row" data-rm-assign-idx="${idx}">
+            <select class="rm-sel" data-rm-assign-bot="${idx}" aria-label="协作成员">
+              ${bots.map(b => `<option value="${esc(b.project)}" ${b.project === a.project ? 'selected' : ''}>协作：${esc(b.display)}</option>`).join('')}
+            </select>
+            <select class="rm-sel" data-rm-assign-role="${idx}" aria-label="协作负责环节">
+              ${rolePresets.map(r => `<option value="${esc(r)}" ${r === a.role ? 'selected' : ''}>${esc(r)}</option>`).join('')}
+            </select>
+            <input class="rm-inp" type="text" data-rm-assign-note="${idx}" value="${esc(a.note || '')}" placeholder="具体负责内容">
+            <button type="button" class="btn" data-rm-del-assign="${idx}" title="移除该协作分工">×</button>
+          </div>`).join('')}
+        </div>
+      </div>
+
+      <div class="rm-create-sec">
+        <div class="rm-create-lab"><span>④ 复刻档位</span><small>按守则默认先出初版方向预览确认方向，满意后再跑终版精修</small></div>
+        <div class="rm-mode-seg" role="radiogroup" aria-label="复刻档位">
+          <button type="button" class="rm-mode-opt ${d.deliveryMode !== 'final' ? 'on' : ''}" data-rm-mode="preview">
+            <b>初版方向预览（preview · 推荐）</b>
+            <small>首帧与视频先跑 1 轮快速出粗剪看方向，不卡在重抽上</small>
+          </button>
+          <button type="button" class="rm-mode-opt ${d.deliveryMode === 'final' ? 'on' : ''}" data-rm-mode="final">
+            <b>终版精修（final）</b>
+            <small>启用定向重抽与人脸/构图硬门禁，用于确认方向后的终版</small>
+          </button>
+        </div>
+      </div>
+
+      ${ipPresets.length ? `<div class="rm-create-sec">
+        <div class="rm-create-lab"><span>⑤ 关联已有 IP / 人物三视图</span><small>从真实定妆三视图里快捷选角，直接写入项目角色配置</small></div>
+        <div class="rm-ip-strip">
+          <button type="button" class="rm-ip-card ${!d.characterPreset ? 'on' : ''}" data-rm-ip="">
+            <div class="rm-ip-card-txt"><b>沿用模板默认</b><small>不替换预设三视图</small></div>
+          </button>
+          ${ipPresets.map(p => `<button type="button" class="rm-ip-card ${d.characterPreset === p.id ? 'on' : ''}" data-rm-ip="${esc(p.id)}" title="${esc(p.wardrobe || p.faceAnchor || p.sourceLabel)}">
+            ${p.thumbUrl ? `<img src="${esc(p.thumbUrl)}" alt="${esc(p.name)}" loading="lazy">` : ''}
+            <div class="rm-ip-card-txt"><b>${esc(p.name)}</b><small>${esc(p.sourceLabel || '')}</small></div>
+          </button>`).join('')}
+        </div>
+      </div>` : ''}
+
+      <div class="rm-create-sec">
+        <div class="rm-create-lab"><span>⑥ 常见改法快捷标签 & 自由备注</span><small>选中的改法会一并写进任务并在派发时带给负责人</small></div>
+        <div class="rm-tag-pills">
+          ${tagPresets.map(tag => `<button type="button" class="rm-tag-pill ${d.changeTags.includes(tag) ? 'on' : ''}" data-rm-ctag="${esc(tag)}">${esc(tag)}</button>`).join('')}
+        </div>
+        <textarea id="rm-create-note" class="rm-textarea" style="min-height:56px" placeholder="其他改法备注、镜头重点、配音风格或发布注意事项…">${esc(d.note)}</textarea>
+      </div>
+
+      <div class="rm-create-foot">
+        <label class="rm-create-chk"><input id="rm-create-notify" type="checkbox" ${d.notifyOwner ? 'checked' : ''}> 建单后在所选播报频道发帖通知并唤醒负责人</label>
+        <div class="rm-create-btns">
+          <button type="button" class="btn" id="rm-create-queue-btn" ${d.submitting ? 'disabled' : ''}>仅建单暂不启动</button>
+          <button type="button" class="btn pri" id="rm-create-submit-btn" ${d.submitting ? 'disabled' : ''}>${d.submitting ? '正在创建…' : '🚀 发起复刻并开始跑'}</button>
+        </div>
+      </div>
+    </div>` : ''}
+  </section>`;
 }
 function rmButton(x) {
   const t = (RM?.tasks || []).find(k => k.url === x.url);
@@ -2745,31 +3018,54 @@ function rmCard(cardGroup) {
   const titleHtml = (!t.isLocalSource && /^https?:\/\//i.test(t.url || ''))
     ? `<a class="bm-title" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title || t.url)}</a>`
     : `<span class="bm-title">${esc(t.title || t.projectName || `复刻任务 #${t.id}`)}</span>`;
+  const rep = t.report || {};
+  const repLinks = rep.url ? discordLinks(rep.url) : null;
+  const repStatusMap = { dispatched: ['已播报', 'ok'], pending: ['待播报', 'warn'], failed: ['播报失败', 'bad'], ready: ['已绑频道', ''], none: ['未播报', ''] };
+  const [repLbl, repCls] = repStatusMap[rep.status] || [rep.status || '未播报', ''];
+  const repHtml = (rep.channel || repLinks) ? `<div class="rm-report-row">
+    ${rep.channel ? `<span class="rm-pill tag">📢 播报 ${esc(rep.channel)}</span>` : ''}
+    <span class="rm-pill ${repCls}" title="${esc(rep.error || '')}">${esc(repLbl)}${rep.error ? `：${esc(rep.error.slice(0, 32))}` : ''}</span>
+    ${repLinks ? `<a class="rm-dc-jump" href="${esc(repLinks.app)}">去进度帖 ›</a><a class="rm-dc-web" href="${esc(repLinks.web)}" target="_blank" rel="noopener">网页版</a>` : ''}
+  </div>` : '';
+  const opts = t.remakeOptions || {};
+  const modePill = `<span class="rm-pill ${t.deliveryMode === 'final' ? 'ok' : ''}">${t.deliveryMode === 'final' ? '终版精修' : '初版预览'}</span>`;
+  const ipPill = t.characterInfo?.name ? `<span class="rm-pill tag">IP：${esc(t.characterInfo.name)}</span>` : '';
+  const tagPills = (opts.changeTags || []).map(tag => `<span class="rm-pill">${esc(tag)}</span>`).join('');
+  const assignChips = (t.assignments || []).length ? `<div class="rm-assign-chips">${t.assignments.map(a => `<span class="rm-assign-chip"><b>${esc(a.display)}</b> · ${esc(a.role || '跟进')}${a.note ? `（${esc(a.note)}）` : ''}</span>`).join('')}</div>` : '';
+  const showRetryBtn = !t.running && (t.state === 'failed' || t.state === 'pending' || rep.status === 'failed');
   return `<div class="panel rm-card${versions.some(v => v.id === rmMovedId) ? ' rm-just-moved' : ''}" id="rm-${t.id}" data-rm-card="${esc(cardKey)}">
     <div class="rm-head">
       <div class="rm-head-main">
         <div class="rm-title-row">
           ${titleHtml}
           ${isMulti ? `<span class="rm-ver-cnt">共 ${versions.length} 版</span>` : ''}
+          ${modePill}
+          ${ipPill}
+          ${tagPills}
           ${t.isLocalSource ? '<span class="rm-pill">本机原片</span>' : ''}
           ${t.mode === 'manual' ? '<span class="rm-pill">非流水线</span>' : ''}
         </div>
         <div class="bm-meta">版本「${esc(t.versionLabel || t.projectName)}」· 任务 #${t.id} · 建于 ${when(t.created_at)}${t.tone ? ` · 基调「${esc(t.tone)}」` : ''}</div>
         ${verBar}
         ${routeBar}
+        ${repHtml}
         <div class="rm-owner-bar">
           ${rmAvatar(owner)}
           <div class="rm-owner-info">
-            <span class="rm-owner-name">${esc(owner.display)}<span class="rm-owner-role">主导 AI</span></span>
+            <span class="rm-owner-name">${esc(owner.display)}<span class="rm-owner-role">${esc(owner.role || '主导 AI')}</span></span>
             ${owner.model ? `<span class="rm-pill model">${esc(owner.model)}</span>` : ''}
             ${owner.channel && t.sourceChannel && owner.channel !== t.sourceChannel ? `<span class="rm-pill">转交 ${esc(owner.channel)}</span>` : ''}
             ${cur ? `<span class="rm-pill stage">当前环节：${esc(cur.name)} · ${esc(curSt)}</span>` : ''}
+            ${assignChips}
           </div>
         </div>
       </div>
       <div class="rm-state">
         <span class="rm-chip ${tc}">${t.running ? '⏳ ' : ''}${esc(tl)}</span>
-        <button type="button" class="btn pri" data-rm-open="${t.id}">💬 提意见 / 让 ${esc(owner.display)} 改</button>
+        <div class="rm-card-ops">
+          ${showRetryBtn ? `<button type="button" class="btn" data-rm-retry="${t.id}" title="重试流水线并重新播报通知">↻ 重试</button>` : ''}
+          <button type="button" class="btn pri" data-rm-open="${t.id}">💬 提意见 / 让 ${esc(owner.display)} 改</button>
+        </div>
       </div>
     </div>
     <div class="rm-detail">${esc(t.running && t.stages.find(s => s.status === 'running')?.note ? `流水线在跑：${t.stages.find(s => s.status === 'running').note}` : t.detail || '')}</div>
@@ -2936,8 +3232,8 @@ function vRemake() {
   const body = tasks.length
     ? `${sectionsHtml}${emptyFooter}`
     : `<div class="empty" style="height:120px">还没有复刻任务：到「对标」页，在一条作品或拆解卡上点「自动复刻」</div>${emptyFooter}`;
-  return `<div class="h1">复刻</div><p class="lead">默认按发布账号分组查看，一键可切按来源频道；在分组设置里配好默认承接频道或题材后，新建复刻自动填好目标分组，卡片顶部可随时改分组实时归组。</p>
-    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${toolbar}${body}`;
+  return `<div class="h1">复刻</div><p class="lead">粘贴抖音分享口令或视频链接即可建单，选定进度播报频道、负责人分工、档位与 IP 三视图；支持按发布账号或来源频道分组管理。</p>
+    ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${rmCreatePanelHtml()}${toolbar}${body}`;
 }
 async function rmUploadFiles(taskId, fileList) {
   const t = (RM?.tasks || []).find(x => x.id === taskId);
@@ -3011,7 +3307,107 @@ async function rmSubmitFeedback(taskId) {
     await loadRemake(); rmRedraw();
   }
 }
+async function rmSubmitCreate(noRun = false) {
+  const d = rmCreateDraft;
+  if (d.submitting) return;
+  const quick = rmQuickExtract(d.rawInput);
+  const url = d.parseResult?.url || quick.url;
+  if (!url) { toast('请先粘贴抖音分享口令或视频链接'); document.getElementById('rm-create-raw')?.focus(); return; }
+  d.submitting = true;
+  rmRedraw();
+  try {
+    const bots = RM?.bots || [];
+    const ownerBot = bots.find(b => b.project === d.owner) || bots[0];
+    const assignments = [
+      { project: d.owner, display: ownerBot?.display || d.owner, role: d.ownerRole || '整条跟进', note: d.ownerNote },
+      ...d.assignments.filter(a => a.project).map(a => {
+        const ab = bots.find(b => b.project === a.project);
+        return { project: a.project, display: ab?.display || a.project, role: a.role || '协作跟进', note: a.note || '' };
+      }),
+    ];
+    const r = await postJson('/api/autoremake', {
+      action: 'create',
+      url,
+      rawInput: d.rawInput,
+      title: d.title,
+      platform: d.parseResult?.platform || quick.platform,
+      postId: d.parseResult?.postId || null,
+      versionLabel: d.versionLabel,
+      reportChannel: d.reportChannel,
+      reportSession: d.reportSession,
+      group: d.group,
+      lead: { project: d.owner, session: d.reportSession, channel: d.reportChannel, role: d.ownerRole, note: d.ownerNote },
+      ownerRole: d.ownerRole,
+      ownerNote: d.ownerNote,
+      assignments,
+      deliveryMode: d.deliveryMode,
+      characterPreset: d.characterPreset,
+      changeTags: d.changeTags,
+      note: d.note,
+      notifyOwner: d.notifyOwner,
+      rememberDefaults: true,
+      newVersion: d.newVersion,
+      noRun,
+    });
+    if (r.existed && !d.newVersion) {
+      toast('已有相同原片的复刻任务，已为你定位过去（如需新版本可点「作为新版本继续」）');
+    } else {
+      const repNote = r.report?.status === 'dispatched' ? `，已播报到 ${r.report.channel || d.reportChannel}`
+        : r.report?.status === 'failed' ? `（播报暂未发出：${r.report.error || '可点卡片重试'}）` : '';
+      toast((noRun ? '已建单暂未启动' : '复刻任务已发起并开跑') + repNote);
+      d.rawInput = ''; d.parseResult = null; d.parseError = ''; d.title = ''; d.titleDirty = false;
+      d.versionLabel = ''; d.ownerNote = ''; d.assignments = []; d.changeTags = []; d.note = ''; d.newVersion = false;
+    }
+    await loadRemake();
+    rmRedraw();
+    if (r.id) setTimeout(() => document.getElementById('rm-' + r.id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60);
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    d.submitting = false;
+    rmRedraw();
+  }
+}
 document.addEventListener('click', async (e) => {
+  const cToggle = e.target.closest?.('[data-rm-create-toggle]');
+  if (cToggle) { rmCreateDraft.open = !rmCreateDraft.open; rmRedraw(); return; }
+  if (e.target.closest?.('#rm-create-parse-btn')) { await rmRunInspect(rmCreateDraft.rawInput); return; }
+  if (e.target.closest?.('#rm-create-submit-btn')) { await rmSubmitCreate(false); return; }
+  if (e.target.closest?.('#rm-create-queue-btn')) { await rmSubmitCreate(true); return; }
+  const nv = e.target.closest?.('[data-rm-newver-toggle]');
+  if (nv) {
+    rmCreateDraft.newVersion = !rmCreateDraft.newVersion;
+    const dups = rmCreateDraft.parseResult?.duplicates || rmQuickExtract(rmCreateDraft.rawInput).localDups;
+    if (rmCreateDraft.newVersion && !rmCreateDraft.versionLabel && dups.length) {
+      rmCreateDraft.versionLabel = `v${dups.length + 1}`;
+      const vi = document.getElementById('rm-create-version');
+      if (vi) vi.value = rmCreateDraft.versionLabel;
+    }
+    const box = document.getElementById('rm-create-parse-box');
+    if (box) box.innerHTML = rmParseBoxHtml();
+    return;
+  }
+  const mOpt = e.target.closest?.('[data-rm-mode]');
+  if (mOpt) { rmCreateDraft.deliveryMode = mOpt.dataset.rmMode; rmRedraw(); return; }
+  const ipOpt = e.target.closest?.('[data-rm-ip]');
+  if (ipOpt) { rmCreateDraft.characterPreset = ipOpt.dataset.rmIp; rmRedraw(); return; }
+  const ctag = e.target.closest?.('[data-rm-ctag]');
+  if (ctag) {
+    const tag = ctag.dataset.rmCtag, idx = rmCreateDraft.changeTags.indexOf(tag);
+    if (idx >= 0) rmCreateDraft.changeTags.splice(idx, 1); else rmCreateDraft.changeTags.push(tag);
+    rmRedraw(); return;
+  }
+  if (e.target.closest?.('[data-rm-add-assign]')) {
+    const bots = RM?.bots || [];
+    const fallbackBot = bots.find(b => b.project !== rmCreateDraft.owner)?.project || bots[0]?.project || 'cjiang';
+    rmCreateDraft.assignments.push({ project: fallbackBot, role: '质检把关', note: '' });
+    rmRedraw(); return;
+  }
+  const delAssign = e.target.closest?.('[data-rm-del-assign]');
+  if (delAssign) {
+    rmCreateDraft.assignments.splice(Number(delAssign.dataset.rmDelAssign), 1);
+    rmRedraw(); return;
+  }
   const vb = e.target.closest?.('[data-rm-ver]');
   if (vb) {
     const raw = vb.dataset.rmVer || '';
@@ -3051,7 +3447,7 @@ document.addEventListener('click', async (e) => {
     rmRedraw();
     return;
   }
-  const b = e.target.closest?.('[data-rm-create],[data-rm-open],[data-rm-close],[data-rm-redo],[data-rm-editshot],[data-rm-shot],[data-rm-delref],[data-rm-send],[data-rm-direct],[data-rm-confirm],[data-rm-goto]');
+  const b = e.target.closest?.('[data-rm-create],[data-rm-open],[data-rm-close],[data-rm-redo],[data-rm-editshot],[data-rm-shot],[data-rm-delref],[data-rm-send],[data-rm-direct],[data-rm-confirm],[data-rm-goto],[data-rm-retry]');
   if (!b) return;
   if (b.dataset.rmGoto) {
     e.preventDefault();
@@ -3106,10 +3502,32 @@ document.addEventListener('click', async (e) => {
       if (d) d.open = false;
     }
     if (b.dataset.rmConfirm) { if (!confirm('确认发布这条？会登记进 z家 发布队列')) { b.disabled = false; return; } await postJson('/api/autoremake', { action: 'confirm', id: +b.dataset.rmConfirm }); toast('已确认，正在登记进发布队列'); }
+    if (b.dataset.rmRetry) {
+      const id = +b.dataset.rmRetry;
+      const t = (RM?.tasks || []).find(x => x.id === id);
+      const needRerun = !t?.running && (t?.state === 'failed' || t?.state === 'pending');
+      const r = await postJson('/api/autoremake', { action: 'retry', id, rerun: needRerun, redispatch: true });
+      const repOk = r.report?.status === 'dispatched';
+      toast(needRerun ? (repOk ? '已重新启动流水线并重派播报' : '已重新启动流水线') : (repOk ? '已重新播报并唤醒负责人' : `重派播报未成功：${r.report?.error || '请检查桥状态'}`));
+    }
     await loadRemake(); render();
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'rm-create-raw') {
+    rmCreateDraft.rawInput = e.target.value;
+    const box = document.getElementById('rm-create-parse-box');
+    if (box) box.innerHTML = rmParseBoxHtml();
+    clearTimeout(rmParseTimer);
+    rmParseTimer = setTimeout(() => rmRunInspect(rmCreateDraft.rawInput), 350);
+    return;
+  }
+  if (e.target.id === 'rm-create-title') { rmCreateDraft.title = e.target.value; rmCreateDraft.titleDirty = !!e.target.value.trim(); return; }
+  if (e.target.id === 'rm-create-version') { rmCreateDraft.versionLabel = e.target.value; return; }
+  if (e.target.id === 'rm-create-owner-note') { rmCreateDraft.ownerNote = e.target.value; return; }
+  if (e.target.id === 'rm-create-note') { rmCreateDraft.note = e.target.value; return; }
+  const an = e.target.closest?.('[data-rm-assign-note]');
+  if (an) { const item = rmCreateDraft.assignments[+an.dataset.rmAssignNote]; if (item) item.note = an.value; return; }
   const ta = e.target.closest?.('[data-rm-comment]');
   if (!ta) return;
   const id = +ta.dataset.rmComment, t = (RM?.tasks || []).find(x => x.id === id);
@@ -3131,6 +3549,13 @@ document.addEventListener('input', (e) => {
   }
 });
 document.addEventListener('keydown', (e) => {
+  const ct = e.target.closest?.('[data-rm-create-toggle]');
+  if (ct && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    rmCreateDraft.open = !rmCreateDraft.open;
+    rmRedraw();
+    return;
+  }
   const tg = e.target.closest?.('[data-rm-toggle-grp]');
   if (tg && (e.key === 'Enter' || e.key === ' ')) {
     e.preventDefault();
@@ -3174,6 +3599,29 @@ document.addEventListener('drop', (e) => {
   if (files?.length) rmUploadFiles(+dz.dataset.rmDrop, files);
 });
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'rm-create-channel') {
+    const sel = e.target;
+    const opt = sel.selectedOptions[0];
+    const val = sel.value;
+    const label = opt?.dataset?.chLabel || val;
+    if (/^discord:/i.test(val)) { rmCreateDraft.reportSession = val; rmCreateDraft.reportChannel = label; }
+    else { rmCreateDraft.reportSession = ''; rmCreateDraft.reportChannel = label; }
+    try { localStorage.setItem(RM_LAST_CH_KEY, val || label); } catch {}
+    rmRedraw();
+    return;
+  }
+  if (e.target.id === 'rm-create-group') { rmCreateDraft.group = e.target.value; rmRedraw(); return; }
+  if (e.target.id === 'rm-create-owner') {
+    rmCreateDraft.owner = e.target.value;
+    try { localStorage.setItem(RM_LAST_OWNER_KEY, e.target.value); } catch {}
+    rmRedraw(); return;
+  }
+  if (e.target.id === 'rm-create-owner-role') { rmCreateDraft.ownerRole = e.target.value; return; }
+  if (e.target.id === 'rm-create-notify') { rmCreateDraft.notifyOwner = !!e.target.checked; return; }
+  const ab = e.target.closest?.('[data-rm-assign-bot]');
+  if (ab) { const item = rmCreateDraft.assignments[+ab.dataset.rmAssignBot]; if (item) item.project = ab.value; return; }
+  const ar = e.target.closest?.('[data-rm-assign-role]');
+  if (ar) { const item = rmCreateDraft.assignments[+ar.dataset.rmAssignRole]; if (item) item.role = ar.value; return; }
   const f = e.target.closest?.('[data-rm-file]');
   if (f && f.files?.length) { const id = +f.dataset.rmFile, list = [...f.files]; f.value = ''; await rmUploadFiles(id, list); return; }
   const as = e.target.closest?.('[data-rm-assignee]');
