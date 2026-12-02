@@ -636,7 +636,7 @@ function render() {
   const f0 = O.feed[0];
   $('#screen').innerHTML = `
   <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>
-    <div class="nav"><a data-k="home" href="/home">总览</a><a class="on" data-k="acct" href="/">账号</a><div class="subnav open"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/remake">复刻</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div><a data-k="topics" href="/p#/topics">选题</a><a data-k="assets" href="/assets">素材</a><a data-k="system" href="/p#/system">系统</a></div>
+    <div class="nav"><a data-k="home" href="/home">总览</a><a class="on" data-k="acct" href="/">账号</a><div class="subnav open"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/remake">复刻</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div><a data-k="topics" href="/p#/topics">选题</a><a data-k="assets" href="/assets">素材</a><a data-k="study" href="/study">学业</a><a data-k="system" href="/p#/system">系统</a></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
     <div class="clock" id="clock"></div><button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>

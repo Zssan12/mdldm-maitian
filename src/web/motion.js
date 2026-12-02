@@ -453,6 +453,7 @@
       { href: '/', label: '内容大屏', sub: '矩阵分组、Muse 5号与粉丝走势' },
       { href: '/p#/remake', label: '自动复刻', sub: '跟踪八环节进度与提修改意见' },
       { href: '/assets', label: '媒体素材库', sub: '成片叠堆预览、标已看与定稿' },
+      { href: '/study', label: '学业看板', sub: '作业提交追踪、考试时间与学习笔记' },
       { href: '/p#/system', label: '系统与平台登录', sub: '平台体检、账号配置与集成' },
     ];
 

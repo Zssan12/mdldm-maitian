@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f4f3ef">
+<title>z家 · 学业看板</title>
+<meta name="apple-mobile-web-app-title" content="z家">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/zjia-logo.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/mt.css">
+<style>
+.st-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin:2px 2px 16px}
+.st-head .h1{margin:0}
+.st-head .lead{margin:4px 0 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-ops{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.st-sync-bar{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap;padding:11px 16px;margin-bottom:16px;border-radius:14px;background:var(--card);box-shadow:var(--shadow);font-size:12.5px;color:var(--t2)}
+.st-sync-bar b{color:var(--t1)}
+.st-sync-tags{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.st-tag{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:var(--fill);color:var(--t2)}
+.st-tag.ok{background:var(--good-bg);color:var(--good)}
+.st-tag.warn{background:var(--warn-bg);color:var(--warn)}
+.st-tag.bad{background:var(--crit-bg);color:var(--crit)}
+.st-tag.info{background:var(--info-bg);color:var(--info)}
+
+.st-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--gap);margin-bottom:16px}
+.st-kpi{position:relative;display:flex;flex-direction:column;gap:3px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);cursor:pointer;transition:box-shadow .2s,transform .2s;min-width:0}
+.st-kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
+.st-kpi>span{font-size:12px;color:var(--t2);font-weight:500;display:flex;align-items:center;gap:6px}
+.st-kpi>span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--idle);flex:none}
+.st-kpi.ok>span::before{background:var(--ok)}.st-kpi.warn>span::before{background:var(--busy)}.st-kpi.bad>span::before{background:var(--bad)}.st-kpi.info>span::before{background:var(--accent)}
+.st-kpi>b{font:750 30px/1.15 var(--num);letter-spacing:-.02em;color:var(--t1);white-space:nowrap}
+.st-kpi>b u{text-decoration:none;color:var(--t3);font-weight:500;font-size:18px}
+.st-kpi>b i{font-style:normal;font-size:12px;font-weight:500;color:var(--t2);margin-left:5px}
+.st-kpi>small{font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st-kpi.warn{background:linear-gradient(160deg,var(--warn-bg),var(--card) 78%);box-shadow:0 0 0 1px var(--warn-line),var(--shadow)}
+.st-kpi.bad{background:linear-gradient(160deg,var(--crit-bg),var(--card) 78%);box-shadow:0 0 0 1px var(--crit-line),var(--shadow)}
+.st-kpi.hasr{padding-right:64px}
+.st-kpi>.ring{position:absolute;right:14px;top:50%;margin-top:-22px}
+
+.st-tabs-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.st-tabs{display:inline-flex;gap:3px;padding:3px;border-radius:999px;background:var(--fill);max-width:100%;overflow-x:auto}
+.st-tab{font:inherit;font-size:13px;font-weight:550;padding:6px 15px;border-radius:999px;border:0;background:transparent;color:var(--t2);cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;transition:background .15s,color .15s}
+.st-tab:hover{color:var(--t1)}
+.st-tab.on{background:var(--card);color:var(--t1);font-weight:650;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.st-tab-n{font-size:11px;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--fill2);color:var(--t2)}
+.st-tab.on .st-tab-n{background:var(--accent-bg);color:var(--accent)}
+
+.st-sec{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:24px 2px 12px}
+.st-sec h2{margin:0;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
+.st-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--accent)}
+.st-sec small{font-size:12px;color:var(--t3)}
+
+.st-toolbar{display:flex;flex-direction:column;gap:10px;padding:14px 16px;margin-bottom:14px}
+.st-filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.st-inp,.st-sel{font:inherit;font-size:13px;padding:7px 11px;border:1px solid var(--line2);border-radius:10px;background:var(--card);color:var(--t1);outline:none;min-width:0}
+.st-inp:focus,.st-sel:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-bg)}
+.st-search{flex:1 1 200px;min-width:170px}
+.st-chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.st-chip{font:inherit;font-size:12px;font-weight:550;padding:5px 12px;border-radius:999px;border:0;background:var(--bg);color:var(--t2);cursor:pointer;transition:background .15s,color .15s}
+.st-chip:hover{background:var(--fill2);color:var(--t1)}
+.st-chip.on{background:var(--pri);color:#fff}
+
+.hw-list{display:flex;flex-direction:column;gap:8px}
+.hw-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px 14px;align-items:center;padding:13px 16px;border-radius:15px;background:var(--card);box-shadow:var(--shadow);transition:box-shadow .18s,opacity .18s}
+.hw-row:hover{box-shadow:var(--shadow-h)}
+.hw-row.is-done{opacity:.76;background:var(--card2)}
+.hw-row.is-urgent{box-shadow:0 0 0 1.5px var(--warn-line),var(--shadow)}
+.hw-row.is-overdue{box-shadow:0 0 0 1.5px var(--crit-line),var(--shadow)}
+.hw-chk{width:24px;height:24px;border-radius:8px;border:2px solid var(--line2);background:var(--card);color:transparent;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:14px;font-weight:800;flex:none;transition:all .15s;padding:0}
+.hw-chk:hover{border-color:var(--accent)}
+.hw-chk.on{background:var(--good);border-color:var(--good);color:#fff}
+.hw-main{min-width:0;display:flex;flex-direction:column;gap:4px}
+.hw-top{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.hw-code{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:7px;background:var(--accent-bg);color:var(--accent);letter-spacing:.02em;white-space:nowrap}
+.hw-cat{font-size:11px;padding:1px 7px;border-radius:999px;background:var(--fill);color:var(--t2);white-space:nowrap}
+.hw-title{font-size:14.5px;font-weight:650;color:var(--t1);word-break:break-word}
+.hw-row.is-done .hw-title{text-decoration:line-through;color:var(--t2)}
+.hw-meta{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;font-size:12px;color:var(--t2)}
+.hw-note{font-size:12px;color:var(--t2);background:var(--bg);padding:4px 9px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;width:fit-content;max-width:100%}
+.hw-right{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:none}
+.hw-due{font-size:12.5px;font-weight:650;color:var(--t1);white-space:nowrap}
+.hw-due.urgent{color:var(--warn)}.hw-due.overdue{color:var(--crit)}
+.hw-due small{display:block;font-weight:400;font-size:11.5px;color:var(--t3);text-align:right}
+.hw-btns{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.hw-mini{font:inherit;font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--t2);cursor:pointer;text-decoration:none;white-space:nowrap}
+.hw-mini:hover{color:var(--t1);border-color:var(--t3);background:var(--card2)}
+
+.exam-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:var(--gap)}
+.exam-card{gap:10px}
+.exam-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.exam-head h3{margin:2px 0 0;font-size:15px;font-weight:650;color:var(--t1);line-height:1.35}
+.exam-kv{display:grid;grid-template-columns:68px minmax(0,1fr);gap:5px 10px;font-size:12.5px;padding-top:8px;border-top:1px solid var(--line)}
+.exam-kv dt{color:var(--t3);margin:0}.exam-kv dd{margin:0;color:var(--t1);word-break:break-word}
+.exam-scope{font-size:12.5px;line-height:1.55;color:var(--t2);background:var(--bg);padding:9px 11px;border-radius:10px;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}
+
+.note-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:var(--gap)}
+.note-card{gap:11px}
+.note-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.note-head h3{margin:2px 0 0;font-size:15px;font-weight:650;color:var(--t1);line-height:1.35}
+.note-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.note-body{background:var(--bg);border-radius:12px;padding:11px 13px;font-size:13px;line-height:1.6;color:var(--t2);white-space:pre-wrap;word-break:break-word;max-height:280px;overflow:auto}
+.mat-list{display:flex;flex-direction:column;gap:5px}
+.mat-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-radius:9px;background:var(--card2);border:1px solid var(--line);font-size:12.5px;color:var(--t1)}
+.mat-item:hover{border-color:var(--accent)}
+.mat-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.mat-meta{display:flex;align-items:center;gap:6px;flex:none;font-size:11px;color:var(--t3)}
+
+.st-modal-backdrop{position:fixed;inset:0;z-index:55;background:rgba(16,20,28,.56);backdrop-filter:blur(6px);display:none;align-items:center;justify-content:center;padding:16px}
+.st-modal-backdrop.open{display:flex}
+.st-modal{background:var(--card);border-radius:20px;box-shadow:0 24px 60px rgba(0,0,0,.28);max-width:460px;width:100%;padding:20px;display:flex;flex-direction:column;gap:12px}
+.st-modal h3{margin:0;font-size:17px}
+.st-modal label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--t2)}
+.st-empty{padding:26px 18px;text-align:center;color:var(--t3);font-size:13.5px;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow)}
+
+@media(max-width:1280px){.st-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:720px){
+  .st-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .st-kpi{padding:11px 12px}
+  .st-kpi>b{font-size:24px}
+  .st-kpi.hasr{padding-right:52px}
+  .st-kpi>.ring{right:10px;--s:36px;margin-top:-18px}
+  .st-tab{font-size:12px;padding:5px 10px;gap:4px}
+  .st-tab-n{font-size:10px;padding:1px 5px}
+  .hw-row{grid-template-columns:auto minmax(0,1fr)}
+  .hw-right{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;width:100%;padding-top:6px;border-top:1px solid var(--line)}
+  .hw-due small{text-align:left}
+}
+</style>
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<div class="page" id="app"><div class="empty" style="height:60vh">加载学业看板…</div></div>
+
+<div class="st-modal-backdrop" id="addModal" aria-hidden="true">
+  <form class="st-modal" id="addForm">
+    <h3>新增作业 / 截止事项</h3>
+    <label>课程代码<select class="st-sel" id="addCourse" required></select></label>
+    <label>作业名称<input class="st-inp" id="addTitle" placeholder="例如：Final Report / Lab 4" required></label>
+    <label>类型<select class="st-sel" id="addCat"><option value="Assignment">Assignment</option><option value="Project">Project</option><option value="Quiz">Quiz</option><option value="Lab">Lab</option><option value="Exam">Exam</option></select></label>
+    <label>截止时间（北京时间）<input class="st-inp" id="addDue" type="datetime-local"></label>
+    <label>个人备注<input class="st-inp" id="addNote" placeholder="可选备注"></label>
+    <div class="btns" style="justify-content:flex-end;margin-top:4px">
+      <button type="button" class="btn" id="addCancel">取消</button>
+      <button type="submit" class="btn pri">保存</button>
+    </div>
+  </form>
+</div>
+
+<script src="/static/mt.js"></script>
+<script src="/static/motion.js"></script>
+<script>
+let O = null;
+let S = null;
+let ACTIVE_TAB = 'all';
+let COURSE_FILTER = 'all';
+let STATUS_FILTER = 'all';
+let SORT_BY = 'todo_first';
+let SEARCH_Q = '';
+let SYNCING = false;
+
+const DAY_MS = 86400e3;
+const SOON_MS = 72 * 3600e3;
+
+function fallbackTopbar() {
+  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML('study', false)}<button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>`;
+}
+
+function fmtSize(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
+
+function countdownInfo(dueAt, completed, submitted) {
+  if (!dueAt) return { label: '暂无截止时间', cls: '', ms: Infinity };
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return { label: dueAt, cls: '', ms: Infinity };
+  const diff = ms - Date.now();
+  const abs = Math.abs(diff);
+  const days = Math.floor(abs / DAY_MS);
+  const hours = Math.floor((abs % DAY_MS) / 3600e3);
+  const span = days >= 1 ? `${days} 天 ${hours} 小时` : `${Math.max(1, Math.round(abs / 3600e3))} 小时`;
+  const finished = completed || submitted === true;
+  if (diff < 0) return { label: finished ? `已截止（${span}前）` : `已逾期 ${span}`, cls: finished ? '' : 'overdue', ms };
+  if (diff <= SOON_MS) return { label: `剩 ${span}`, cls: finished ? '' : 'urgent', ms };
+  return { label: `剩 ${span}`, cls: '', ms };
+}
+
+function submitChip(a) {
+  if (a.submitted === true) return `<span class="st-tag ok">已提交${a.grade ? ` · ${esc(a.grade)}` : ''}</span>`;
+  if (a.submitted === false) return '<span class="st-tag warn">未提交</span>';
+  return '<span class="st-tag">提交状态待同步</span>';
+}
+
+function filterAssignments(list) {
+  const q = SEARCH_Q.trim().toLowerCase();
+  const now = Date.now();
+  return list.filter((a) => {
+    if (COURSE_FILTER !== 'all' && a.courseCode !== COURSE_FILTER) return false;
+    if (q) {
+      const hay = `${a.courseCode} ${a.courseTitle} ${a.title} ${a.userNote} ${a.bbNote}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    const dueMs = a.dueAt ? Date.parse(a.dueAt) : NaN;
+    const unfinished = !a.completed && a.submitted !== true;
+    if (STATUS_FILTER === 'unsubmitted') return a.submitted !== true;
+    if (STATUS_FILTER === 'incomplete') return !a.completed;
+    if (STATUS_FILTER === 'soon') return Number.isFinite(dueMs) && dueMs >= now && dueMs - now <= SOON_MS && unfinished;
+    if (STATUS_FILTER === 'overdue') return Number.isFinite(dueMs) && dueMs < now && unfinished;
+    if (STATUS_FILTER === 'submitted') return a.submitted === true;
+    if (STATUS_FILTER === 'completed') return !!a.completed;
+    return true;
+  }).sort((a, b) => {
+    const ta = a.dueAt ? Date.parse(a.dueAt) : NaN;
+    const tb = b.dueAt ? Date.parse(b.dueAt) : NaN;
+    if (SORT_BY === 'todo_first') {
+      const rank = (x, t) => {
+        const done = x.completed || x.submitted === true;
+        if (!done && Number.isFinite(t) && t >= now) return 0; // 未完成且未截止，最优先
+        if (!done && Number.isFinite(t) && now - t <= 45 * DAY_MS) return 1; // 近期逾期未交
+        if (!done && !Number.isFinite(t)) return 2; // 无截止时间待办
+        if (!done) return 4; // 超过45天的往期模板项放最后
+        return 3; // 已提交/已完成
+      };
+      const ra = rank(a, ta);
+      const rb = rank(b, tb);
+      if (ra !== rb) return ra - rb;
+      if (ra === 0) return ta - tb;
+      if (Number.isFinite(ta) && Number.isFinite(tb)) return tb - ta;
+      return a.courseCode.localeCompare(b.courseCode);
+    }
+    if (SORT_BY === 'due_desc') return (Number.isFinite(tb) ? tb : -Infinity) - (Number.isFinite(ta) ? ta : -Infinity);
+    if (SORT_BY === 'course') return a.courseCode.localeCompare(b.courseCode) || (Number.isFinite(ta) ? ta : Infinity) - (Number.isFinite(tb) ? tb : Infinity);
+    return (Number.isFinite(ta) ? ta : Infinity) - (Number.isFinite(tb) ? tb : Infinity) || a.courseCode.localeCompare(b.courseCode);
+  });
+}
+
+function renderKpis(sum) {
+  const pctDone = sum.assignmentsTotal ? Math.round((sum.completedCount / sum.assignmentsTotal) * 100) : 0;
+  return `<div class="st-kpis">
+    <div class="st-kpi ${sum.unsubmittedCount ? 'warn' : 'ok'}" data-jump="hw" data-filter="unsubmitted">
+      <span>未提交作业</span><b>${sum.unsubmittedCount}<u>/${sum.assignmentsTotal}</u></b>
+      <small>${sum.overdueCount ? `其中 ${sum.overdueCount} 项已逾期` : 'Blackboard 追踪'}</small>
+    </div>
+    <div class="st-kpi ok hasr" data-jump="hw" data-filter="completed">
+      <span>已完成标记</span><b>${sum.completedCount}<u>/${sum.assignmentsTotal}</u></b>
+      <small>本地勾选用以自查进度</small>${ring(pctDone, { tone: '', mid: `${pctDone}<i>%</i>`, size: 'sm' })}
+    </div>
+    <div class="st-kpi ${sum.dueSoonCount ? 'warn' : ''}" data-jump="hw" data-filter="soon">
+      <span>72 小时内截止</span><b>${sum.dueSoonCount}<i>项</i></b>
+      <small>${sum.overdueCount ? `逾期未交 ${sum.overdueCount} 项` : '近期无紧急逾期'}</small>
+    </div>
+    <div class="st-kpi info" data-jump="exams">
+      <span>考试信息</span><b>${sum.examsPublishedCount}<u>/${sum.coursesTotal}</u></b>
+      <small>已识别考试安排/公告</small>
+    </div>
+    <div class="st-kpi info" data-jump="notes">
+      <span>NotebookLM 笔记</span><b>${sum.notebooksReadyCount}<u>/${sum.coursesTotal}</u></b>
+      <small>中文学习笔记与笔记本</small>
+    </div>
+    <div class="st-kpi" data-jump="notes">
+      <span>本地课件资料</span><b>${sum.materialsTotal}<i>份</i></b>
+      <small>共 ${sum.coursesTotal} 门课程目录</small>
+    </div>
+  </div>`;
+}
+
+function renderAssignmentsSection(data) {
+  const filtered = filterAssignments(data.assignments || []);
+  const courses = data.courses || [];
+  const chips = [
+    ['all', '全部'],
+    ['unsubmitted', '未提交'],
+    ['incomplete', '未完成'],
+    ['soon', '即将截止'],
+    ['overdue', '已逾期'],
+    ['submitted', '已提交'],
+    ['completed', '已完成'],
+  ];
+  const rows = filtered.length ? filtered.map((a) => {
+    const cd = countdownInfo(a.dueAt, a.completed, a.submitted);
+    const cls = a.completed ? 'is-done' : cd.cls === 'overdue' ? 'is-overdue' : cd.cls === 'urgent' ? 'is-urgent' : '';
+    const bbHref = safeUrl(a.url);
+    return `<div class="hw-row ${cls}" data-hw-id="${esc(a.id)}">
+      <button type="button" class="hw-chk${a.completed ? ' on' : ''}" data-toggle-hw="${esc(a.id)}" aria-pressed="${a.completed ? 'true' : 'false'}" title="${a.completed ? '标记为未完成' : '标记为已完成'}">${a.completed ? '✓' : ''}</button>
+      <div class="hw-main">
+        <div class="hw-top">
+          <span class="hw-code">${esc(a.courseCode)}</span>
+          <span class="hw-cat">${esc(a.category || 'Assignment')}</span>
+          <span class="hw-title">${esc(a.title)}</span>
+          ${submitChip(a)}
+        </div>
+        <div class="hw-meta">
+          <span>${esc(a.courseTitle || a.courseCode)}</span>
+          ${a.submittedAt ? `<span>提交时间：${esc(a.submittedAt)}</span>` : ''}
+          ${a.bbNote ? `<span>BB：${esc(a.bbNote)}</span>` : ''}
+        </div>
+        ${a.userNote ? `<div class="hw-note">📝 ${esc(a.userNote)}</div>` : ''}
+      </div>
+      <div class="hw-right">
+        <div class="hw-due ${cd.cls}">${esc(cd.label)}<small>${esc(a.dueDisplay || (a.dueAt ? when(a.dueAt) : '无截止时间'))}</small></div>
+        <div class="hw-btns">
+          <button type="button" class="hw-mini" data-edit-note="${esc(a.id)}">${a.userNote ? '改备注' : '加备注'}</button>
+          ${bbHref ? `<a class="hw-mini" href="${bbHref}" target="_blank" rel="noopener">Blackboard ↗</a>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }).join('') : `<div class="st-empty">${(data.assignments || []).length ? '当前筛选条件下没有作业记录' : '暂未抓取到作业记录，请等待 #1768 同步或点击右上角刷新'}</div>`;
+
+  return `<section id="sec-hw">
+    <div class="st-sec"><h2>作业追踪（完成 / 提交 / 截止）</h2><small>共显示 ${filtered.length} / ${(data.assignments || []).length} 条 · 本地勾选实时保存</small></div>
+    <div class="panel st-toolbar">
+      <div class="st-filters">
+        <input class="st-inp st-search" id="hwSearch" type="search" placeholder="搜索课程、作业名或备注…" value="${esc(SEARCH_Q)}">
+        <select class="st-sel" id="hwCourse">
+          <option value="all">全部课程（${courses.length}）</option>
+          ${courses.map((c) => `<option value="${esc(c.code)}"${COURSE_FILTER === c.code ? ' selected' : ''}>${esc(c.code)} · ${esc(c.title || c.fullTitle)}</option>`).join('')}
+        </select>
+        <select class="st-sel" id="hwSort">
+          <option value="todo_first"${SORT_BY === 'todo_first' ? ' selected' : ''}>未完成/即将截止优先</option>
+          <option value="due_asc"${SORT_BY === 'due_asc' ? ' selected' : ''}>按截止时间（早→晚）</option>
+          <option value="due_desc"${SORT_BY === 'due_desc' ? ' selected' : ''}>按截止时间（晚→早）</option>
+          <option value="course"${SORT_BY === 'course' ? ' selected' : ''}>按课程分组排序</option>
+        </select>
+      </div>
+      <div class="st-chips">
+        ${chips.map(([k, lab]) => `<button type="button" class="st-chip${STATUS_FILTER === k ? ' on' : ''}" data-status="${k}">${lab}</button>`).join('')}
+      </div>
+    </div>
+    <div class="hw-list">${rows}</div>
+  </section>`;
+}
+
+function renderExamsSection(data) {
+  const courses = [...(data.courses || [])].sort((a, b) => {
+    const rank = (c) => c.exam?.status === 'published' ? 0 : c.exam?.status === 'unpublished' ? 1 : 2;
+    return rank(a) - rank(b) || a.code.localeCompare(b.code);
+  });
+  const cards = courses.length ? courses.map((c) => {
+    const ex = c.exam || {};
+    const statusBadge = ex.status === 'published'
+      ? '<span class="st-tag ok">已发布安排</span>'
+      : ex.status === 'unpublished'
+        ? '<span class="st-tag warn">课程网暂未公布</span>'
+        : '<span class="st-tag">待同步</span>';
+    const cd = ex.startAt ? countdownInfo(ex.startAt, false, false) : null;
+    return `<div class="panel exam-card">
+      <div class="exam-head">
+        <div>
+          <span class="hw-code">${esc(c.code)}</span>
+          <h3>${esc(c.title || c.fullTitle)}</h3>
+        </div>
+        ${statusBadge}
+      </div>
+      <dl class="exam-kv">
+        <dt>考试时间</dt><dd>${ex.time ? esc(ex.time) : '<span style="color:var(--t3)">暂未公布 / 待同步</span>'}${cd ? ` <span class="st-tag info">${esc(cd.label)}</span>` : ''}</dd>
+        <dt>考试地点</dt><dd>${ex.location ? esc(ex.location) : '<span style="color:var(--t3)">未标注</span>'}</dd>
+        <dt>考试形式</dt><dd>${ex.format ? esc(ex.format) : '<span style="color:var(--t3)">未标注</span>'}</dd>
+      </dl>
+      ${ex.scope ? `<div class="exam-scope">${esc(ex.scope)}</div>` : `<div class="exam-scope" style="color:var(--t3)">${ex.status === 'unpublished' ? '课程网暂未公布明确考试范围' : '待 #1768 整理各课程考试范围后同步展示'}</div>`}
+      ${ex.focus ? `<div style="font-size:12px;color:var(--t2)"><b>重点：</b>${esc(ex.focus)}</div>` : ''}
+      ${safeUrl(c.blackboardUrl) ? `<div class="btns" style="margin-top:auto"><a class="hw-mini" href="${safeUrl(c.blackboardUrl)}" target="_blank" rel="noopener">课程首页 ↗</a></div>` : ''}
+    </div>`;
+  }).join('') : '<div class="st-empty">尚未同步课程考试信息</div>';
+
+  return `<section id="sec-exams">
+    <div class="st-sec"><h2>考试时间与考试范围</h2><small>优先提取已发布期末/考核安排，未公布项如实标注</small></div>
+    <div class="exam-grid">${cards}</div>
+  </section>`;
+}
+
+function renderNotesSection(data) {
+  const courses = data.courses || [];
+  const cards = courses.length ? courses.map((c) => {
+    const nb = c.notebook || {};
+    const mats = c.materials || [];
+    const nbUrl = safeUrl(nb.url);
+    const nbTag = nbUrl || nb.noteContent
+      ? `<span class="st-tag ok">已就绪${nb.sourceCount != null ? ` · ${nb.sourceCount} 份来源` : ''}</span>`
+      : '<span class="st-tag">待 #1768 写入 NotebookLM</span>';
+    const matHtml = mats.length
+      ? `<div class="mat-list">${mats.slice(0, 12).map((m) => `<a class="mat-item" href="/api/study/file?path=${encodeURIComponent(m.relPath)}" target="_blank" rel="noopener" title="${esc(m.relPath)}">
+          <span class="mat-name">${esc(m.name)}</span>
+          <span class="mat-meta">${m.inExamScope ? '<span class="st-tag ok">考纲内</span>' : ''}<span class="st-tag">${esc((m.ext || '').toUpperCase())}</span><span>${fmtSize(m.sizeBytes)}</span></span>
+        </a>`).join('')}${mats.length > 12 ? `<div style="font-size:12px;color:var(--t3);padding:4px 2px">还有 ${mats.length - 12} 份课件文件…</div>` : ''}</div>`
+      : '<div style="font-size:12.5px;color:var(--t3)">暂无本地已下载课件（待 #1768 落盘后点「同步 #1768 数据」）</div>';
+
+    return `<div class="panel note-card">
+      <div class="note-head">
+        <div>
+          <span class="hw-code">${esc(c.code)}</span>
+          <h3>${esc(c.title || c.fullTitle)}</h3>
+        </div>
+        ${nbTag}
+      </div>
+      <div class="note-actions">
+        ${nbUrl ? `<a class="btn pri" href="${nbUrl}" target="_blank" rel="noopener">${esc(nb.name || '打开 NotebookLM 笔记本')} ↗</a>` : '<span class="st-tag">NotebookLM 链接待同步</span>'}
+        ${safeUrl(c.blackboardUrl) ? `<a class="btn" href="${safeUrl(c.blackboardUrl)}" target="_blank" rel="noopener">Blackboard ↗</a>` : ''}
+      </div>
+      ${nb.noteContent
+        ? `<details open><summary><b>中文笔记</b><span>${esc(nb.noteTitle || '核心概念与考点梳理')}</span></summary><div class="note-body">${esc(nb.noteContent)}</div></details>`
+        : '<div style="font-size:12.5px;color:var(--t3);background:var(--bg);padding:9px 11px;border-radius:10px">暂无中文学习笔记，待 #1768 生成后自动展示</div>'}
+      <details${mats.length ? ' open' : ''}>
+        <summary><b>本地课件</b><span>共 ${mats.length} 份资料</span></summary>
+        <div style="margin-top:8px">${matHtml}</div>
+      </details>
+    </div>`;
+  }).join('') : '<div class="st-empty">尚未同步课程笔记本与课件目录</div>';
+
+  return `<section id="sec-notes">
+    <div class="st-sec"><h2>学习笔记与课件资料</h2><small>NotebookLM 直达链接、中文学习笔记与本地整理课件</small></div>
+    <div class="note-grid">${cards}</div>
+  </section>`;
+}
+
+function render() {
+  const app = $('#app');
+  if (!S) return;
+  const sum = S.summary || {};
+  const st = S.syncStatus || {};
+  const tabs = [
+    ['all', '全部视图', sum.assignmentsTotal || 0],
+    ['hw', '作业追踪', sum.unsubmittedCount || 0],
+    ['exams', '考试时间', sum.examsPublishedCount || 0],
+    ['notes', '笔记与课件', sum.materialsTotal || 0],
+  ];
+
+  const topHtml = O ? topbar(O, 'study') : fallbackTopbar();
+  const headHtml = `<div class="st-head">
+    <div>
+      <h1 class="h1">学业看板</h1>
+      <p class="lead">CUHKSZ Blackboard 作业完成与提交追踪 · 考试时间与范围 · NotebookLM 中文笔记</p>
+    </div>
+    <div class="st-ops">
+      <button type="button" class="btn pri" id="btnSyncSource"${SYNCING ? ' disabled' : ''}>${SYNCING ? '同步中…' : '同步 #1768 数据'}</button>
+      <button type="button" class="btn" id="btnSyncBB"${SYNCING ? ' disabled' : ''} title="通过 web-auto 隔离浏览器 http://127.0.0.1:9335 刷新最新 Blackboard 状态">刷新 Blackboard</button>
+      <button type="button" class="btn" id="btnOpenAdd">+ 新增作业</button>
+    </div>
+  </div>`;
+
+  const syncBar = `<div class="st-sync-bar">
+    <div><b>同步状态：</b>${esc(st.message || '已就绪')}${S.lastSyncAt ? ` · 更新于 ${esc(when(S.lastSyncAt))}` : ''}</div>
+    <div class="st-sync-tags">
+      <span class="st-tag ${st.sourceExists ? 'ok' : 'warn'}">${st.sourceExists ? '数据目录已连接' : '等待数据目录'}</span>
+      ${(st.sourcesFound || []).map((f) => `<span class="st-tag info">${esc(f)}</span>`).join('')}
+    </div>
+  </div>`;
+
+  const tabsHtml = `<div class="st-tabs-row">
+    <div class="st-tabs" role="tablist">
+      ${tabs.map(([k, label, n]) => `<button type="button" class="st-tab${ACTIVE_TAB === k ? ' on' : ''}" data-tab="${k}" role="tab" aria-selected="${ACTIVE_TAB === k}">${label}<span class="st-tab-n">${n}</span></button>`).join('')}
+    </div>
+    <details style="border:0;padding:0"><summary style="font-size:12px;color:var(--t3)">隔离浏览器同步脚本说明</summary>
+      <div class="mono" style="margin-top:6px;padding:8px 10px;background:var(--card);border-radius:10px;box-shadow:var(--shadow)">${esc(S.bbSync?.scriptCommand || '')}</div>
+    </details>
+  </div>`;
+
+  const bodyHtml = `${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'hw' ? renderAssignmentsSection(S) : ''}
+    ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'exams' ? renderExamsSection(S) : ''}
+    ${ACTIVE_TAB === 'all' || ACTIVE_TAB === 'notes' ? renderNotesSection(S) : ''}`;
+
+  app.innerHTML = topHtml + headHtml + syncBar + renderKpis(sum) + tabsHtml + bodyHtml;
+  bindControls();
+  window.zjMotion?.enhance(app, { routeKey: 'study', isRefresh: true });
+}
+
+function bindControls() {
+  $('#hwSearch')?.addEventListener('input', (e) => {
+    const pos = e.target.selectionStart ?? e.target.value.length;
+    SEARCH_Q = e.target.value;
+    render();
+    const nextEl = $('#hwSearch');
+    if (nextEl) {
+      nextEl.focus();
+      try { nextEl.setSelectionRange(pos, pos); } catch {}
+    }
+  });
+  $('#hwCourse')?.addEventListener('change', (e) => { COURSE_FILTER = e.target.value; render(); });
+  $('#hwSort')?.addEventListener('change', (e) => { SORT_BY = e.target.value; render(); });
+  $('#btnSyncSource')?.addEventListener('click', () => triggerSync('source'));
+  $('#btnSyncBB')?.addEventListener('click', () => triggerSync('blackboard'));
+  $('#btnOpenAdd')?.addEventListener('click', openAddModal);
+}
+
+async function triggerSync(mode) {
+  if (SYNCING) return;
+  SYNCING = true;
+  render();
+  try {
+    const r = await fetch('/api/study/sync', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ mode }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    S = j;
+    toast(mode === 'blackboard' ? '已从隔离浏览器刷新 Blackboard 数据' : '已同步 #1768 最新数据');
+  } catch (e) {
+    toast(e.message || '同步失败', 4000);
+  } finally {
+    SYNCING = false;
+    render();
+  }
+}
+
+async function toggleHomework(id) {
+  const item = (S?.assignments || []).find((a) => a.id === id);
+  if (!item) return;
+  const next = !item.completed;
+  try {
+    const r = await fetch('/api/study/assignment', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, completed: next }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    Object.assign(item, j.item);
+    S.summary = j.summary;
+    render();
+    toast(next ? '已标记为完成' : '已改回未完成');
+  } catch (e) {
+    toast(e.message || '保存失败');
+  }
+}
+
+async function editHomeworkNote(id) {
+  const item = (S?.assignments || []).find((a) => a.id === id);
+  if (!item) return;
+  const next = prompt('填写个人备注（留空清除）：', item.userNote || '');
+  if (next === null) return;
+  try {
+    const r = await fetch('/api/study/assignment', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, userNote: next }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    Object.assign(item, j.item);
+    render();
+    toast('备注已保存');
+  } catch (e) {
+    toast(e.message || '保存失败');
+  }
+}
+
+function openAddModal() {
+  const sel = $('#addCourse');
+  const courses = S?.courses || [];
+  sel.innerHTML = courses.length
+    ? courses.map((c) => `<option value="${esc(c.code)}">${esc(c.code)} · ${esc(c.title || c.fullTitle)}</option>`).join('')
+    : '<option value="CUSTOM">CUSTOM</option>';
+  $('#addModal').classList.add('open');
+  $('#addModal').setAttribute('aria-hidden', 'false');
+}
+
+function closeAddModal() {
+  $('#addModal').classList.remove('open');
+  $('#addModal').setAttribute('aria-hidden', 'true');
+}
+
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) { ACTIVE_TAB = tab.dataset.tab; render(); return; }
+  const st = e.target.closest('[data-status]');
+  if (st) { STATUS_FILTER = st.dataset.status; render(); return; }
+  const jump = e.target.closest('[data-jump]');
+  if (jump) {
+    ACTIVE_TAB = jump.dataset.jump;
+    if (jump.dataset.filter) STATUS_FILTER = jump.dataset.filter;
+    render();
+    return;
+  }
+  const tog = e.target.closest('[data-toggle-hw]');
+  if (tog) { toggleHomework(tog.dataset.toggleHw); return; }
+  const noteBtn = e.target.closest('[data-edit-note]');
+  if (noteBtn) { editHomeworkNote(noteBtn.dataset.editNote); return; }
+  if (e.target.id === 'addModal' || e.target.id === 'addCancel') { closeAddModal(); }
+});
+
+$('#addForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const dueRaw = $('#addDue').value;
+  try {
+    const r = await fetch('/api/study/assignment', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'add',
+        courseCode: $('#addCourse').value,
+        title: $('#addTitle').value,
+        category: $('#addCat').value,
+        dueAt: dueRaw ? dueRaw.replace('T', ' ') : '',
+        userNote: $('#addNote').value,
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || r.status);
+    closeAddModal();
+    $('#addForm').reset();
+    await load();
+    toast('已新增学业事项');
+  } catch (err) {
+    toast(err.message || '新增失败');
+  }
+});
+
+async function load() {
+  try {
+    const [o, s] = await Promise.all([api('/api/overview').catch(() => O), api('/api/study')]);
+    O = o;
+    S = s;
+    render();
+  } catch (e) {
+    $('#app').innerHTML = `<div class="empty" style="height:60vh">加载学业看板失败：${esc(e.message)}</div>`;
+  }
+}
+
+load();
+</script>
+</body>
+</html>
