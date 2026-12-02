@@ -165,7 +165,8 @@ function feedHTML() {
 }
 
 function teamHTML() {
-  const rs = (G && G.roles) || [];
+  const ORDER = ['cjiang', 'gge', 'gjiang', 'deep', 'cursor', 'devin'];   // 来源：沿用总览页角色卡顺序（home.html）
+  const rs = [...((G && G.roles) || [])].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));
   if (!rs.length) return '';
   const doing = K.columns.doing || [];
   return `<div class="kb-team">${rs.map(r => {
