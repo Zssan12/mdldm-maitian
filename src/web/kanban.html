@@ -67,7 +67,10 @@
 .kb-new textarea,.kb-new select{font:inherit;font-size:13px;border:0;border-radius:8px;padding:6px 8px;background:var(--fill);color:var(--t1);box-shadow:inset 0 0 0 1px var(--line2)}
 .kb-new textarea{resize:vertical;min-height:52px}.kb-new .row{display:flex;gap:6px}.kb-new .row select{flex:1;min-width:0}
 .kb-new .row .btn{flex:none;padding:6px 14px}
-.kb-empty{flex:1;display:grid;place-items:center;font-size:12px;color:var(--t3);text-align:center;padding:16px 0;border:1.5px dashed var(--line2);border-radius:11px}
+.kb-list{display:flex;flex-direction:column;gap:7px;min-height:0}
+.kb-drop{display:none}
+.kb-empty{flex:1;display:grid;place-items:center;align-content:center;gap:6px;font-size:12px;color:var(--t3);text-align:center;padding:16px 0;border:1.5px dashed var(--line2);border-radius:11px;background:var(--cb)}
+.kb-empty i{font-style:normal;font-size:26px;color:var(--c);opacity:.45}
 /* 下半：等你拍板 + 今日完成 | 今日动态 */
 .kb-low{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:12px;margin-top:14px;align-items:start}
 .kb-pane{background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:16px;padding:12px 12px 10px}
@@ -79,6 +82,7 @@
 .kb-witem{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:11px;background:var(--crit-bg);margin-bottom:6px}
 .kb-witem .bd{flex:1;min-width:0}.kb-witem b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kb-witem small{display:block;font-size:11.5px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kb-witem a{flex:none;font-size:12px;font-weight:700;color:#fff;background:var(--crit);border-radius:8px;padding:5px 10px;text-decoration:none}
+.kb-wait.none{padding:10px 12px}.kb-wait.none>h2{margin:0}.kb-wait.none>h2 small{color:var(--good)}
 .kb-ok{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--t3);padding:6px 4px 4px}.kb-ok i{font-style:normal;color:var(--good);font-size:15px}
 .kb-feed>h2 .ic{background:var(--accent-bg);color:var(--accent)}
 .kb-tl{list-style:none;margin:0;padding:0 2px 0 0;max-height:360px;overflow:auto;position:relative}
@@ -99,12 +103,31 @@
 .kb-done li{display:flex;gap:8px;align-items:baseline;min-width:0;font-size:12.5px;padding:5px 8px;border-radius:8px;background:var(--card)}
 .kb-done li code{font:500 11px var(--num);color:var(--t3);flex:none}.kb-done li b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kb-done li span{flex:none;color:var(--t3);font-size:11.5px}
 @media(hover:none){.kb-card .acts{display:flex}}
-@media(max-width:900px){.kb-cols,.kb-low{grid-template-columns:minmax(0,1fr)}.kb-col.doing{order:-1}.kb-team{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -16px 14px;padding:2px 16px 6px}.kb-mem{flex:0 0 172px}.kb-tl li{grid-template-columns:38px 40px minmax(0,1fr)}.kb-tl span{display:none}}
+/* 桌面：铺满一屏——左三栏等高到底、栏内自己滚；右侧栏 等你拍板 / 动态（撑满）/ 今日完成 */
+@media(min-width:901px){
+.page.kb-page{max-width:none;height:100vh;display:flex;flex-direction:column;padding-bottom:14px;overflow:hidden}
+.kb-page .kb-team{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));flex:none}
+.kb-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,22vw,440px);gap:12px}
+.kb-main .kb-cols{min-height:0;align-items:stretch}
+.kb-main .kb-col{min-height:0}
+.kb-main .kb-list{flex:1;overflow:auto;margin:0 -4px;padding:2px 4px 4px;scrollbar-width:thin}
+.kb-side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.kb-side .kb-wait.has{max-height:40%;overflow:auto;flex:none}
+.kb-side .kb-feed{flex:1;min-height:0;display:flex;flex-direction:column}
+.kb-side .kb-tl{flex:1;min-height:0;max-height:none}
+.kb-side .kb-done{margin-top:0;flex:none}
+.kb-pane>h2,.kb-pane>h2 small{white-space:nowrap}
+.kb-drop{flex:1;min-height:60px;display:grid;place-items:center;font-size:12px;color:var(--t3);border:1.5px dashed var(--line2);border-radius:11px;background:var(--cb);opacity:.55;margin-top:2px}
+.kb-col.over .kb-drop{opacity:1;border-color:var(--c);color:var(--c)}
+.kb-side .kb-done ul{max-height:240px}
+.kb-side .kb-tl li{grid-template-columns:38px 40px minmax(0,1fr) auto}
+}
+@media(max-width:900px){.kb-side{display:flex;flex-direction:column;gap:12px;margin-top:14px}.kb-side .kb-done{margin-top:0}.kb-cols,.kb-low{grid-template-columns:minmax(0,1fr)}.kb-col.doing{order:-1}.kb-team{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -14px 14px;padding:2px 14px 6px}.kb-mem{flex:0 0 172px}.kb-tl li{grid-template-columns:38px 40px minmax(0,1fr)}.kb-tl span{display:none}}
 </style>
 </head>
 <body>
 <div class="bgfx"><i></i><i></i><i></i></div>
-<div class="page" id="app"><div class="empty" style="height:60vh">加载看板…</div></div>
+<div class="page kb-page" id="app"><div class="empty" style="height:60vh">加载看板…</div></div>
 <script src="/static/mt.js"></script>
 <script src="/static/motion.js"></script>
 <script>
@@ -154,14 +177,15 @@ function doneHTML() {
 function waitHTML() {
   const w = K.waiting || [];
   const body = w.length ? w.map(c => `<div class="kb-witem" title="${esc(c.what)}"><div class="bd"><b>#${c.id} ${esc(c.short || c.what)}</b><small>${esc(c.who || '')}${c.pauseWhy ? ' · ' + esc(c.pauseWhy) : ''}</small></div>${c.href ? `<a href="${safeUrl(c.href)}" target="_blank" rel="noopener">去拍板 ›</a>` : ''}</div>`).join('')
-    : '<div class="kb-ok"><i>✓</i>现在没有等你拍板或要你动手的</div>';
-  return `<section class="kb-pane kb-wait${w.length ? ' has' : ''}"><h2><span class="ic">!</span>等你拍板<span>${w.length}</span><small>任务板上标「等你」的</small></h2>${body}</section>`;
+    : '';
+  if (!w.length) return `<section class="kb-pane kb-wait none"><h2><span class="ic">!</span>等你拍板<span>0</span><small>✓ 没有要你拍板或动手的</small></h2></section>`;
+  return `<section class="kb-pane kb-wait has"><h2><span class="ic">!</span>等你拍板<span>${w.length}</span><small>任务板上标「等你」的</small></h2>${body}</section>`;
 }
 
 function feedHTML() {
   const ev = K.events || [];
   const rows = ev.map(e => `<li title="${esc(e.title)}${e.note ? ' · ' + esc(e.note) : ''}"><time>${hm(e.at)}</time><em class="${esc(e.kind)}">${esc(e.label)}</em><b><code>#${esc(e.id)}</code>${esc(e.title)}</b><span>${esc(e.who)}</span></li>`).join('');
-  return `<section class="kb-pane kb-feed"><h2><span class="ic">↻</span>动态<span>${ev.length}</span><small>近 24 小时的派出 · 交回 · 放行 · 打回，新的在上</small></h2>${rows ? `<ul class="kb-tl">${rows}</ul>` : '<div class="kb-ok">近 24 小时没有动静</div>'}</section>`;
+  return `<section class="kb-pane kb-feed"><h2><span class="ic">↻</span>动态<span>${ev.length}</span><small>近 24 小时 · 新的在上</small></h2>${rows ? `<ul class="kb-tl">${rows}</ul>` : '<div class="kb-ok">近 24 小时没有动静</div>'}</section>`;
 }
 
 function teamHTML() {
@@ -189,13 +213,15 @@ function render() {
   const cols = COLS.filter(([k]) => k !== 'done').map(([k, name]) => {
     const list = K.columns[k] || [];
     const add = k === 'todo' ? `<button type="button" class="add" id="newToggle">${newOpen ? '收起' : '＋ 新建'}</button>` : '';
-    const empty = `<div class="kb-empty">${k === 'todo' ? '没有待办' : k === 'doing' ? '没人在做 · 把待办拖过来' : '没有暂停的'}</div>`;
     const ic = { todo: '☰', doing: '▶', paused: 'Ⅱ' }[k];
+    const empty = `<div class="kb-empty"><i>${ic}</i>${k === 'todo' ? '没有待办 · 点「＋ 新建」加一条' : k === 'doing' ? '没人在做 · 把待办拖过来' : '没有暂停的'}</div>`;
     return `<section class="kb-col ${k}" data-drop="${k}"><h2><span class="ic">${ic}</span>${name}<span>${list.length}</span>${add}</h2>
-      ${k === 'todo' ? newForm() : ''}${list.map(c => cardHTML(c, k)).join('') || empty}</section>`;
+      <div class="kb-list">${k === 'todo' ? newForm() : ''}${list.length ? list.map(c => cardHTML(c, k)).join('') + `<div class="kb-drop">${{ todo: '拖到这里 = 挪回待办', doing: '拖到这里 = 派出去开工', paused: '拖到这里 = 暂停' }[k]}</div>` : empty}</div></section>`;
   }).join('');
   const keep = newOpen && $('#nwWhat') ? { what: $('#nwWhat').value, who: $('#nwWho').value, pri: $('#nwPri').value, id: document.activeElement?.closest?.('#newForm') ? document.activeElement.id : '' } : null;
-  app.innerHTML = (O ? topbar(O, 'kanban') : fallbackTop()) + head + teamHTML() + `<div class="kb-cols">${cols}</div>` + `<div class="kb-low"><div>${waitHTML()}${doneHTML()}</div>${feedHTML()}</div>`;
+  const scr = [...document.querySelectorAll('.kb-list,.kb-tl,.kb-done ul')].map(el => [el.closest('[data-drop],.kb-feed')?.className || '', el.scrollTop]);
+  app.innerHTML = (O ? topbar(O, 'kanban') : fallbackTop()) + head + teamHTML() + `<div class="kb-main"><div class="kb-cols">${cols}</div><aside class="kb-side">${waitHTML()}${feedHTML()}${doneHTML()}</aside></div>`;
+  for (const [k, t] of scr) if (t) [...document.querySelectorAll('.kb-list,.kb-tl,.kb-done ul')].find(el => (el.closest('[data-drop],.kb-feed')?.className || '') === k)?.scrollTo(0, t);
   if (keep) { $('#nwWhat').value = keep.what; $('#nwWho').value = keep.who; $('#nwPri').value = keep.pri; if (keep.id) document.getElementById(keep.id)?.focus(); }
 }
 
