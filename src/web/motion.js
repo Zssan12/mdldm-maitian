@@ -79,7 +79,7 @@
 
   function updateActiveHomeSection() {
     if (!homeStickyEl) return;
-    const ids = ['sec-todo', 'sec-muse', 'sec-quota', 'sec-machines', 'sec-services', 'sec-roles'];
+    const ids = ['sec-todo', 'sec-muse', 'sec-newapi', 'sec-quota', 'sec-machines', 'sec-services', 'sec-roles'];
     const offset = window.innerWidth <= 1100 ? 124 : 96; // 来源：吸顶栏高度+上下留白偏移，匹配视觉进入点
     let cur = ids[0];
     for (const id of ids) {
@@ -446,6 +446,7 @@
   function buildQuickMenuHTML(meta) {
     const ext = [];
     if (meta?.bothouseUrl) ext.push({ href: '/go/bothouse', label: '打开 bothouse', sub: '管理全部 AI 对话与工作区', ext: true, badge: '常用' });
+    if (meta?.newapiUrl) ext.push({ href: meta.newapiUrl, label: '中转站后台', sub: '查看渠道、日志与盈利诊断', ext: true });
     if (meta?.inspirationUrl) ext.push({ href: meta.inspirationUrl, label: '灵感收藏箱', sub: 'Karakeep 收藏链接与素材', ext: true });
     if (meta?.nezhaUrl) ext.push({ href: meta.nezhaUrl, label: '服务器监控面板', sub: '查看节点负载、网络与流量', ext: true });
 
@@ -480,6 +481,7 @@
     const sections = [
       ['sec-todo', '要你动手', meta.todoCount || 0],
       ['sec-muse', 'Muse', meta.museRunning || 0],
+      ['sec-newapi', '中转站', meta.newapiAlerts || 0],
       ['sec-quota', '额度', 0],
       ['sec-machines', '机器', 0],
       ['sec-services', '服务', meta.svcBad || 0],
@@ -490,10 +492,10 @@
       <a class="zj-sb-brand" href="#app" title="回到顶部">
         <img src="/static/zjia-logo.svg" alt="">
         <span>总览</span>
-        <i class="zj-sb-dot ${meta.todoCount > 0 || meta.svcBad > 0 ? 'warn' : 'ok'}"></i>
+        <i class="zj-sb-dot ${meta.todoCount > 0 || meta.svcBad > 0 || meta.newapiAlerts > 0 ? 'warn' : 'ok'}"></i>
       </a>
       <div class="zj-sb-nav">
-        ${sections.map(([id, label, badge]) => `<a class="zj-sb-link${activeHomeSec === id ? ' is-active' : ''}" href="#${id}">${label}${badge > 0 ? `<em class="${id === 'sec-services' ? 'bad' : ''}">${badge}</em>` : ''}</a>`).join('')}
+        ${sections.map(([id, label, badge]) => `<a class="zj-sb-link${activeHomeSec === id ? ' is-active' : ''}" href="#${id}">${label}${badge > 0 ? `<em class="${id === 'sec-services' || id === 'sec-newapi' ? 'bad' : ''}">${badge}</em>` : ''}</a>`).join('')}
       </div>
       <div class="zj-hmenu${wasMenuOpen ? ' is-open' : ''}" data-zj-hmenu>
         <button type="button" class="btn sm zj-hmenu-btn" data-zj-hmenu-btn aria-expanded="${wasMenuOpen ? 'true' : 'false'}">快捷入口 ▾</button>

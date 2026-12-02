@@ -125,7 +125,17 @@
 .mach{display:grid;grid-template-columns:88px minmax(0,1fr);gap:6px 16px;align-items:center;padding-top:4px}
 .mach .rg>b{font-size:12.5px}.mbars{display:flex;flex-direction:column;gap:10px;min-width:0}
 .qbars{display:flex;flex-direction:column;gap:13px;padding:8px 0 6px}.q .mrow{font-size:12.5px}.q .mrow>b{font-size:13.5px}.q .mtr{height:8px}
-.rc .mbars{gap:8px}.rc .mrow{font-size:11.5px}.rc .mrow>b{font-size:12px}.rc .mtr{height:5px}
+.q .mbars{gap:8px}.rc .mbars{gap:8px}.rc .mrow{font-size:11.5px}.rc .mrow>b{font-size:12px}.rc .mtr{height:5px}
+/* 中转站运行概况三卡：沿用 Muse .mj-nums 与 .rc .ft 样式，贴合 6 列网格 */
+.gw-sec-links{margin-left:auto;display:flex;gap:12px;flex-wrap:wrap;font-size:12px}.gw-sec-links a{color:var(--accent);text-decoration:none;white-space:nowrap}
+#sec-newapi{flex-wrap:wrap}
+.na-nums{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 14px;padding:4px 0 12px}
+.na-nums.n4{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px}
+.na-nums>div{display:flex;flex-direction:column;min-width:0}
+.na-nums b{font:750 24px/1.15 var(--num);letter-spacing:-.02em;color:var(--t1);white-space:nowrap}
+.na-nums span{font-size:11.5px;color:var(--t3);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.na-card .nm .chip{margin-left:0}.na-card .qnote{padding-bottom:10px}.na-card .ft{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:11.5px;color:var(--t3);border-top:1px solid var(--line);padding-top:8px;margin-top:auto}.na-card .ft a{color:var(--accent);text-decoration:none;white-space:nowrap}
+@media(max-width:700px){.gw-sec-links{width:100%;margin-left:0}.na-nums b{font-size:21px}}
 </style>
 </head>
 <body>
@@ -435,6 +445,96 @@ function quotaCards(S, G, rs) {
     ${next ? `<div class="qft">最早 ${esc(when(next).split(' ')[0])} 重置</div>` : ''}</div>`;
   return cloud + sub + traf;
 }
+const usd = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : '$' + Number(n).toFixed(2);
+const usdSigned = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : (Number(n) > 0 ? '+$' + Number(n).toFixed(2) : Number(n) < 0 ? '-$' + Math.abs(Number(n)).toFixed(2) : '$0.00');
+// 中转站（zzzxx.online / new-api）只读运行概况三卡：实时并发与报错率、今日盈利概况、渠道健康与故障预警
+function newapiSection(N) {
+  const secHead = (note, links) => `<div class="gw-sec" id="sec-newapi"><h2>中转站运行概况</h2><span>${note}</span>${links ? `<div class="gw-sec-links">${links}</div>` : ''}</div>`;
+  const linksHtml = N?.consoleUrl ? [
+    `<a href="${safeUrl(N.consoleUrl)}" target="_blank" rel="noopener">中转站后台 ↗</a>`,
+    `<a href="${safeUrl(N.profitUrl)}" target="_blank" rel="noopener">盈利诊断 ↗</a>`,
+    `<a href="${safeUrl(N.channelsUrl)}" target="_blank" rel="noopener">渠道管理 ↗</a>`,
+  ].join('') : '';
+
+  if (!N) return '';
+  if (!N.configured) {
+    return secHead('未接入 · 还没配中转站只读凭据，不编数', linksHtml) + `<div class="g6">
+      <div class="panel mc na-card"><div class="nm"><i class="dot"></i><b>实时并发与请求</b><span class="chip">未接入</span></div><div class="qnote">配置只读访问令牌后显示实时并发与近 1 小时请求、报错率</div><div class="ft"><span>仅后端只读读取</span><a href="${safeUrl(N.consoleUrl)}" target="_blank" rel="noopener">中转站后台 ↗</a></div></div>
+      <div class="panel mc na-card"><div class="nm"><i class="dot"></i><b>今日盈利概况</b><span class="chip">未接入</span></div><div class="qnote">接入后按实收、估算成本、净利、毛利率展示（默认排掉自己号）</div><div class="ft"><span>默认 exclude_self=true</span><a href="${safeUrl(N.profitUrl)}" target="_blank" rel="noopener">盈利诊断 ↗</a></div></div>
+      <div class="panel mc na-card"><div class="nm"><i class="dot"></i><b>渠道健康与预警</b><span class="chip">未接入</span></div><div class="qnote">接入后展示启用、自动禁用、手动禁用与报错飙升标红预警</div><div class="ft"><span>异常自动标红</span><a href="${safeUrl(N.channelsUrl)}" target="_blank" rel="noopener">渠道管理 ↗</a></div></div>
+    </div>`;
+  }
+
+  const C = N.concurrency, H = N.hourStats, P = N.profit, CH = N.channels;
+  const concOk = C && !C.error, hrOk = H && !H.error;
+  const concAlert = !!(C?.error || H?.error || H?.errorSpike);
+  const concTone = concAlert ? 'bad' : (concOk && C.total > 0 ? 'busy' : 'ok');
+  const concChip = H?.errorSpike ? '<span class="chip bad">报错飙升</span>' : (C?.error || H?.error) ? '<span class="chip bad">拉取失败</span>' : '';
+  const concCard = `<div class="panel mc na-card${concAlert ? ' red' : ''}">
+    <div class="nm"><i class="dot ${concTone}"></i><b>实时并发与请求</b>${concChip}<small>近 1 小时</small></div>
+    <div class="na-nums">
+      <div><b>${concOk ? fmt(C.total) : '–'}</b><span>实时并发</span></div>
+      <div><b>${hrOk ? fmt(H.totalRequests) : '–'}</b><span>近 1 小时请求</span></div>
+      <div><b${H?.errorSpike ? ' style="color:var(--crit)"' : ''}>${hrOk ? (H.errorRate * 100).toFixed(1) + '%' : '–'}</b><span>报错率${hrOk ? `（${fmt(H.errorRequests)} 错）` : ''}</span></div>
+    </div>
+    <div class="kv2"><span>请求速率</span><div>${hrOk ? `<div class="ln"><b>${H.rpm != null ? fmt(H.rpm) : '–'}</b> RPM${H.tpm != null ? `<small>${fmt(H.tpm)} TPM</small>` : ''}${H.usedUsd != null ? `<small>消耗 ${usd(H.usedUsd)}</small>` : ''}</div>` : `<div class="qnote red">${esc(H?.error || '近 1 小时请求统计读不到')}</div>`}</div></div>
+    <div class="kv2"><span>活跃渠道</span><div>${concOk ? (C.items?.length ? C.items.slice(0, 3).map(it => `<div class="ln">${esc(it.channelName || `#${it.channelId}`)}<small>并发 ${fmt(it.current)}</small></div>`).join('') : '<div class="ln">当前没有在途并发</div>') : `<div class="qnote red">${esc(C?.error || '实时并发读不到')}</div>`}</div></div>
+    <div class="ft"><span>${concOk && C.scope ? `作用域 ${esc(C.scope)}` : '只读实时状态'}</span><a href="${safeUrl(N.consoleUrl)}" target="_blank" rel="noopener">中转站后台 ↗</a></div>
+  </div>`;
+
+  const profitOk = P && P.mode === 'profit' && !P.error;
+  const profitFallback = P && P.mode === 'token_fallback';
+  const profitAlert = !!(P && !profitFallback && (P.error || P.loss));
+  const profitTone = P?.error && !profitFallback ? 'bad' : P?.loss ? 'bad' : profitFallback ? 'busy' : 'ok';
+  const profitChip = P?.loss ? '<span class="chip bad">净利为负</span>' : profitFallback ? '<span class="chip busy">仅消耗</span>' : (P?.error ? '<span class="chip bad">拉取失败</span>' : '');
+  const profitNums = profitOk ? `<div class="na-nums n4">
+      <div><b>${usd(P.revenueUsd)}</b><span>实收</span></div>
+      <div><b>${usd(P.costUsd)}</b><span>估算成本</span></div>
+      <div><b style="color:${P.profitUsd < 0 ? 'var(--crit)' : 'var(--good)'}">${usdSigned(P.profitUsd)}</b><span>净利</span></div>
+      <div><b style="color:${P.marginRate != null && P.marginRate < 0 ? 'var(--crit)' : ''}">${P.marginRate != null ? (P.marginRate * 100).toFixed(1) + '%' : '–'}</b><span>毛利率</span></div>
+    </div>` : profitFallback ? `<div class="na-nums">
+      <div><b>${P.todayUsedUsd != null ? usd(P.todayUsedUsd) : '–'}</b><span>今日总消耗</span></div>
+      <div><b>–</b><span>估算成本</span></div>
+      <div><b>–</b><span>净利 / 毛利率</span></div>
+    </div>` : '';
+  const profitBody = profitOk
+    ? `<div class="kv2"><span>统计口径</span><div><div class="ln">有效请求 <b>${fmt(P.requests)}</b>${P.excludeSelf ? `<small>已排除自己 ${fmt(P.excludedRequests)} 次</small>` : ''}</div>${P.unknownCosts ? `<div class="ln"><small>未知成本 ${fmt(P.unknownCosts)} 条${P.coverageRate != null ? ` · 覆盖 ${(P.coverageRate * 100).toFixed(0)}%` : ''}</small></div>` : ''}</div></div>`
+    : profitFallback
+      ? `<div class="qnote">${esc(P.note || '盈利明细仅支持浏览器会话')}</div>${P.error ? `<div class="qnote red">${esc(P.error)}</div>` : ''}`
+      : `<div class="qnote red">${esc(P?.error || '盈利概况读不到')}</div>`;
+  const profitCard = `<div class="panel mc na-card${profitAlert ? ' red' : ''}">
+    <div class="nm"><i class="dot ${profitTone}"></i><b>今日盈利概况</b>${profitChip}<small>${profitOk ? `近 24 小时 · ${P.excludeSelf ? '已排自己号' : '含自己号'}` : '近 24 小时'}</small></div>
+    ${profitNums}${profitBody}
+    <div class="ft"><span>${profitOk && P.excludeSelf ? '默认 exclude_self=true' : '只读诊断'}</span><a href="${safeUrl(N.profitUrl)}" target="_blank" rel="noopener">盈利诊断 ↗</a></div>
+  </div>`;
+
+  const chOk = CH && !CH.error;
+  const chAlert = !!(CH?.error || (chOk && (CH.autoDisabled > 0 || CH.cooling > 0)) || H?.errorSpike);
+  const chTone = CH?.error || (chOk && CH.autoDisabled > 0) || H?.errorSpike ? 'bad' : (chOk && (CH.cooling > 0 || CH.manualDisabled > 0) ? 'busy' : 'ok');
+  const chChip = CH?.error ? '<span class="chip bad">拉取失败</span>'
+    : CH?.autoDisabled > 0 ? `<span class="chip bad">${CH.autoDisabled} 自动禁用</span>`
+    : CH?.cooling > 0 ? `<span class="chip busy">${CH.cooling} 冷却中</span>`
+    : H?.errorSpike ? '<span class="chip bad">报错预警</span>' : '';
+  const chNums = chOk ? `<div class="na-nums n4">
+      <div><b style="color:var(--good)">${fmt(CH.enabled)}</b><span>启用中</span></div>
+      <div><b${CH.autoDisabled > 0 ? ' style="color:var(--crit)"' : ''}>${fmt(CH.autoDisabled)}</b><span>自动禁用</span></div>
+      <div><b>${fmt(CH.manualDisabled)}</b><span>手动禁用</span></div>
+      <div><b>${CH.coolingSupported ? fmt(CH.cooling) : '–'}</b><span>${CH.coolingSupported ? '冷却中' : '短冷却(内存)'}</span></div>
+    </div>` : '';
+  const chBody = chOk
+    ? `<div class="kv2"><span>故障预警</span><div>${CH.issues?.length ? CH.issues.slice(0, 3).map(ch => `<div class="ln"><span class="chip ${ch.status === 3 ? 'bad' : ch.cooling ? 'busy' : ''}">${ch.status === 3 ? '自动禁用' : ch.cooling ? '冷却中' : '手动禁用'}</span> ${esc(ch.name)}<small>${esc(ch.group)}${ch.reason ? ' · ' + esc(ch.reason) : ''}</small></div>`).join('') : (H?.errorSpike ? '<div class="qnote red">近 1 小时报错率飙升，建议去渠道管理排查上游</div>' : '<div class="ln">✓ 全部启用渠道健康</div>')}</div></div>`
+    : `<div class="qnote red">${esc(CH?.error || '渠道健康读不到')}</div>`;
+  const chCard = `<div class="panel mc na-card${chAlert ? ' red' : ''}">
+    <div class="nm"><i class="dot ${chTone}"></i><b>渠道健康与预警</b>${chChip}<small>${chOk ? `共 ${fmt(CH.total)} 个` : ''}</small></div>
+    ${chNums}${chBody}
+    <div class="ft"><span>${chOk && !CH.coolingSupported ? '短冷却在内存，禁用与报错实时同步' : '异常自动标红'}</span><a href="${safeUrl(N.channelsUrl)}" target="_blank" rel="noopener">渠道管理 ↗</a></div>
+  </div>`;
+
+  const headNote = N.alert
+    ? `<b style="color:var(--crit)">${esc((N.alerts || []).join(' · ') || N.error || '有异常提醒')}</b>`
+    : `${esc(N.systemName || 'zzzxx.online')}${N.version ? ' · ' + esc(N.version) : ''}${N.at ? ' · ' + ago(N.at) + '读的' : ''}`;
+  return secHead(headNote, linksHtml) + `<div class="g6">${concCard}${profitCard}${chCard}</div>`;
+}
 // 「片子做到哪了」：剧本 → 首帧 → 生视频 → 渲染 → 待发
 function progressCard(P, G) {
   const na = (t) => `<div class="na">${esc(t)}</div>`;
@@ -454,7 +554,7 @@ let O = null, G = null, homeHydrated = false;
 function render() {
   const app = $('#app');
   window.zjMotion?.snapshotRails(app);
-  const quickMenu = window.zjMotion?.buildQuickMenuHTML ? `<div class="zj-hmenu" data-zj-hmenu><button type="button" class="btn zj-hmenu-btn" data-zj-hmenu-btn aria-expanded="false">快捷导航 ▾</button><div class="zj-hmenu-panel align-right">${window.zjMotion.buildQuickMenuHTML({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl })}</div></div>` : '';
+  const quickMenu = window.zjMotion?.buildQuickMenuHTML ? `<div class="zj-hmenu" data-zj-hmenu><button type="button" class="btn zj-hmenu-btn" data-zj-hmenu-btn aria-expanded="false">快捷导航 ▾</button><div class="zj-hmenu-panel align-right">${window.zjMotion.buildQuickMenuHTML({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl, newapiUrl: G.newapiUrl })}</div></div>` : '';
   const head = `<div class="gw-head"><div><div class="h1">总览</div><time>更新于 ${when(G.at)}，每 30 秒自动刷新</time></div>
     <div class="btns">${G.bothouseUrl ? '<a class="btn pri" href="/go/bothouse" target="_blank" rel="noopener">打开 bothouse ↗</a>' : ''}${G.inspirationUrl ? `<a class="btn" href="${safeUrl(G.inspirationUrl)}" target="_blank" rel="noopener">灵感收藏箱 ↗</a>` : ''}${G.nezhaUrl ? `<a class="btn" href="${safeUrl(G.nezhaUrl)}" target="_blank" rel="noopener">服务器监控面板 ↗</a>` : ''}<a class="btn" href="/">内容大屏</a><a class="btn" href="/assets">素材库</a>${quickMenu}</div></div>`;
   const ORDER = ['cjiang', 'gge', 'gjiang', 'deep', 'cursor', 'devin'], rs = [...(G.roles || [])].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));   // 顺序沿用桥 /projects 的登记顺序
@@ -482,12 +582,13 @@ function render() {
   const rolesSec = sec('sec-roles', '角色', `${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}`) + roles;
   app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +
+    newapiSection(G.newapi) +
     sec('sec-quota', '额度', '环和条画的都是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
     sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是现在的 CPU 占用（Colab 是显卡），条是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
   const isRefresh = homeHydrated;
   homeHydrated = true;
   window.zjMotion?.enhance(app, { routeKey: 'home', isRefresh });
-  window.zjMotion?.syncHomeSticky({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl, todoCount: tn, museRunning: mOk ? m.running.length : 0, svcBad });
+  window.zjMotion?.syncHomeSticky({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl, newapiUrl: G.newapiUrl, todoCount: tn, museRunning: mOk ? m.running.length : 0, svcBad, newapiAlerts: G.newapi?.alerts?.length || 0 });
 }
 async function load() {
   try {

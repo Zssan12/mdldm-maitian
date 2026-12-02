@@ -9,6 +9,7 @@ import { execFile, spawn } from 'node:child_process';
 import { readMuseJobs, collectMuseAccountsStatus, museQuotaView } from './muse-status.mjs';
 import { serviceHealth } from './service-health.mjs';
 import { todoData, spendData, progressData, closedLoginKeys } from './gateway-cards.mjs';
+import { fetchNewapiOverview } from './newapi-status.mjs';
 import { resolveRoleQuotas, readCachedRoleQuota } from './role-quota.mjs';
 import { bridgeConfigOf, bridgeToken, fetchBridgeJson, readJsonFile, colabAccountLabel } from './bridge-client.mjs';
 
@@ -180,10 +181,11 @@ export async function gatewayData(config, extra = {}) {
   const c = bridgeConfigOf(config);
   PENDING = (async () => {
     const startedAt = Date.now();
-    const [mac, win, servers, rl, services, museQuota, spend] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c, { waitQuota: !!extra.waitQuota }), serviceHealth(config),
-      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes, Date.now(), { shared: c.sharedAccounts }).catch(e => ({ error: e.message }))]);
+    const [mac, win, servers, rl, services, museQuota, spend, newapi] = await Promise.all([macStat(c.macName), c.win ? winStat(c.win) : null, nezhaServers(c.nezha), roles(c, { waitQuota: !!extra.waitQuota }), serviceHealth(config),
+      config.muse?.enabled === false ? null : collectMuseAccountsStatus(config).then(museQuotaView).catch(() => null), spendData(c.colabHomes, Date.now(), { shared: c.sharedAccounts }).catch(e => ({ error: e.message })),
+      fetchNewapiOverview(config).catch(e => ({ configured: true, ok: false, alert: true, alerts: ['中转站接口拉取异常'], error: e.message }))]);
     const todo = await todoData({ platforms: extra.platforms || [], museQuota, boardFile: c.boardFile, skip: closedLoginKeys(config) }).catch(e => ({ error: e.message }));
-    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, museQuota, todo, spend, progress: progressData(), ...rl };
+    const v = { at: new Date().toISOString(), machines: [mac, win].filter(Boolean), colab: colabCards(c.colabHomes), servers, services, nezhaUrl: c.nezhaUrl, bothouseUrl: c.bothouseUrl, inspirationUrl: c.inspirationUrl, newapiUrl: newapi?.consoleUrl || '', newapi, museQuota, todo, spend, progress: progressData(), ...rl };
     CACHE = { at: startedAt, v }; return { ...v, museJobs };
   })().finally(() => { PENDING = null; });
   return PENDING;
