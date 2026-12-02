@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f4f3ef">
+<title>z家 · 看板</title>
+<meta name="apple-mobile-web-app-title" content="z家">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/zjia-logo.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/mt.css">
+<style>
+.kb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;margin:2px 2px 16px}
+.kb-head .h1{margin:0}.kb-head time{font-size:12px;color:var(--t3)}
+.kb-sum{display:flex;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--t2)}.kb-sum b{color:var(--t1);font:700 15px var(--num)}.kb-sum .bad b{color:var(--crit)}
+.kb-cols{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+.kb-col{background:var(--fill);border-radius:16px;padding:10px;min-height:220px;display:flex;flex-direction:column;gap:8px;transition:box-shadow .15s,background .15s}
+.kb-col.over{background:var(--accent-bg);box-shadow:inset 0 0 0 2px var(--accent-line)}
+.kb-col>h2{display:flex;align-items:center;gap:8px;margin:2px 4px 4px;font-size:15px;font-weight:700}.kb-col>h2 span{font:600 12px var(--num);color:var(--t3);background:var(--card);border-radius:99px;padding:1px 8px}
+.kb-col>h2 small{margin-left:auto;font-size:11.5px;font-weight:400;color:var(--t3)}
+.kb-card{background:var(--card);border-radius:12px;padding:10px 12px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:5px;cursor:grab;user-select:none}
+.kb-card:active{cursor:grabbing}.kb-card.dragging{opacity:.45}
+.kb-card.stuck{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--crit-line);background:linear-gradient(160deg,var(--crit-bg),var(--card) 70%)}
+.kb-card .t{display:flex;gap:6px;align-items:baseline}.kb-card .t b{font-size:13.5px;font-weight:650;line-height:1.35;word-break:break-all}.kb-card .t code{font:600 11.5px var(--num);color:var(--t3);flex:none}
+.kb-card .m{display:flex;gap:6px 10px;flex-wrap:wrap;font-size:12px;color:var(--t2)}
+.kb-card .s{font-size:12px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-card.stuck .s,.kb-card .warn{color:var(--crit);font-weight:600}
+.kb-card .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}.kb-card .acts button{font:inherit;font-size:11.5px;padding:3px 9px;border-radius:8px;border:0;background:var(--fill2);color:var(--t2);cursor:pointer}.kb-card .acts button:hover{color:var(--t1)}
+.kb-pri{font-size:11px;font-weight:700;padding:0 6px;border-radius:6px;background:var(--fill2);color:var(--t2)}.kb-pri.p高{background:var(--crit-bg);color:var(--crit)}.kb-pri.p中{background:var(--warn-bg);color:var(--warn)}
+.kb-new{display:flex;flex-direction:column;gap:6px;background:var(--card);border-radius:12px;padding:10px;box-shadow:var(--shadow)}
+.kb-new textarea,.kb-new select{font:inherit;font-size:13px;border:0;border-radius:8px;padding:7px 9px;background:var(--fill);color:var(--t1);box-shadow:inset 0 0 0 1px var(--line2)}
+.kb-new textarea{resize:vertical;min-height:54px}.kb-new .row{display:flex;gap:6px}.kb-new .row select{flex:1;min-width:0}
+.kb-empty{font-size:12.5px;color:var(--t3);text-align:center;padding:18px 0}
+@media(max-width:900px){.kb-cols{grid-template-columns:minmax(0,1fr)}.kb-col{min-height:0}}
+</style>
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<div class="page" id="app"><div class="empty" style="height:60vh">加载看板…</div></div>
+<script src="/static/mt.js"></script>
+<script src="/static/motion.js"></script>
+<script>
+let O = null, K = null, busy = false;
+const COLS = [['todo', '待办', '拖进「在做」就派出去'], ['doing', '在做', ''], ['paused', '暂停', ''], ['done', '完成', '今天收口的']];
+const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} 分钟` : m < 1440 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(m / 1440)} 天 ${Math.floor(m % 1440 / 60)} 小时`; };
+const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fallbackTop = () => `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML('kanban', false)}<button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>`;
+
+function cardHTML(c, col) {
+  const now = Date.now();
+  const meta = [];
+  if (c.priority) meta.push(`<span class="kb-pri p${esc(c.priority)}">${esc(c.priority)}</span>`);
+  if (c.who) meta.push(`<span>👤 ${esc(c.who)}</span>`);
+  if (col === 'doing' && c.startedAt) meta.push(`<span>已做 ${dur(now - c.startedAt)}</span>`);
+  if (col === 'doing' && c.stuck) meta.push(`<span class="warn">${dur(now - c.lastMoveAt)}没动</span>`);
+  if (col === 'done' && c.doneAt) meta.push(`<span>${hm(c.doneAt)} 收口</span>`);
+  const line = col === 'doing' ? c.status : col === 'done' ? (c.autoPruned ? `自动收起：${c.autoPruned}` : c.status) : (c.pauseWhy || c.status);
+  const acts = col === 'done' ? '' : `<div class="acts">${col !== 'doing' ? `<button data-mv="doing">开工</button>` : ''}${col !== 'todo' ? `<button data-mv="todo">回待办</button>` : ''}${col === 'doing' ? `<button data-mv="paused">暂停</button>` : ''}<button data-mv="done">完成</button>${c.href ? `<a class="acts-a" href="${safeUrl(c.href)}" target="_blank" rel="noopener" style="font-size:11.5px;align-self:center;color:var(--t3)">任务帖 ›</a>` : ''}</div>`;
+  return `<div class="kb-card${c.stuck ? ' stuck' : ''}" draggable="${col !== 'done'}" data-id="${c.id}" data-col="${col}" title="${esc(c.what)}">
+    <div class="t"><code>#${c.id}</code><b>${esc(c.short || c.what)}</b></div>
+    ${meta.length ? `<div class="m">${meta.join('')}</div>` : ''}
+    ${line ? `<div class="s">${col === 'doing' ? '最后一步：' : ''}${esc(line)}</div>` : ''}${acts}</div>`;
+}
+
+function newForm() {
+  const ms = (K.members || []).map(m => `<option value="${esc(m.project)}"${m.project === 'gjiang' ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  return `<form class="kb-new" id="newForm"><textarea id="nwWhat" placeholder="要做什么（写清楚，派活时就照这段交）" required></textarea>
+    <div class="row"><select id="nwWho" aria-label="指给谁">${ms}</select><select id="nwPri" aria-label="优先级"><option value="高">高</option><option value="中" selected>中</option><option value="低">低</option></select></div>
+    <button class="btn pri" type="submit">加进待办</button></form>`;
+}
+
+function render() {
+  const app = $('#app');
+  if (!K) return;
+  const S = K.summary || {};
+  const head = `<div class="kb-head"><div><h1 class="h1">看板</h1><time>任务板实时数据 · 更新于 ${hm(Date.parse(K.at))} · 每 30 秒刷新 · 在做超过 ${K.stuckMinutes} 分钟没动标红</time></div>
+    <div class="kb-sum"><span>今日 待办 <b>${S.todo}</b></span>·<span>在做 <b>${S.doing}</b></span>·<span>完成 <b>${S.done}</b></span>·<span class="${S.stuck ? 'bad' : ''}">卡住 <b>${S.stuck}</b></span></div></div>`;
+  const cols = COLS.map(([k, name, note]) => {
+    const list = K.columns[k] || [];
+    return `<section class="kb-col" data-drop="${k}"><h2>${name}<span>${list.length}</span>${note ? `<small>${note}</small>` : ''}</h2>
+      ${k === 'todo' ? newForm() : ''}${list.map(c => cardHTML(c, k)).join('') || '<div class="kb-empty">空</div>'}</section>`;
+  }).join('');
+  const keep = document.activeElement && document.activeElement.closest?.('#newForm') ? { what: $('#nwWhat').value, who: $('#nwWho').value, pri: $('#nwPri').value, id: document.activeElement.id } : null;
+  app.innerHTML = (O ? topbar(O, 'kanban') : fallbackTop()) + head + `<div class="kb-cols">${cols}</div>`;
+  if (keep) { $('#nwWhat').value = keep.what; $('#nwWho').value = keep.who; $('#nwPri').value = keep.pri; document.getElementById(keep.id)?.focus(); }
+}
+
+async function load() {
+  try {
+    const [o, k] = await Promise.all([api('/api/overview').catch(() => O), api('/api/kanban')]);
+    O = o; K = k;
+    if (!busy) render();
+  } catch (e) { if (!K) $('#app').innerHTML = `<div class="empty" style="height:60vh">读不到任务板（${esc(e.message)}）</div>`; }
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || r.status);
+  return j;
+}
+
+const VERB = { doing: '派出去开工（会叫醒工作区真的开始做）', todo: '挪回待办（在做的会暂停、放回工作区）', paused: '暂停', done: '标成完成、从任务板收口' };
+async function move(id, from, to) {
+  if (from === to) return;
+  if (to === 'done' && from === 'done') return;
+  const c = Object.values(K.columns).flat().find(x => String(x.id) === String(id));
+  if (to === 'doing' && c && !c.canStart) { toast(`#${id} 没有交接文件，派不出去；到聊天频道让主角色交活`, 5000); return; }
+  if (!confirm(`#${id}「${c ? c.short : ''}」\n确定${VERB[to]}？`)) return;
+  busy = true;
+  toast('处理中…', 1500);
+  try { const j = await post('/api/kanban/move', { id: Number(id), to }); toast(j.message || '好了', 4000); }
+  catch (e) { toast(`没成：${e.message}`, 7000); }
+  finally { busy = false; load(); }
+}
+
+document.addEventListener('dragstart', (e) => {
+  const c = e.target.closest?.('.kb-card'); if (!c) return;
+  e.dataTransfer.setData('text/plain', `${c.dataset.id}|${c.dataset.col}`); e.dataTransfer.effectAllowed = 'move';
+  c.classList.add('dragging'); busy = true;
+});
+document.addEventListener('dragend', (e) => { e.target.closest?.('.kb-card')?.classList.remove('dragging'); document.querySelectorAll('.kb-col.over').forEach(x => x.classList.remove('over')); busy = false; });
+document.addEventListener('dragover', (e) => { const col = e.target.closest?.('[data-drop]'); if (!col) return; e.preventDefault(); document.querySelectorAll('.kb-col.over').forEach(x => x !== col && x.classList.remove('over')); col.classList.add('over'); });
+document.addEventListener('drop', (e) => {
+  const col = e.target.closest?.('[data-drop]'); if (!col) return;
+  e.preventDefault(); col.classList.remove('over');
+  const [id, from] = (e.dataTransfer.getData('text/plain') || '').split('|');
+  if (id) move(id, from, col.dataset.drop);
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-mv]'); if (!b) return;
+  const c = b.closest('.kb-card'); move(c.dataset.id, c.dataset.col, b.dataset.mv);
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'newForm') return;
+  e.preventDefault();
+  const what = $('#nwWhat').value.trim(); if (!what) return;
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  busy = true;
+  try { const j = await post('/api/kanban/todo', { what, who: $('#nwWho').value, priority: $('#nwPri').value }); toast(j.message || '已加进待办', 4000); $('#nwWhat').value = ''; }
+  catch (err) { toast(`没加上：${err.message}`, 7000); }
+  finally { busy = false; btn.disabled = false; load(); }
+});
+load(); setInterval(load, 30000);   // 来源：沿用总览页每 30 秒刷新
+</script>
+</body>
+</html>

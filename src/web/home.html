@@ -15,6 +15,7 @@
 <style>
 .gw-head{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:0 2px 16px}.gw-head .h1{margin:0}.gw-head time{font-size:12px;color:var(--t3)}
 .gw-head .btns{margin-left:auto}
+.kb-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 2px 12px;padding:9px 14px;border-radius:12px;background:var(--card);box-shadow:var(--shadow);font-size:13.5px;color:var(--t2);text-decoration:none}.kb-line b{color:var(--t1);font:700 16px var(--num)}.kb-line em{font-style:normal;margin-left:auto;color:var(--t3);font-size:12.5px}.kb-line.bad{box-shadow:var(--shadow),inset 0 0 0 1.5px var(--crit-line)}.kb-line.bad b:last-of-type{color:var(--crit)}
 .gw-sec{display:flex;align-items:baseline;gap:10px;margin:34px 2px 12px;scroll-margin-top:70px}.gw-sec h2{flex:none;white-space:nowrap;margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.gw-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--hot)}.gw-sec span{font-size:12px;color:var(--t3)}
 .kpi{position:relative;display:flex;flex-direction:column;gap:2px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;min-width:0;transition:box-shadow .2s,transform .2s}
 .kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
@@ -450,7 +451,9 @@ function progressCard(P, G) {
     <div class="kv2"><span>渲染</span><div>${render}</div></div>
     <div class="kv2"><span>待发</span><div>${wait}</div></div></div>`;
 }
-let O = null, G = null, homeHydrated = false;
+let O = null, G = null, K = null, homeHydrated = false;
+// 看板今日数字（/kanban）：读不到就不显示这一行
+const kanbanLine = () => K ? `<a class="kb-line${K.stuck ? ' bad' : ''}" href="/kanban">今日 待办 <b>${K.todo}</b> · 完成 <b>${K.done}</b> · 卡住 <b>${K.stuck}</b><em>看板 ›</em></a>` : '';
 function render() {
   const app = $('#app');
   window.zjMotion?.snapshotRails(app);
@@ -480,7 +483,7 @@ function render() {
   const sec = (id, title, note) => `<div class="gw-sec" id="${id}"><h2>${title}</h2><span>${note}</span></div>`;
   const services = svcs.length ? sec('sec-services', 'z家服务', svcBad ? `<b style="color:var(--crit)">${svcBad} 项出错</b>` : '素材、发布、流量、渲染排队和收藏箱') + `<div class="panel svcs svc-grid">${svcs.map(serviceCard).join('')}</div>` : '';
   const rolesSec = sec('sec-roles', '角色', `${rs.length} 个 · ${busy} 个在忙${red ? ` · <b style="color:var(--crit)">${red} 个额度用完</b>` : ''}`) + roles;
-  app.innerHTML = (O ? topbar(O, 'home') : '') + head + kpis +
+  app.innerHTML = (O ? topbar(O, 'home') : '') + kanbanLine() + head + kpis +
     `<div class="g6">${todoCard(G.todo)}${progressCard(G.progress, G)}${museCards(m, G.museQuota)}</div>` +
     sec('sec-quota', '额度', '环和条画的都是剩下的，越满越宽裕 · 橙色剩三成内，红色剩一成内') + `<div class="g6">${quotaCards(G.spend, G, rs)}</div>` +
     sec('sec-machines', '机器', `${online}/${machines.length} 在线${G.servers == null ? ' · 服务器监控没连上' : ''} · ${colab.length ? `Colab ${colab.length} 张开着` : '现在没有开着的 Colab 卡'} · 环是现在的 CPU 占用（Colab 是显卡），条是占用`) + `<div class="g6 mach-grid">${machines.map(machineCard).join('')}${colab.map(colabCard).join('')}</div>` + services + rolesSec;
@@ -491,8 +494,8 @@ function render() {
 }
 async function load() {
   try {
-    const [o, g] = await Promise.all([api('/api/overview').catch(() => O), api('/api/gateway')]);
-    O = o; G = g;
+    const [o, g, k] = await Promise.all([api('/api/overview').catch(() => O), api('/api/gateway'), api('/api/kanban/summary').catch(() => null)]);
+    O = o; G = g; K = k;
     // 暂存框常驻：整页重画前记下光标，画完把框挪回原位再还原光标
     const ae = csBox.contains(document.activeElement) ? document.activeElement : null, sel = ae && 'selectionStart' in ae ? [ae.selectionStart, ae.selectionEnd] : null;
     render();

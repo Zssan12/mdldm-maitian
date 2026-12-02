@@ -51,7 +51,7 @@ const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');
 function navHTML(on, salesOnly) {
   const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/bench', '对标', 'bench'], ['/p#/remake', '复刻', 'remake'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
   const inAcct = sub.some(x => x[2] === on);
-  const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
+  const top = [['/home', '总览', 'home'], ['/kanban', '看板', 'kanban'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
   const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" data-k="${k}" href="${u}">${t}</a>`;
   // 账号的子页面跟在「账号」后面：电脑侧栏常显，手机只在账号里显示成一行
   return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on) + (x[2] === 'acct' ? `<div class="subnav${inAcct ? ' open' : ''}">${sub.map(y => a(y, on)).join('')}</div>` : '')).join('')}</div>`;

@@ -14,6 +14,7 @@ import { handleMediaRoutes } from './web-routes-media.mjs';
 import { handleRemakeRoutes } from './web-routes-remake.mjs';
 import { handlePublishRoutes } from './web-routes-publish.mjs';
 import { handleStudyRoutes } from './web-routes-study.mjs';
+import { handleKanbanRoutes } from './web-routes-kanban.mjs';
 
 const tokenEq = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
 
@@ -23,6 +24,7 @@ const HTML_PAGES = {
   '/assets/': 'assets.html',
   '/home': 'home.html',
   '/study': 'study.html',
+  '/kanban': 'kanban.html',
   '/board': 'board.html',
   '/': 'board.html',
 };
@@ -71,7 +73,7 @@ async function handlePublicAndAuth(req, res, u, ctx) {
   const cookieKey = ((req.headers.cookie || '').match(/mt_key=([^;]+)/) || [])[1];
   if (W.key && cookieKey !== W.key && !(LOGIN && sessionOk(req)) && !(await accessEmail(req, W.access))) {
     if (u.searchParams.get('key') === W.key) {
-      const dest = (u.pathname === '/p' || u.pathname === '/board' || u.pathname === '/assets' || u.pathname === '/home' || u.pathname === '/study') ? u.pathname : '/';
+      const dest = (u.pathname === '/p' || u.pathname === '/board' || u.pathname === '/assets' || u.pathname === '/home' || u.pathname === '/study' || u.pathname === '/kanban') ? u.pathname : '/';
       send(res, 302, '', 'text/plain', { 'set-cookie': `mt_key=${W.key}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax`, location: dest });
       return true;
     }
@@ -110,7 +112,7 @@ async function handle(req, res, ctx) {
   if (await handlePublicAndAuth(req, res, u, ctx)) return;
   if (u.pathname.startsWith('/assets/api/')) { await proxyMediaHub(req, res, u, config); return; }
   if (handleStaticAndPages(req, res, u, ctx)) return;
-  for (const router of [handleAdminRoutes, handleMediaRoutes, handleRemakeRoutes, handlePublishRoutes, handleStudyRoutes]) {
+  for (const router of [handleAdminRoutes, handleMediaRoutes, handleRemakeRoutes, handlePublishRoutes, handleStudyRoutes, handleKanbanRoutes]) {
     if (await router(req, res, u, ctx)) return;
   }
   send(res, 404, { error: 'not found' });
