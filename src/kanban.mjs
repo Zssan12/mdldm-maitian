@@ -13,6 +13,9 @@ const DONE_TAIL_BYTES = 1024 * 1024;   // 来源：实测 board-done.jsonl 2.2MB
 const DONE_SHOW = 30;                  // 来源：实测一天收口约 20～30 件，完成栏只列今天的
 const CMD_TIMEOUT_MS = 90_000;         // 来源：沿用 ws-up/ws-handoff 外面套的 timeout（lead-runtime-tools 技能写 120 秒）
 const PRIORITIES = ['高', '中', '低'];
+const EVENTS_TAIL_BYTES = 512 * 1024;  // 来源：实测 board-events.jsonl 近 5 天每天 280～640 条、最多 115KB，末尾 512KB 盖得住今天
+const EVENTS_SHOW = 60;                // 来源：实测一天 280～640 条事件，时间线只列最近 60 条（框内滚动）
+const EVENT_KINDS = { created: '新建', assigned: '派出', returned: '交回', done: '放行', rejected: '打回', paused: '暂停' };   // 来源：board-events.jsonl 里实测出现的 kind
 
 export function kanbanConfig(config = {}, boardFile) {
   const k = (config.gateway || {}).kanban || {};
@@ -78,6 +81,7 @@ function parseAt(s, now) {
   if (t > now + 86400_000) t = new Date(y - 1, +m[1] - 1, +m[2], +m[3], +m[4]).getTime();
   return t;
 }
+const dayStart = (now) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const isoMs = (s) => { const t = Date.parse(s || ''); return Number.isFinite(t) ? t : 0; };
 
 function card(it, now) {
@@ -94,6 +98,7 @@ function card(it, now) {
     lastMoveAt: lastMove || null,
     pauseWhy: it.pause_why || it.backlog_why || '',
     waitKind: it.wait_kind || '',
+    waitUntil: it.wait_until || '',
     href: it.post || '',
     canStart: !!(it.where && fs.existsSync(it.where)),
   };
@@ -114,6 +119,10 @@ export function loadKanban(cfg, now = Date.now()) {
   const doneAll = (readLines(path.join(cfg.boardDir, 'board-done.jsonl'), DONE_TAIL_BYTES) || [])
     .filter(it => !it.probe && String(it.done_at || '').startsWith(tk));
   const done = doneAll.reverse().slice(0, DONE_SHOW).map(it => ({ ...card(it, now), doneAt: parseAt(it.done_at, now) || null, autoPruned: it.auto_pruned || '' }));
+  const evs = (readLines(path.join(cfg.boardDir, 'board-events.jsonl'), EVENTS_TAIL_BYTES) || [])
+    .filter(e => EVENT_KINDS[e.kind] && isoMs(e.ts) >= dayStart(now))
+    .reverse().slice(0, EVENTS_SHOW)
+    .map(e => ({ at: isoMs(e.ts), id: Number(e.id) || e.id, kind: e.kind, label: EVENT_KINDS[e.kind], who: String(e.to || ''), title: String(e.title || ''), note: String(e.note || '').slice(0, 120) }));
   const pr = (c) => { const i = PRIORITIES.indexOf(c.priority); return i < 0 ? 9 : i; };
   todo.sort((a, b) => pr(a) - pr(b) || b.id - a.id);
   doing.sort((a, b) => (b.stuck - a.stuck) || ((b.startedAt || 0) - (a.startedAt || 0)));
@@ -123,6 +132,8 @@ export function loadKanban(cfg, now = Date.now()) {
     stuckMinutes: STUCK_MS / 60_000,
     members: members(cfg.teamFile),
     columns: { todo, doing, paused, done },
+    waiting: paused.filter(c => c.waitKind === 'user'),
+    events: evs,
     summary: kanbanSummary({ todo, doing, done: doneAll }),
   };
 }
