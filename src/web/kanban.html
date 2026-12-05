@@ -25,7 +25,7 @@
 .kb-team{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px;margin-bottom:14px}
 .kb-mem{display:flex;gap:9px;align-items:flex-start;background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:14px;padding:9px 10px;min-width:0}
 .kb-mem.stuck{box-shadow:var(--glass-shadow),inset 0 0 0 1.5px var(--crit-line)}
-.kb-av{position:relative;flex:none;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:#fff;font:700 15px var(--num)}
+.kb-av{position:relative;flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:650 14px var(--num);box-shadow:inset 0 0 0 1px var(--line)}
 .kb-av i{position:absolute;right:-2px;bottom:-2px;width:11px;height:11px;border-radius:50%;border:2px solid var(--card);background:var(--idle)}
 .kb-av i.busy{background:var(--busy)}.kb-av i.ok{background:var(--ok)}.kb-av i.bad{background:var(--bad)}
 .kb-mem .bd{flex:1;min-width:0}
@@ -39,7 +39,7 @@
 .kb-q s{flex:1;height:4px;border-radius:3px;background:var(--fill2);overflow:hidden;text-decoration:none}.kb-q s i{display:block;height:100%;border-radius:3px;background:var(--g-ok)}.kb-q s i.mid{background:var(--g-mid)}.kb-q s i.low{background:var(--g-low)}
 /* 三栏 */
 .kb-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}
-.kb-col{background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:7px;min-height:150px;border-top:3px solid var(--c);transition:box-shadow .15s}
+.kb-col{background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:7px;min-height:150px;transition:box-shadow .15s}
 .kb-col.todo{--c:var(--info);--cb:var(--info-bg)}.kb-col.doing{--c:var(--warn);--cb:var(--warn-bg)}.kb-col.paused{--c:var(--t3);--cb:var(--fill2)}
 .kb-col.over{box-shadow:var(--glass-shadow),inset 0 0 0 2px var(--c)}
 .kb-col>h2{display:flex;align-items:center;gap:8px;margin:0 2px 2px;min-height:28px;font-size:14px;font-weight:700;color:var(--t1)}
@@ -49,13 +49,21 @@
 .kb-card{position:relative;background:var(--card);border-radius:11px;padding:8px 10px 8px 11px;box-shadow:var(--shadow);cursor:grab;user-select:none;transition:box-shadow .12s,transform .12s;overflow:hidden}
 .kb-card:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
 .kb-card:active{cursor:grabbing}.kb-card.dragging{opacity:.45}
-.kb-card.stuck{box-shadow:var(--shadow),inset 3px 0 0 var(--crit),inset 0 0 0 1px var(--crit-line);background:linear-gradient(90deg,var(--crit-bg),var(--card) 55%)}
+.kb-card.stuck{box-shadow:var(--shadow),inset 3px 0 0 var(--crit);background:var(--card)}
 .kb-card.long{box-shadow:var(--shadow),inset 3px 0 0 var(--hot)}
 .kb-card .t{display:flex;gap:6px;align-items:center;min-width:0}
 .kb-card .t b{flex:1;min-width:0;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .kb-card .t code{font:500 11px var(--num);color:var(--t3);flex:none}
-.kb-card .m{margin-top:3px;font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-card .m{margin-top:3px;font-size:11.5px;color:var(--t3);display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
+.kb-card .m .meta-tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-card .m .who{color:var(--t2);font-weight:600}.kb-card .m .warn{color:var(--crit);font-weight:700}.kb-card .m .hot{color:var(--hot);font-weight:700}
+.kb-assign-sel{flex:none;font:inherit;font-size:11.5px;font-weight:600;color:var(--t2);background:var(--fill2);border:0;border-radius:6px;padding:1px 6px;cursor:pointer;max-width:104px;line-height:17px}
+.kb-assign-sel:hover{color:var(--t1);background:var(--fill)}
+.kb-dlg{border:0;border-radius:18px;padding:18px 20px;max-width:360px;width:calc(100% - 32px);background:var(--card);color:var(--t1);box-shadow:0 24px 60px rgba(0,0,0,.28)}
+.kb-dlg::backdrop{background:rgba(16,20,28,.48);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.kb-dlg h3{margin:0 0 8px;font-size:15px;font-weight:700}
+.kb-dlg p{margin:0 0 14px;font-size:13px;color:var(--t2);line-height:1.5;word-break:break-word}
+.kb-dlg .btns{display:flex;justify-content:flex-end;gap:8px}
 .kb-card .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--fill)}
 .kb-card .bar i{display:block;height:100%;background:var(--g-ok);border-radius:0 3px 3px 0}.kb-card .bar i.mid{background:var(--g-mid)}.kb-card .bar i.low{background:var(--g-low)}
 .kb-card .acts{display:none;gap:5px;flex-wrap:wrap;margin-top:7px}
@@ -95,9 +103,9 @@
 .kb-tl span{font-size:11.5px;color:var(--t3);white-space:nowrap}
 .kb-done{margin-top:12px;transition:box-shadow .15s}
 .kb-done.over{box-shadow:var(--glass-shadow),inset 0 0 0 2px var(--good-line)}
-.kb-done>button{display:flex;align-items:center;gap:8px;width:100%;font:inherit;font-size:13.5px;font-weight:700;color:var(--t1);background:none;border:0;padding:0 2px;cursor:pointer;text-align:left}
-.kb-done>button .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:var(--good-bg);color:var(--good);font-size:13px}
-.kb-done>button b{color:var(--good);font:700 15px var(--num)}.kb-done>button i{font-style:normal;margin-left:auto;color:var(--t3);font-size:11.5px;font-weight:400}
+.kb-done>button{display:flex;align-items:center;gap:8px;width:100%;font:inherit;font-size:13.5px;font-weight:700;color:var(--t1);background:none;border:0;padding:0 2px;cursor:pointer;text-align:left;white-space:nowrap}
+.kb-done>button .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:var(--good-bg);color:var(--good);font-size:13px;flex:none}
+.kb-done>button b{color:var(--good);font:700 15px var(--num);flex:none}.kb-done>button i{font-style:normal;margin-left:auto;color:var(--t3);font-size:11.5px;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .kb-done>button .chev{display:inline-block;transition:transform .15s;color:var(--t3)}.kb-done.open>button .chev{transform:rotate(90deg)}
 .kb-done ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:3px;max-height:300px;overflow:auto}
 .kb-done li{display:flex;gap:8px;align-items:baseline;min-width:0;font-size:12.5px;padding:5px 8px;border-radius:8px;background:var(--card)}
@@ -117,8 +125,9 @@
 .kb-side .kb-tl{flex:1;min-height:0;max-height:none}
 .kb-side .kb-done{margin-top:0;flex:none}
 .kb-pane>h2,.kb-pane>h2 small{white-space:nowrap}
-.kb-drop{flex:1;min-height:60px;display:grid;place-items:center;font-size:12px;color:var(--t3);border:1.5px dashed var(--line2);border-radius:11px;background:var(--cb);opacity:.55;margin-top:2px}
-.kb-col.over .kb-drop{opacity:1;border-color:var(--c);color:var(--c)}
+.kb-drop{display:none}
+body.kb-dragging .kb-drop{flex:1;min-height:56px;display:grid;place-items:center;font-size:12px;color:var(--t2);border:1.5px dashed var(--line2);border-radius:11px;background:var(--cb);opacity:.82;margin-top:4px}
+body.kb-dragging .kb-col.over .kb-drop{opacity:1;border-color:var(--c);color:var(--c)}
 .kb-side .kb-done ul{max-height:240px}
 .kb-side .kb-tl li{grid-template-columns:38px 40px minmax(0,1fr) auto}
 }
@@ -134,8 +143,24 @@
 let O = null, K = null, G = null, busy = false;
 const LONG_MS = 30 * 60_000;   // 来源：主角色第三轮方案「在做超过 30 分钟变橙」
 const BAR_FULL_MS = 2 * LONG_MS;   // 来源：时长条按 30 分钟阈值的两倍画满，30 分钟正好半条
-const AV_COLORS = ['#3b7dff', '#f2681d', '#0b8f63', '#8b5cf6', '#0e7490', '#d81e4a', '#a16207'];   // 来源：沿用 mt.css 的 accent/hot/good/vio/crit 色系
-const hueOf = (s) => AV_COLORS[[...String(s)].reduce((a, c) => a + c.codePointAt(0), 0) % AV_COLORS.length];
+const AV_TONES = [['var(--accent-bg)', 'var(--accent)'], ['var(--good-bg)', 'var(--good)'], ['var(--fill2)', 'var(--t1)'], ['var(--vio-bg)', 'var(--vio)'], ['var(--warn-bg)', 'var(--warn)']];
+const avStyleOf = (s) => { const [bg, fg] = AV_TONES[[...String(s)].reduce((a, c) => a + c.codePointAt(0), 0) % AV_TONES.length]; return `background:${bg};color:${fg}`; };
+// 脱敏处理原始工具调用文本，避免命令/路径直接外漏到看板卡片
+function humanizeStatus(raw) {
+  let s = String(raw || '').replace(/^在做[：:]\s*/, '').trim();
+  if (!s) return '';
+  if (/^run_command\b/i.test(s)) {
+    if (/node\s+--test|pytest|playwright/i.test(s)) return '运行验证测试';
+    if (/\bgit\s+/i.test(s)) return '查看代码改动';
+    return '执行终端命令检查';
+  }
+  if (/^read_file\b/i.test(s)) return '查阅相关文件';
+  if (/^(edit_file|write_file)\b/i.test(s)) return '编辑更新文件';
+  if (/^Invoked skill\s+/i.test(s)) return '调用技能 ' + s.replace(/^Invoked skill\s+/i, '').split(/\s+/)[0];
+  if (/^(search_web|websearch|grep|find_by_name)\b/i.test(s)) return '检索核对资料';
+  s = s.replace(/(?:\/Users|\/opt|\/tmp|\/var)\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  return s || '处理中';
+}
 const COLS = [['todo', '待办', '拖进「在做」就派出去'], ['doing', '在做', ''], ['paused', '暂停', ''], ['done', '完成', '今天收口的']];
 const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} 分钟` : m < 1440 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(m / 1440)} 天 ${Math.floor(m % 1440 / 60)} 小时`; };
 const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
@@ -145,20 +170,29 @@ let doneOpen = false, newOpen = false;
 try { doneOpen = localStorage.getItem('kbDoneOpen') === '1'; } catch {}
 const openCards = new Set();
 
+function assignSelectHTML(c) {
+  const ms = K.members || [];
+  const hit = ms.find(m => m.name === c.who || m.project === c.who);
+  const cur = hit ? hit.project : '';
+  const extra = !cur ? `<option value="" selected disabled>${esc(c.who || '未指派')}</option>` : '';
+  const opts = ms.map(m => `<option value="${esc(m.project)}"${m.project === cur ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  return `<select class="kb-assign-sel" data-assign="${c.id}" aria-label="指派负责人" title="切换指派人">${extra}${opts}</select>`;
+}
+
 function cardHTML(c, col) {
   const now = Date.now();
   const meta = [];
   const el = c.startedAt ? now - c.startedAt : 0, long = col === 'doing' && !c.stuck && el > LONG_MS;
-  if (c.who) meta.push(`<span class="who">${esc(c.who)}</span>`);
   if (col === 'doing' && c.stuck) meta.push(`<span class="warn">卡 ${dur(now - c.lastMoveAt)}</span>`);
   else if (col === 'doing' && c.startedAt) meta.push(long ? `<span class="hot">做了 ${dur(el)}</span>` : `做了 ${dur(el)}`);
   const line = col === 'doing' ? c.status : (c.pauseWhy || c.status);
-  if (line) meta.push(esc(String(line).replace(/^在做[：:]\s*/, '')));
+  const cleanLine = humanizeStatus(line);
+  if (cleanLine) meta.push(esc(cleanLine));
   const acts = `<div class="acts">${col !== 'doing' ? `<button data-mv="doing">开工</button>` : ''}${col !== 'todo' ? `<button data-mv="todo">回待办</button>` : ''}${col === 'doing' ? `<button data-mv="paused">暂停</button>` : ''}<button data-mv="done">完成</button>${c.href ? `<a href="${safeUrl(c.href)}" target="_blank" rel="noopener">任务帖 ›</a>` : ''}</div>`;
   const bar = col === 'doing' && c.startedAt ? `<div class="bar"><i class="${c.stuck ? 'low' : long ? 'mid' : ''}" style="width:${Math.max(3, Math.min(100, el / BAR_FULL_MS * 100)).toFixed(1)}%"></i></div>` : '';
   return `<div class="kb-card${c.stuck ? ' stuck' : long ? ' long' : ''}${openCards.has(String(c.id)) ? ' open' : ''}" draggable="true" data-id="${c.id}" data-col="${col}" title="${esc(c.what)}">
     <div class="t">${c.priority ? `<span class="kb-pri p${esc(c.priority)}">${esc(c.priority)}</span>` : ''}<b>${esc(c.short || c.what)}</b><code>#${c.id}</code></div>
-    ${meta.length ? `<div class="m">${meta.join(' · ')}</div>` : ''}${acts}${bar}</div>`;
+    <div class="m">${assignSelectHTML(c)}${meta.length ? `<span class="meta-tx">· ${meta.join(' · ')}</span>` : ''}</div>${acts}${bar}</div>`;
 }
 
 function newForm() {
@@ -171,7 +205,7 @@ function newForm() {
 function doneHTML() {
   const list = K.columns.done || [];
   const rows = doneOpen ? `<ul>${list.map(c => `<li title="${esc(c.what)}"><code>#${c.id}</code><b>${esc(c.short || c.what)}</b><span>${esc(c.who || '')}${c.doneAt ? ' · ' + hm(c.doneAt) : ''}</span></li>`).join('')}</ul>` : '';
-  return `<section class="kb-pane kb-done${doneOpen ? ' open' : ''}" data-drop="done"><button type="button" id="doneToggle"><span class="ic">✓</span>今日完成 <b>${(K.summary || {}).done ?? list.length}</b><i>${doneOpen ? (list.length < ((K.summary || {}).done || 0) ? `只列最近 ${list.length} 条 · 收起` : '收起') : '点开看 · 卡片拖到这里就是完成'}</i><span class="chev">›</span></button>${rows}</section>`;
+  return `<section class="kb-pane kb-done${doneOpen ? ' open' : ''}" data-drop="done"><button type="button" id="doneToggle"><span class="ic">✓</span>今日完成 <b>${(K.summary || {}).done ?? list.length}</b><i>${doneOpen ? (list.length < ((K.summary || {}).done || 0) ? `最近 ${list.length} 条 · 收起` : '收起') : '点开看 · 可拖入'}</i><span class="chev">›</span></button>${rows}</section>`;
 }
 
 function waitHTML() {
@@ -197,9 +231,10 @@ function teamHTML() {
     const mine = doing.filter(c => c.who === r.display), stuck = mine.find(c => c.stuck);
     const st = !r.online ? ['bad', '离线'] : stuck ? ['bad', '卡住'] : r.paused ? ['', '暂停'] : (r.busy || mine.length) ? ['busy', '在忙'] : ['ok', '空闲'];
     const cur = stuck || mine[0];
-    const task = cur ? `#${cur.id} ${cur.short || cur.what}${mine.length > 1 ? ` 等 ${mine.length} 件` : ''}` : (r.busy && r.task && r.task !== '空闲' ? r.task : '');
+    const rawTask = cur ? `#${cur.id} ${cur.short || cur.what}${mine.length > 1 ? ` 等 ${mine.length} 件` : ''}` : (r.busy && r.task && r.task !== '空闲' ? humanizeStatus(r.task) : '');
+    const task = rawTask;
     const qs = (r.windows || []).slice(0, 2).map(w => { const l = Math.max(0, Math.min(100, Math.round(w.left))); return `<span class="kb-q" title="${esc(w.label)} 剩 ${l}%">${esc(w.label)}<s><i class="${l <= 10 ? 'low' : l <= 30 ? 'mid' : ''}" style="width:${l}%"></i></s><b>${l}%</b></span>`; }).join('');
-    return `<div class="kb-mem${stuck ? ' stuck' : ''}"><div class="kb-av" style="background:${hueOf(r.name)}">${esc([...r.display][0] || '?')}<i class="${st[0]}"></i></div>
+    return `<div class="kb-mem${stuck ? ' stuck' : ''}"><div class="kb-av" style="${avStyleOf(r.name)}">${esc([...r.display][0] || '?')}<i class="${st[0]}"></i></div>
       <div class="bd"><div class="nm">${esc(r.display)}<span class="st ${st[0]}">${st[1]}</span></div><div class="tk${task ? '' : ' idle'}" title="${esc(task)}">${task ? esc(task) : '没在做事'}</div>${qs ? `<div class="qs">${qs}</div>` : ''}</div></div>`;
   }).join('')}</div>`;
 }
@@ -208,8 +243,9 @@ function render() {
   const app = $('#app');
   if (!K) return;
   const S = K.summary || {};
-  const head = `<div class="kb-head"><div><h1 class="h1">看板</h1><time>更新于 ${hm(Date.parse(K.at))} · 每 30 秒刷新 · 在做超过 ${K.stuckMinutes} 分钟没动标红</time></div>
-    <div class="kb-sum"><span class="s-todo"><i>☰</i>待办<b>${S.todo}</b></span><span class="s-doing"><i>▶</i>在做<b>${S.doing}</b></span><span class="s-done"><i>✓</i>今日完成<b>${S.done}</b></span><span class="s-stuck${S.stuck ? ' on' : ''}"><i>!</i>卡住<b>${S.stuck}</b></span></div></div>`;
+  const rel = typeof relUpdate === 'function' ? relUpdate(K.at) : `更新于 ${hm(Date.parse(K.at))}`;
+  const head = `<div class="kb-head"><div><h1 class="h1">看板</h1><time title="${esc(when(K.at))}">${esc(rel)} · 每 30 秒自动刷新 · 在做超过 ${K.stuckMinutes} 分钟没动标红</time></div>
+    <div class="kb-sum"><span class="s-todo"><i>☰</i>待办<b>${S.todo}</b></span><span class="s-doing"><i>▶</i>在做<b>${S.doing}</b></span><span class="s-done"><i>✓</i>今日完成<b>${S.done}</b></span><span class="s-stuck${S.stuck ? ' on' : ''}"><i>!</i>卡住<b>${S.stuck}</b></span><button type="button" class="btn sm" id="kbRefreshBtn">刷新</button></div></div>`;
   const cols = COLS.filter(([k]) => k !== 'done').map(([k, name]) => {
     const list = K.columns[k] || [];
     const add = k === 'todo' ? `<button type="button" class="add" id="newToggle">${newOpen ? '收起' : '＋ 新建'}</button>` : '';
@@ -225,11 +261,12 @@ function render() {
   if (keep) { $('#nwWhat').value = keep.what; $('#nwWho').value = keep.who; $('#nwPri').value = keep.pri; if (keep.id) document.getElementById(keep.id)?.focus(); }
 }
 
-async function load() {
+async function load(force = false) {
   try {
     const [o, k, g] = await Promise.all([api('/api/overview').catch(() => O), api('/api/kanban'), api('/api/gateway').catch(() => G)]);
     O = o; K = k; G = g;
-    if (!busy) render();
+    const interacting = document.querySelector('dialog[open]') || document.activeElement?.closest?.('[data-assign],#newForm');
+    if (!busy && (force || !interacting)) render();
   } catch (e) { if (!K) $('#app').innerHTML = `<div class="empty" style="height:60vh">读不到任务板（${esc(e.message)}）</div>`; }
 }
 
@@ -240,40 +277,70 @@ async function post(url, body) {
   return j;
 }
 
-const VERB = { doing: '派出去开工（会叫醒工作区真的开始做）', todo: '挪回待办（在做的会暂停、放回工作区）', paused: '暂停', done: '标成完成、从任务板收口' };
+function askDoneConfirm(id, title) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'kb-dlg';
+    d.innerHTML = `<form method="dialog"><h3>标成完成？</h3><p>#${esc(id)}「${esc(title)}」会从任务板收口，记进今日完成。</p><div class="btns"><button type="button" class="btn" value="cancel">取消</button><button type="submit" class="btn pri" value="ok">确认完成</button></div></form>`;
+    document.body.append(d);
+    let ok = false;
+    d.querySelector('[value="cancel"]').onclick = () => d.close();
+    d.querySelector('form').onsubmit = (ev) => { ev.preventDefault(); ok = true; d.close(); };
+    d.addEventListener('close', () => { d.remove(); resolve(ok); });
+    d.showModal();
+  });
+}
+
 async function move(id, from, to) {
   if (from === to) return;
   if (to === 'done' && from === 'done') return;
   const c = Object.values(K.columns).flat().find(x => String(x.id) === String(id));
-  if (to === 'doing' && c && !c.canStart) { toast(`#${id} 没有交接文件，派不出去；到聊天频道让主角色交活`, 5000); return; }
-  if (!confirm(`#${id}「${c ? c.short : ''}」\n确定${VERB[to]}？`)) return;
+  if (to === 'done' && !(await askDoneConfirm(id, c ? c.short : ''))) return;
   busy = true;
-  toast('处理中…', 1500);
+  toast(to === 'doing' ? `#${id} 正在交接开工…` : '处理中…', to === 'doing' ? 6000 : 1500);
   try { const j = await post('/api/kanban/move', { id: Number(id), to }); toast(j.message || '好了', 4000); }
   catch (e) { toast(`没成：${e.message}`, 7000); }
-  finally { busy = false; load(); }
+  finally { busy = false; load(true); }
+}
+
+async function assign(id, who, sel) {
+  if (!who) return;
+  const label = (K.members || []).find(m => m.project === who)?.name || who;
+  busy = true;
+  if (sel) sel.disabled = true;
+  toast(`正在指派 #${id} 给 ${label}…`, 3000);
+  try { const j = await post('/api/kanban/assign', { id: Number(id), who }); toast(j.message || `已指派给 ${label}`, 4000); }
+  catch (e) { toast(`没改派成：${e.message}`, 7000); }
+  finally { busy = false; if (sel) sel.disabled = false; load(true); }
 }
 
 document.addEventListener('dragstart', (e) => {
+  if (e.target.closest?.('select,button,a')) { e.preventDefault(); return; }
   const c = e.target.closest?.('.kb-card'); if (!c) return;
   e.dataTransfer.setData('text/plain', `${c.dataset.id}|${c.dataset.col}`); e.dataTransfer.effectAllowed = 'move';
-  c.classList.add('dragging'); busy = true;
+  c.classList.add('dragging'); document.body.classList.add('kb-dragging'); busy = true;
 });
-document.addEventListener('dragend', (e) => { e.target.closest?.('.kb-card')?.classList.remove('dragging'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); busy = false; });
+document.addEventListener('dragend', (e) => { e.target.closest?.('.kb-card')?.classList.remove('dragging'); document.body.classList.remove('kb-dragging'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); busy = false; });
 document.addEventListener('dragover', (e) => { const col = e.target.closest?.('[data-drop]'); if (!col) return; e.preventDefault(); document.querySelectorAll('.over').forEach(x => x !== col && x.classList.remove('over')); col.classList.add('over'); });
 document.addEventListener('drop', (e) => {
-  const col = e.target.closest?.('[data-drop]'); if (!col) return;
+  const col = e.target.closest?.('[data-drop]'); document.body.classList.remove('kb-dragging'); if (!col) return;
   e.preventDefault(); col.classList.remove('over');
   const [id, from] = (e.dataTransfer.getData('text/plain') || '').split('|');
   if (id) move(id, from, col.dataset.drop);
 });
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest?.('[data-assign]');
+  if (!sel) return;
+  assign(sel.dataset.assign, sel.value, sel);
+});
 document.addEventListener('click', (e) => {
+  if (e.target.closest('#kbRefreshBtn')) { load(true); toast('看板已刷新', 1500); return; }
   if (e.target.closest('#doneToggle')) { doneOpen = !doneOpen; try { localStorage.setItem('kbDoneOpen', doneOpen ? '1' : '0'); } catch {} render(); return; }
   if (e.target.closest('#newToggle')) { newOpen = !newOpen; render(); if (newOpen) $('#nwWhat')?.focus(); return; }
   const b = e.target.closest('[data-mv]');
   if (b) { const c = b.closest('.kb-card'); move(c.dataset.id, c.dataset.col, b.dataset.mv); return; }
   const card = e.target.closest('.kb-card');
-  if (card && !e.target.closest('a')) { const id = card.dataset.id; openCards.has(id) ? openCards.delete(id) : openCards.add(id); card.classList.toggle('open'); }
+  if (card && !e.target.closest('a,button,select')) { const id = card.dataset.id; openCards.has(id) ? openCards.delete(id) : openCards.add(id); card.classList.toggle('open'); }
 });
 document.addEventListener('submit', async (e) => {
   if (e.target.id !== 'newForm') return;
@@ -283,9 +350,9 @@ document.addEventListener('submit', async (e) => {
   busy = true;
   try { const j = await post('/api/kanban/todo', { what, who: $('#nwWho').value, priority: $('#nwPri').value }); toast(j.message || '已加进待办', 4000); $('#nwWhat').value = ''; newOpen = false; }
   catch (err) { toast(`没加上：${err.message}`, 7000); }
-  finally { busy = false; btn.disabled = false; load(); }
+  finally { busy = false; btn.disabled = false; load(true); }
 });
-load(); setInterval(load, 30000);   // 来源：沿用总览页每 30 秒刷新
+load(true); setInterval(() => load(false), 30000);   // 来源：沿用总览页每 30 秒刷新
 </script>
 </body>
 </html>

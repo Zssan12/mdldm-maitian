@@ -1,7 +1,7 @@
 // z家「看板」（/kanban）后端路由：读任务板四栏、首页今日数字、新建待办、拖动换栏（写操作走桥的 board / ws-handoff 命令，见 kanban.mjs）
 import { config } from './feishu.mjs';
 import { bridgeConfigOf } from './bridge-client.mjs';
-import { kanbanConfig, loadKanban, createTodo, moveCard } from './kanban.mjs';
+import { kanbanConfig, loadKanban, createTodo, moveCard, assignCard } from './kanban.mjs';
 import { send, readJson, requireMethod, requireJsonContentType, sameOriginOk } from './http-utils.mjs';
 
 const cfg = () => kanbanConfig(config, bridgeConfigOf(config).boardFile);
@@ -35,6 +35,12 @@ export async function handleKanbanRoutes(req, res, u) {
   if (u.pathname === '/api/kanban/move') {
     const body = await writeBody(req, res); if (!body) return true;
     const r = await moveCard(cfg(), body);
+    send(res, r.ok ? 200 : 400, r);
+    return true;
+  }
+  if (u.pathname === '/api/kanban/assign') {
+    const body = await writeBody(req, res); if (!body) return true;
+    const r = await assignCard(cfg(), body);
     send(res, r.ok ? 200 : 400, r);
     return true;
   }

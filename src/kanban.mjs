@@ -11,7 +11,7 @@ const HOME = os.homedir();
 const STUCK_MS = 10 * 60_000;          // 来源：用户同意的方案「超过 10 分钟没动标红」
 const DONE_TAIL_BYTES = 1024 * 1024;   // 来源：实测 board-done.jsonl 2.2MB/1763 条，今天做完的都在末尾 1MB 内
 const DONE_SHOW = 30;                  // 来源：实测一天收口约 20～30 件，完成栏只列今天的
-const CMD_TIMEOUT_MS = 90_000;         // 来源：沿用 ws-up/ws-handoff 外面套的 timeout（lead-runtime-tools 技能写 120 秒）
+const CMD_TIMEOUT_MS = 120_000;        // 来源：沿用 ws-up/ws-handoff 外面套的 timeout（lead-runtime-tools 技能写 120 秒）
 const PRIORITIES = ['高', '中', '低'];
 const EVENTS_TAIL_BYTES = 512 * 1024;  // 来源：实测 board-events.jsonl 近 5 天每天 280～640 条、最多 115KB，末尾 512KB 盖得住 24 小时
 const EVENTS_WINDOW_MS = 24 * 3600_000;   // 来源：按自然日过零点就清空，凌晨看板下半屏又空了；改成滚动 24 小时
@@ -53,11 +53,38 @@ function readLines(file, tailBytes = 0) {
   return out;
 }
 
+/** 从 config.toml 找与 team_name 匹配的唯一项目名（同 gate/lead.py 做法）。 */
+function leadProjectFromConfig(teamFile, leadName) {
+  if (!leadName) return '';
+  let text = '';
+  try { text = fs.readFileSync(path.join(path.dirname(teamFile), 'config.toml'), 'utf8'); } catch { return ''; }
+  const blocks = text.split(/^\s*\[\[projects\]\]\s*$/m).slice(1);
+  const hits = [];
+  for (const b of blocks) {
+    const body = b.split(/^\s*\[/m)[0];
+    const name = (body.match(/^\s*name\s*=\s*"([^"]+)"/m) || [])[1];
+    const team = (body.match(/^\s*team_name\s*=\s*"([^"]+)"/m) || [])[1];
+    if (name && team === leadName) hits.push(name);
+  }
+  return hits.length === 1 ? hits[0] : '';
+}
+
 /** 团队成员（指给谁的下拉）：团队文件里的主角色和队友，返回 [{project, name}]。 */
 export function members(teamFile) {
   let t = {};
   try { t = JSON.parse(fs.readFileSync(teamFile, 'utf8')); } catch {}
-  const out = Object.entries(t.subs || {}).map(([project, m]) => ({ project, name: m.name || project }));
+  const subs = t.subs || {};
+  const out = [];
+  if (t.lead && t.lead.name) {
+    const leadProj = t.lead.project
+      || leadProjectFromConfig(teamFile, t.lead.name)
+      || (Array.isArray(t.lead.aliases) ? t.lead.aliases.find(a => /^[a-z][a-z0-9_-]*$/.test(a) && !(a in subs)) : '')
+      || t.lead.name;
+    out.push({ project: leadProj, name: t.lead.name });
+  }
+  for (const [project, m] of Object.entries(subs)) {
+    if (!out.some(x => x.project === project)) out.push({ project, name: m.name || project });
+  }
   return out;
 }
 
@@ -84,6 +111,14 @@ function parseAt(s, now) {
 }
 const isoMs = (s) => { const t = Date.parse(s || ''); return Number.isFinite(t) ? t : 0; };
 
+const isFile = (p) => { try { return !!p && fs.statSync(p).isFile(); } catch { return false; } };
+const normChat = (c) => {
+  const s = String(c || '').trim();
+  if (!s) return '';
+  const full = s.includes(':') ? s : `discord:${s}`;
+  return full.split(':').slice(0, 2).join(':');
+};
+
 function card(it, now) {
   const started = isoMs(it.bound) || parseAt(it.at, now);
   const lastMove = it.progress_at ? it.progress_at * 1000 : started;
@@ -100,7 +135,7 @@ function card(it, now) {
     waitKind: it.wait_kind || '',
     waitUntil: it.wait_until || '',
     href: it.post || '',
-    canStart: !!(it.where && fs.existsSync(it.where)),
+    canStart: !!(isFile(it.where) || it.what),
   };
 }
 
@@ -151,7 +186,53 @@ async function run(bin, args, env) {
   }
 }
 
-const lastLine = (s) => String(s || '').trim().split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300);
+const lastLine = (s) => {
+  const lines = String(s || '').trim().split('\n').map(l => l.trim()).filter(Boolean);
+  const clean = lines.filter(l => !/^ws-handoff:\s*(回执\s|交活中)/.test(l));
+  return (clean.length ? clean : lines).slice(-2).join(' ').slice(0, 300);
+};
+
+function makeNotesFile(cfg, prefix, title, bodyLines) {
+  fs.mkdirSync(cfg.notesDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+  const notes = path.join(cfg.notesDir, `${prefix}-${stamp}.md`);
+  fs.writeFileSync(notes, `# ${title}\n\n## 用户原话\n\n${bodyLines.join('\n')}\n`, 'utf8');
+  return notes;
+}
+
+/** 补齐旧任务或 board add 任务缺的归属频道（chat）与交接文件（where），免得 ws-handoff --resume 拒收。 */
+async function ensureHandoffReady(cfg, it, fallbackProj) {
+  const baseEnv = { BOARD_DIR: cfg.boardDir, CC_PROJECT: it.dispatcher || fallbackProj || '' };
+  let chat = normChat(it.chat);
+  if (!chat) {
+    const cands = [...new Set([normChat(it.sk), normChat(it.ch), normChat(cfg.chat)].filter(Boolean))];
+    let lastErr = '';
+    for (const cand of cands) {
+      const mv = await run(cfg.boardBin, ['move', String(it.id), '--to', cand, 'z家看板开工补归属频道'], { ...baseEnv, CC_SESSION_KEY: cand });
+      if (mv.ok) { chat = cand; break; }
+      lastErr = lastLine(mv.out);
+    }
+    if (!chat) return { ok: false, error: `#${it.id} 没记归属频道，补归属失败：${lastErr || '没有可用频道'}` };
+  }
+  const env = { ...baseEnv, CC_SESSION_KEY: chat };
+  let createdNotes = false;
+  if (!isFile(it.where)) {
+    const title = stripPri(it.what);
+    const refLine = it.where && it.where !== '-' ? `原路径/链接：${it.where}` : '';
+    const notes = makeNotesFile(cfg, `kanban-task-${it.id}`, title, [
+      `用户在 z家看板开工 #${it.id}：`,
+      title,
+      ...(refLine ? ['', refLine] : []),
+    ]);
+    const up = await run(cfg.boardBin, ['update', String(it.id), it.status || '待办', notes], env);
+    if (!up.ok) {
+      try { fs.unlinkSync(notes); } catch {}
+      return { ok: false, error: `#${it.id} 补交接文件失败：${lastLine(up.out)}` };
+    }
+    createdNotes = true;
+  }
+  return { ok: true, chat, env, createdNotes };
+}
 
 /** 待办里新建一条：写一份简短交接（拖进在做时 ws-handoff --resume 要它），board add 上板后挪进待办。 */
 export async function createTodo(cfg, { what, who, priority } = {}) {
@@ -165,10 +246,10 @@ export async function createTodo(cfg, { what, who, priority } = {}) {
   const pri = PRIORITIES.includes(priority) ? priority : '中';
   const fullWhat = `【优先级:${pri}】${what}`;
   const short = what.replace(/\s+/g, ' ').slice(0, 20);
-  fs.mkdirSync(cfg.notesDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
-  const notes = path.join(cfg.notesDir, `kanban-todo-${stamp}.md`);
-  fs.writeFileSync(notes, `# ${what}\n\n## 用户原话\n\n用户在 z家看板新建待办（${new Date().toLocaleString('zh-CN', { hour12: false })}，优先级${pri}，指给${name}）：\n${what}\n`, 'utf8');
+  const notes = makeNotesFile(cfg, 'kanban-todo', what, [
+    `用户在 z家看板新建待办（${new Date().toLocaleString('zh-CN', { hour12: false })}，优先级${pri}，指给${name}）：`,
+    what,
+  ]);
   const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: cfg.chat, CC_PROJECT: project };
   const add = await run(cfg.boardBin, ['add', fullWhat, notes, '待办（z家看板新建）', name, '--short', short], env);
   const id = add.ok && (add.out.match(/^#(\d+)\s*$/m) || [])[1];
@@ -178,25 +259,66 @@ export async function createTodo(cfg, { what, who, priority } = {}) {
   return { ok: true, id: +id, message: `已建 #${id}` };
 }
 
-/** 拖动：to = todo | doing | paused | done。 */
-export async function moveCard(cfg, { id, to } = {}) {
+/** 指派/改派任务负责人：todo 保留在待办、paused 保留在暂停、doing 若已绑工作区则暂停原工作区并转交新负责人。 */
+export async function assignCard(cfg, { id, who } = {}) {
   id = Number(id);
   const cur = readLines(path.join(cfg.boardDir, 'board.jsonl')) || [];
   const it = cur.find(x => x.id === id);
   if (!it) return { ok: false, error: `任务板上没有 #${id}（可能刚收口）` };
   const list = members(cfg.teamFile);
-  const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: it.chat || cfg.chat, CC_PROJECT: it.dispatcher || projectOf(it.who, list) || '' };
+  const proj = projectOf(who, list);
+  if (!proj) return { ok: false, error: '指给谁没选对' };
+  const member = list.find(m => m.project === proj);
+  const chat = normChat(it.chat) || normChat(it.sk) || normChat(it.ch) || normChat(cfg.chat);
+  const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: chat, CC_PROJECT: it.dispatcher || proj };
+
+  if (!it.backlog && !it.paused && it.ws) {
+    const curProj = it.dispatcher || projectOf(it.who, list);
+    if (curProj === proj) return { ok: true, message: `#${id} 已经指给 ${member.name}` };
+    const ready = await ensureHandoffReady(cfg, it, proj);
+    if (!ready.ok) return ready;
+    const pz = await run(cfg.boardBin, ['pause', String(id), `用户在 z家看板改派给 ${member.name}`], ready.env);
+    if (!pz.ok) return { ok: false, error: `改派暂停原工作区失败：${lastLine(pz.out)}` };
+    const r = await run(cfg.handoffBin, ['--resume', String(id), `用户在 z家看板改派给 ${member.name}，接着做`, '--project', proj], ready.env);
+    return r.ok ? { ok: true, message: lastLine(r.out) || `已改派给 ${member.name}` } : { ok: false, error: lastLine(r.out) || '改派交接失败' };
+  }
+
+  const up = await run(cfg.boardBin, ['update', String(id), it.status || (it.backlog ? '待办' : '暂停'), '', member.name], env);
+  if (!up.ok) return { ok: false, error: `指派失败：${lastLine(up.out)}` };
+  if (it.backlog) {
+    const bl = await run(cfg.boardBin, ['backlog', String(id), '--why', it.backlog_why || 'z家看板指派'], env);
+    if (!bl.ok) return { ok: false, error: `#${id} 已改派给 ${member.name}，但挪回待办失败：${lastLine(bl.out)}` };
+  }
+  return { ok: true, message: `#${id} 已指派给 ${member.name}` };
+}
+
+/** 拖动：to = todo | doing | paused | done。 */
+export async function moveCard(cfg, { id, to, who } = {}) {
+  id = Number(id);
+  const cur = readLines(path.join(cfg.boardDir, 'board.jsonl')) || [];
+  const it = cur.find(x => x.id === id);
+  if (!it) return { ok: false, error: `任务板上没有 #${id}（可能刚收口）` };
+  const list = members(cfg.teamFile);
+  const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: normChat(it.chat) || normChat(it.sk) || normChat(cfg.chat), CC_PROJECT: it.dispatcher || projectOf(it.who, list) || '' };
   let r;
   if (to === 'todo') r = await run(cfg.boardBin, ['backlog', String(id), '--why', '用户在 z家看板拖回待办'], env);
   else if (to === 'paused') r = await run(cfg.boardBin, ['pause', String(id), '用户在 z家看板暂停'], env);
   else if (to === 'done') r = await run(cfg.boardBin, ['done', String(id), '0'], env);
   else if (to === 'doing') {
     if (!it.backlog && !it.paused) return { ok: true, message: `#${id} 已经在做` };
-    if (!it.where || !fs.existsSync(it.where)) return { ok: false, error: `#${id} 没有交接文件，派不出去；到聊天频道让主角色交活` };
-    const proj = projectOf(it.who, list);
+    let proj = projectOf(it.who, list);
+    if (who !== undefined && who !== '') {
+      proj = projectOf(who, list);
+      if (!proj) return { ok: false, error: '指给谁没选对' };
+    }
+    const ready = await ensureHandoffReady(cfg, it, proj);
+    if (!ready.ok) return ready;
     const args = ['--resume', String(id), '用户在 z家看板把它拖进在做，开工'];
-    if (proj && proj !== it.dispatcher) args.push('--project', proj);
-    r = await run(cfg.handoffBin, args, env);
+    if (proj) args.push('--project', proj);
+    r = await run(cfg.handoffBin, args, ready.env);
+    if (!r.ok && it.backlog && ready.createdNotes) {
+      await run(cfg.boardBin, ['backlog', String(id), '--why', it.backlog_why || 'z家看板开工失败退回待办'], ready.env);
+    }
   } else return { ok: false, error: '不认识的栏' };
   return r.ok ? { ok: true, message: lastLine(r.out) || '好了' } : { ok: false, error: lastLine(r.out) || '命令失败' };
 }
