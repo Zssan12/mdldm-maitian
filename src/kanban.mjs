@@ -22,6 +22,8 @@ export function kanbanConfig(config = {}, boardFile) {
   const k = (config.gateway || {}).kanban || {};
   const lead = k.leadDir || path.join(HOME, '.cc-connect-maomao', 'data', 'collaboration', 'runtime', 'lead');
   return {
+    // 桥的数据目录：交活脚本和桥命令行靠它找到是哪一个桥（桥自己调脚本时会设，z家在桥外调要自己传）；脚本装在 <数据目录>/collaboration/runtime/lead
+    dataDir: path.resolve(lead, '..', '..', '..'),
     boardDir: process.env.MAITIAN_KANBAN_BOARD_DIR || k.boardDir || path.dirname(boardFile),
     boardBin: process.env.MAITIAN_KANBAN_BOARD_BIN || k.boardBin || path.join(lead, 'board'),
     handoffBin: process.env.MAITIAN_KANBAN_HANDOFF_BIN || k.handoffBin || path.join(lead, 'ws-handoff'),
@@ -202,7 +204,7 @@ function makeNotesFile(cfg, prefix, title, bodyLines) {
 
 /** 补齐旧任务或 board add 任务缺的归属频道（chat）与交接文件（where），免得 ws-handoff --resume 拒收。 */
 async function ensureHandoffReady(cfg, it, fallbackProj) {
-  const baseEnv = { BOARD_DIR: cfg.boardDir, CC_PROJECT: it.dispatcher || fallbackProj || '' };
+  const baseEnv = { BOARD_DIR: cfg.boardDir, BOTHOUSE_DATA_DIR: cfg.dataDir, CC_PROJECT: it.dispatcher || fallbackProj || '' };
   let chat = normChat(it.chat);
   if (!chat) {
     const cands = [...new Set([normChat(it.sk), normChat(it.ch), normChat(cfg.chat)].filter(Boolean))];
@@ -250,7 +252,7 @@ export async function createTodo(cfg, { what, who, priority } = {}) {
     `用户在 z家看板新建待办（${new Date().toLocaleString('zh-CN', { hour12: false })}，优先级${pri}，指给${name}）：`,
     what,
   ]);
-  const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: cfg.chat, CC_PROJECT: project };
+  const env = { BOARD_DIR: cfg.boardDir, BOTHOUSE_DATA_DIR: cfg.dataDir, CC_SESSION_KEY: cfg.chat, CC_PROJECT: project };
   const add = await run(cfg.boardBin, ['add', fullWhat, notes, '待办（z家看板新建）', name, '--short', short], env);
   const id = add.ok && (add.out.match(/^#(\d+)\s*$/m) || [])[1];
   if (!id) { try { fs.unlinkSync(notes); } catch {} return { ok: false, error: `上板失败：${lastLine(add.out)}` }; }
@@ -270,7 +272,7 @@ export async function assignCard(cfg, { id, who } = {}) {
   if (!proj) return { ok: false, error: '指给谁没选对' };
   const member = list.find(m => m.project === proj);
   const chat = normChat(it.chat) || normChat(it.sk) || normChat(it.ch) || normChat(cfg.chat);
-  const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: chat, CC_PROJECT: it.dispatcher || proj };
+  const env = { BOARD_DIR: cfg.boardDir, BOTHOUSE_DATA_DIR: cfg.dataDir, CC_SESSION_KEY: chat, CC_PROJECT: it.dispatcher || proj };
 
   if (!it.backlog && !it.paused && it.ws) {
     const curProj = it.dispatcher || projectOf(it.who, list);
@@ -299,7 +301,7 @@ export async function moveCard(cfg, { id, to, who } = {}) {
   const it = cur.find(x => x.id === id);
   if (!it) return { ok: false, error: `任务板上没有 #${id}（可能刚收口）` };
   const list = members(cfg.teamFile);
-  const env = { BOARD_DIR: cfg.boardDir, CC_SESSION_KEY: normChat(it.chat) || normChat(it.sk) || normChat(cfg.chat), CC_PROJECT: it.dispatcher || projectOf(it.who, list) || '' };
+  const env = { BOARD_DIR: cfg.boardDir, BOTHOUSE_DATA_DIR: cfg.dataDir, CC_SESSION_KEY: normChat(it.chat) || normChat(it.sk) || normChat(cfg.chat), CC_PROJECT: it.dispatcher || projectOf(it.who, list) || '' };
   let r;
   if (to === 'todo') r = await run(cfg.boardBin, ['backlog', String(id), '--why', '用户在 z家看板拖回待办'], env);
   else if (to === 'paused') r = await run(cfg.boardBin, ['pause', String(id), '用户在 z家看板暂停'], env);

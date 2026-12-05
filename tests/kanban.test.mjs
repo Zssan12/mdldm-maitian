@@ -49,6 +49,7 @@ with log_file.open("a", encoding="utf-8") as fh:
     fh.write(json.dumps({"bin": "board", "argv": argv, "env": {
         "CC_SESSION_KEY": os.environ.get("CC_SESSION_KEY", ""),
         "CC_PROJECT": os.environ.get("CC_PROJECT", ""),
+        "BOTHOUSE_DATA_DIR": os.environ.get("BOTHOUSE_DATA_DIR", ""),
     }}, ensure_ascii=False) + "\\n")
 
 items = [json.loads(l) for l in board_file.read_text(encoding="utf-8").splitlines() if l.strip()] if board_file.exists() else []
@@ -105,6 +106,7 @@ with log_file.open("a", encoding="utf-8") as fh:
     fh.write(json.dumps({"bin": "ws-handoff", "argv": argv, "env": {
         "CC_SESSION_KEY": os.environ.get("CC_SESSION_KEY", ""),
         "CC_PROJECT": os.environ.get("CC_PROJECT", ""),
+        "BOTHOUSE_DATA_DIR": os.environ.get("BOTHOUSE_DATA_DIR", ""),
     }}, ensure_ascii=False) + "\\n")
 
 print("ws-handoff: 回执 /tmp/fake.err；本命令被打断也会在后台交完，没交成会在本频道补一句。看到最后一行「任务板 #N」才算交出", file=sys.stderr)
@@ -141,6 +143,7 @@ print(f"ws-handoff: #{nid} 交给 工作区27", file=sys.stderr)
       teamFile,
       chat: 'discord:1573941731982844045',
       notesDir,
+      dataDir: path.join(tmp, 'data'),
     },
   };
 }
@@ -195,6 +198,8 @@ test('缺 chat 字段的旧待办（#767 同型）点开工先补归属再 ws-ha
   assert.equal(calls[1].argv[3], 'discord:1563964848755314753');
   assert.ok(calls[2].argv.includes('--project'));
   assert.equal(calls[2].argv[calls[2].argv.indexOf('--project') + 1], 'gge');
+  // 在桥外调交活脚本要自己带上桥的数据目录，否则脚本和桥命令行找不到是哪一个桥
+  assert.ok(calls.every(c => c.env.BOTHOUSE_DATA_DIR === fx.cfg.dataDir));
 
   const k = loadKanban(fx.cfg);
   assert.equal(k.columns.todo.length, 0);
@@ -355,4 +360,11 @@ test('HTTP 接口 /api/kanban 与 /api/kanban/assign 与 /api/kanban/move 端到
   assert.equal(moveRes.status, 200);
   const moveJson = await moveRes.json();
   assert.equal(moveJson.ok, true);
+});
+
+test('kanbanConfig 由交活脚本目录推出桥的数据目录', async () => {
+  const { kanbanConfig } = await import('../src/kanban.mjs');
+  const dataDir = path.join(os.tmpdir(), 'mt-kanban-data');
+  const cfg = kanbanConfig({ gateway: { kanban: { leadDir: path.join(dataDir, 'collaboration', 'runtime', 'lead') } } }, path.join(dataDir, 'team', 'board.jsonl'));
+  assert.equal(cfg.dataDir, dataDir);
 });
