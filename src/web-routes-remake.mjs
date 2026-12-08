@@ -258,6 +258,16 @@ export async function handleRemakeRoutes(req, res, u, ctx) {
         R.start(Number(a.id), ['--redo', a.stage]); send(res, 200, { ok: true }); return true;
       }
       if (a.action === 'confirm') { R.confirmPublish(Number(a.id)); send(res, 200, { ok: true }); return true; }
+      if (a.action === 'mark') {
+        const task = R.markTask(Number(a.id), { status: a.status ?? '', note: a.note ?? '', by: a.by || '用户' });
+        send(res, 200, { ok: true, task });
+        return true;
+      }
+      if (a.action === 'mark_batch') {
+        const out = R.markTasksBatch(a.ids, { status: a.status ?? '', note: a.note ?? '', by: a.by || '用户' });
+        send(res, 200, out);
+        return true;
+      }
       if (a.action === 'group') { const g = R.setGroup(Number(a.id), a.group ?? ''); send(res, 200, { ok: true, group: g?.id || null }); return true; }
     } catch (e) { send(res, 400, { error: e.message }); return true; }
     send(res, 400, { error: '不支持的操作' });

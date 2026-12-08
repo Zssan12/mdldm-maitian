@@ -64,6 +64,13 @@ const MAX_SHORT_REDIRECTS = 5;
 const MAX_ASSIGNMENTS = 8;
 // 来源：读取 board.jsonl 末尾约 128 KiB 即可拿到近期记录里的 Discord guildId
 const GUILD_SCAN_BYTES = 128 * 1024;
+// 来源：自动识别已发布标题时，至少 4 个有效字符才做精确标题匹配，防止短词误判
+const MIN_AUTO_TITLE_MATCH_LEN = 4;
+// 来源：手动完成标识支持空（清除回自动）、done（已完成）、published（已发布）、active（手动恢复待处理）
+export const MANUAL_COMPLETION_STATUSES = new Set(['', 'done', 'published', 'active']);
+// 来源：常用发布/展示笔记与链接最大长度限制，避免脏长文本撑爆卡片
+const MAX_MANUAL_NOTE_LEN = 300;
+const MAX_MANUAL_BY_LEN = 60;
 const LAST_DEFAULTS_META_KEY = 'remake:lastDefaults';
 
 // 来源：本机 bothouse 已注册角色清单（/api/v1/roles 实测）；配色遵照用户 11-29 21:17 偏好（暖橙/钴蓝/青绿，不用紫色）
@@ -501,6 +508,10 @@ function migrateAutoremakeTasksSchema() {
   }
 }
 migrateAutoremakeTasksSchema();
+const autoremakeTaskCols = new Set(db.prepare("PRAGMA table_info('autoremake_tasks')").all().map(c => c.name));
+for (const [col, type] of [['manual_status', 'TEXT'], ['manual_at', 'TEXT'], ['manual_note', 'TEXT'], ['manual_by', 'TEXT']]) {
+  if (!autoremakeTaskCols.has(col)) db.exec(`ALTER TABLE autoremake_tasks ADD COLUMN ${col} ${type}`);
+}
 if (process.env.MAITIAN_NO_RESET_RUNNING !== '1') {
   db.prepare(`UPDATE autoremake_tasks SET state='failed', detail='z家 重启打断了，点「继续跑」接着跑' WHERE state='running'`).run();
 }
@@ -1717,6 +1728,46 @@ export function confirmPublish(id, by = 'z家', deps = {}) {
   return start(row.id, [], deps);
 }
 
+// 手动标记/取消复刻任务的完成或已发布标识：写库持久化，不覆盖流水线 state.json
+export function markTask(id, { status = '', note = '', by = '用户' } = {}) {
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  const cleanStatus = String(status ?? '').trim();
+  if (!MANUAL_COMPLETION_STATUSES.has(cleanStatus)) throw new Error('无效的完成标识状态：' + cleanStatus);
+  const cleanNote = String(note ?? '').trim().slice(0, MAX_MANUAL_NOTE_LEN);
+  const cleanBy = String(by ?? '用户').trim().slice(0, MAX_MANUAL_BY_LEN) || '用户';
+  const ts = cleanStatus ? nowIso() : null;
+  db.prepare('UPDATE autoremake_tasks SET manual_status=?, manual_at=?, manual_note=?, manual_by=?, updated_at=? WHERE id=?')
+    .run(cleanStatus || null, ts, cleanStatus ? cleanNote : null, cleanStatus ? cleanBy : null, nowIso(), row.id);
+  return view(getRow(row.id));
+}
+
+export function markTasksBatch(ids = [], { status = '', note = '', by = '用户' } = {}) {
+  if (!Array.isArray(ids)) throw new Error('任务列表格式不对');
+  const cleanIds = [...new Set(ids.map(x => Number(x)).filter(x => Number.isInteger(x) && x > 0))];
+  if (!cleanIds.length) throw new Error('请先选择至少一条复刻任务');
+  const cleanStatus = String(status ?? '').trim();
+  if (!MANUAL_COMPLETION_STATUSES.has(cleanStatus)) throw new Error('无效的完成标识状态：' + cleanStatus);
+  const cleanNote = String(note ?? '').trim().slice(0, MAX_MANUAL_NOTE_LEN);
+  const cleanBy = String(by ?? '用户').trim().slice(0, MAX_MANUAL_BY_LEN) || '用户';
+  const ts = cleanStatus ? nowIso() : null;
+  const updTs = nowIso();
+  const stmt = db.prepare('UPDATE autoremake_tasks SET manual_status=?, manual_at=?, manual_note=?, manual_by=?, updated_at=? WHERE id=?');
+  const updatedIds = [];
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const tid of cleanIds) {
+      const info = stmt.run(cleanStatus || null, ts, cleanStatus ? cleanNote : null, cleanStatus ? cleanBy : null, updTs, tid);
+      if (info.changes > 0) updatedIds.push(tid);
+    }
+    db.exec('COMMIT');
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch {}
+    throw e;
+  }
+  return { ok: true, count: updatedIds.length, updatedIds, status: cleanStatus };
+}
+
 // 每个分组这条片会发到哪几个号：照 groups.mjs applyGroupToPlatforms 的规则，号在账号表里关了的平台不发
 function groupTargetsDetailed() {
   const names = new Map(getTargets(config).map(t => [t.id, t.nickname && !t.name.includes(t.nickname) ? `${t.name}（${t.nickname}）` : t.name]));
@@ -2083,7 +2134,163 @@ export function taskFile(id, f, refId = '') {
   return file && fs.existsSync(file) ? { file, type: spec[1] } : null;
 }
 const fileOf = (row, f) => resolveOutputFile(projOf(row), f);
-function view(row, liveRoles = rolesCache.map) {
+
+function normalizeMatchTitle(raw = '') {
+  return String(raw || '')
+    .replace(/#[^\s#]+/g, '')
+    .replace(/@[^\s@]+/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '')
+    .toLowerCase();
+}
+
+function readActiveAccountVideos() {
+  try {
+    return db.prepare('SELECT platform, id, title, url, published_at, views FROM account_videos WHERE active=1').all();
+  } catch {
+    return [];
+  }
+}
+
+function resolveGroupPlatformIds(groupId) {
+  if (!groupId) return null;
+  try {
+    const grp = activeGroups(config).find(g => g.id === groupId);
+    if (!grp) return null;
+    const disabled = new Set(grp.disabledPlatforms || []);
+    const ids = new Set();
+    for (const [plat, acct] of Object.entries(grp.accounts || {})) {
+      if (!acct || disabled.has(plat)) continue;
+      ids.add(acct === 'default' ? plat : `${plat}@${acct}`);
+    }
+    return ids.size ? ids : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveTaskCompletion({ row, proj, pub, log, fb, accountVideos = [], titleCounts = null }) {
+  let autoPublished = null;
+  // 1) 已登记进 z家 发布队列且任意平台真实变为 published
+  if (log?.episode_id) {
+    try {
+      const epTasks = db.prepare('SELECT platform, state, url, published_at, published_title FROM tasks WHERE episode_id=?').all(log.episode_id);
+      const hit = epTasks.find(t => t.state === 'published');
+      if (hit) {
+        autoPublished = {
+          source: 'auto_episode',
+          platform: hit.platform,
+          title: hit.published_title || '',
+          url: hit.url || '',
+          publishedAt: hit.published_at || '',
+          views: null,
+        };
+      }
+    } catch {}
+  }
+  // 2) publish_log.json entries 或 project.publish 显式记录已发布
+  if (!autoPublished) {
+    const entryHit = Array.isArray(log?.entries)
+      ? log.entries.find(e => e && (e.state === 'published' || e.status === 'published' || /^https?:\/\//i.test(e.url || '')))
+      : null;
+    if (entryHit || proj?.publish?.published === true || proj?.publish?.published_at) {
+      autoPublished = {
+        source: 'auto_publish_log',
+        platform: entryHit?.platform || '',
+        title: entryHit?.title || '',
+        url: entryHit?.url || proj?.publish?.published_url || '',
+        publishedAt: entryHit?.published_at || proj?.publish?.published_at || '',
+        views: null,
+      };
+    }
+  }
+  // 3) 对照 account_videos（严格精确 URL 或唯一规范化标题匹配，避免多版本/短标题误判）
+  if (!autoPublished && accountVideos.length) {
+    const knownUrls = new Set([
+      proj?.publish?.published_url,
+      proj?.outputs?.published_url,
+      ...(Array.isArray(log?.entries) ? log.entries.map(e => e?.url) : []),
+    ].filter(u => /^https?:\/\//i.test(String(u || ''))).map(u => String(u).trim()));
+    if (knownUrls.size) {
+      const hit = accountVideos.find(v => knownUrls.has(String(v.url || '').trim()));
+      if (hit) {
+        autoPublished = {
+          source: 'auto_account_video',
+          platform: hit.platform,
+          title: hit.title,
+          url: hit.url,
+          publishedAt: hit.published_at || '',
+          views: hit.views ?? null,
+        };
+      }
+    }
+  }
+  if (!autoPublished && accountVideos.length) {
+    const groupPlatIds = resolveGroupPlatformIds(proj?.publish?.group || '');
+    const createdMs = Date.parse(row.created_at || '');
+    const copyCandidates = Object.entries(pub?.copy || {})
+      .map(([plat, c]) => ({ plat, norm: normalizeMatchTitle(c?.title || '') }))
+      .filter(x => x.norm.length >= MIN_AUTO_TITLE_MATCH_LEN);
+    const rawTitleNorm = normalizeMatchTitle(proj?.publish?.title || proj?.title || row.title || '');
+    const uniqueTitleOk = rawTitleNorm.length >= MIN_AUTO_TITLE_MATCH_LEN && (!titleCounts || (titleCounts.get(rawTitleNorm) || 0) <= 1);
+    for (const v of accountVideos) {
+      if (groupPlatIds && !groupPlatIds.has(v.platform)) continue;
+      const pubMs = Date.parse(v.published_at || '');
+      if (Number.isFinite(createdMs) && Number.isFinite(pubMs) && pubMs < createdMs - DAY_MS) continue;
+      const vNorm = normalizeMatchTitle(v.title || '');
+      if (vNorm.length < MIN_AUTO_TITLE_MATCH_LEN) continue;
+      const vBasePlat = String(v.platform || '').split('@')[0];
+      const hitCopy = copyCandidates.some(c => (!c.plat || c.plat === vBasePlat) && c.norm === vNorm);
+      const hitUniqueTitle = uniqueTitleOk && vNorm === rawTitleNorm;
+      if (hitCopy || hitUniqueTitle) {
+        autoPublished = {
+          source: 'auto_account_video',
+          platform: v.platform,
+          title: v.title,
+          url: v.url,
+          publishedAt: v.published_at || '',
+          views: v.views ?? null,
+        };
+        break;
+      }
+    }
+  }
+  const autoDone = row.state === 'done' || Boolean(fb?.days && Object.keys(fb.days).length > 0);
+  const manualStatus = MANUAL_COMPLETION_STATUSES.has(row.manual_status || '') ? (row.manual_status || '') : '';
+  const autoStatus = autoPublished ? 'published' : (autoDone ? 'done' : '');
+  let status = 'active';
+  let source = 'none';
+  if (manualStatus === 'published' || manualStatus === 'done') {
+    status = manualStatus;
+    source = 'manual';
+  } else if (manualStatus === 'active') {
+    status = 'active';
+    source = 'manual';
+  } else if (autoPublished) {
+    status = 'published';
+    source = autoPublished.source;
+  } else if (autoDone) {
+    status = 'done';
+    source = 'auto_pipeline';
+  }
+  return {
+    status,
+    source,
+    manualStatus,
+    autoStatus,
+    markedAt: manualStatus ? (row.manual_at || '') : (autoPublished?.publishedAt || ''),
+    note: row.manual_note || '',
+    by: row.manual_by || '',
+    matchedVideo: autoPublished ? {
+      platform: autoPublished.platform || '',
+      title: autoPublished.title || '',
+      url: autoPublished.url || '',
+      views: autoPublished.views ?? null,
+    } : null,
+    isCompleted: status === 'done' || status === 'published',
+  };
+}
+
+function view(row, liveRoles = rolesCache.map, ctxCache = null) {
   const proj = projOf(row), art = artOf(row), st = readJ(path.join(art, 'state.json'), {}).stages || {};
   const qa = readJ(path.join(art, 'qa_report.json')), plan = readJ(path.join(art, 'production_plan.json'));
   const pub = readJ(path.join(art, 'publish_plan.json')), log = readJ(path.join(art, 'publish_log.json')), fb = readJ(path.join(art, 'feedback_report.json'));
@@ -2159,7 +2366,10 @@ function view(row, liveRoles = rolesCache.map) {
     hasFaceRef: !!proj.character.face_ref,
     hasTurnaround: !!proj.character.turnaround,
   } : null;
+  const accountVideos = ctxCache?.accountVideos ?? readActiveAccountVideos();
+  const completion = resolveTaskCompletion({ row, proj, pub, log, fb, accountVideos, titleCounts: ctxCache?.titleCounts || null });
   return { ...row, running: runningNow,
+    completion,
     projectName,
     versionLabel,
     versionNote,
@@ -2192,8 +2402,17 @@ function view(row, liveRoles = rolesCache.map) {
 }
 export function tasksView(liveRoles = rolesCache.map) {
   const details = groupTargetsDetailed();
+  const rows = db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all();
+  const accountVideos = readActiveAccountVideos();
+  const titleCounts = new Map();
+  for (const r of rows) {
+    const pj = projOf(r);
+    const norm = normalizeMatchTitle(pj?.publish?.title || pj?.title || r.title || '');
+    if (norm) titleCounts.set(norm, (titleCounts.get(norm) || 0) + 1);
+  }
+  const ctxCache = { accountVideos, titleCounts };
   return {
-    tasks: db.prepare('SELECT * FROM autoremake_tasks ORDER BY id DESC').all().map(r => view(r, liveRoles)),
+    tasks: rows.map(r => view(r, liveRoles, ctxCache)),
     stages: STAGES,
     groups: details.map(({ id, name, targets }) => ({ id, name, targets })),
     groupDetails: details,

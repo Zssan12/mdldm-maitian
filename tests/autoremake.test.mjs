@@ -839,3 +839,114 @@ test('默认复刻频道切到 #复刻（discord:1577623734288650250）：未传
   assert.ok(cliCalls.some(c => c.args[0] === 'send' && c.args[c.args.indexOf('-s') + 1] === 'discord:1575406014088347759'));
   assert.equal(R.readRemakeDefaults(remakeCfg).reportSession, 'discord:1575406014088347759');
 });
+
+test('手动完成/已发布标识、批量标记、重同步保留以及自动识别已发布（发布队列与账号作品匹配）', async () => {
+  const { db, setTask, upsertEpisode } = await import('../src/db.mjs');
+  const { saveAccountVideos } = await import('../src/account-traffic.mjs');
+
+  const t1 = R.createTask({ url: 'https://v.douyin.com/mark-manual-1/', title: '手动标记验证作品甲', group: 'g1' }, { noRun: true });
+  const t2 = R.createTask({ url: 'https://v.douyin.com/mark-manual-2/', title: '手动标记验证作品乙', group: 'g1' }, { noRun: true });
+  const t3 = R.createTask({ url: 'https://v.douyin.com/auto-pub-ep-3/', title: '发布队列自动识别作品丙', group: 'g1' }, { noRun: true });
+  const t4 = R.createTask({ url: 'https://v.douyin.com/auto-pub-acct-4/', title: '账号作品匹配识别作品丁', group: 'g1' }, { noRun: true });
+  const t5 = R.createTask({ url: 'https://v.douyin.com/short-no-match-5/', title: '短标', group: 'g1' }, { noRun: true });
+
+  // 1) 初始均处于未完成 active
+  let viewList = R.tasksView().tasks;
+  for (const id of [t1.id, t2.id, t3.id, t4.id, t5.id]) {
+    const item = viewList.find(x => x.id === id);
+    assert.equal(item.completion.status, 'active');
+    assert.equal(item.completion.isCompleted, false);
+  }
+
+  // 2) 手动单条标为 done / published，再取消恢复，且 adoptTask 重同步不覆盖手动标识
+  const mDone = R.markTask(t1.id, { status: 'done', note: '剪完已收起', by: '测试用户' });
+  assert.equal(mDone.completion.status, 'done');
+  assert.equal(mDone.completion.source, 'manual');
+  assert.equal(mDone.completion.isCompleted, true);
+  assert.equal(mDone.completion.note, '剪完已收起');
+
+  R.adoptTask(t1.project, { title: '手动标记验证作品甲（重同步）' });
+  const afterAdopt = R.tasksView().tasks.find(x => x.id === t1.id);
+  assert.equal(afterAdopt.completion.status, 'done');
+  assert.equal(afterAdopt.completion.source, 'manual');
+
+  const mPub = R.markTask(t1.id, { status: 'published' });
+  assert.equal(mPub.completion.status, 'published');
+  assert.equal(mPub.completion.isCompleted, true);
+
+  assert.throws(() => R.markTask(t1.id, { status: 'invalid_state' }), /无效的完成标识状态/);
+  assert.throws(() => R.markTask(999999, { status: 'done' }), /没有这条复刻任务/);
+
+  // 3) 批量标记与恢复待处理
+  const batchRes = R.markTasksBatch([t1.id, t2.id], { status: 'published' });
+  assert.equal(batchRes.ok, true);
+  assert.equal(batchRes.count, 2);
+  viewList = R.tasksView().tasks;
+  assert.equal(viewList.find(x => x.id === t1.id).completion.status, 'published');
+  assert.equal(viewList.find(x => x.id === t2.id).completion.status, 'published');
+
+  R.markTasksBatch([t1.id], { status: '' });
+  assert.equal(R.tasksView().tasks.find(x => x.id === t1.id).completion.status, 'active');
+
+  // 4) 自动识别：publish_log.json 关联到 tasks 表 state='published'
+  const t3Proj = JSON.parse(fs.readFileSync(t3.project, 'utf8'));
+  const epId = 'ep-auto-remake-3';
+  upsertEpisode({ id: epId, name: '队列自动识别测试', dir: t3Proj.workdir });
+  setTask(epId, 'douyin', 'published', '已发', { url: 'https://www.douyin.com/video/99887766', publishedAt: '2026-12-08T01:00:00.000Z', publishedTitle: '发布队列自动识别作品丙' });
+  fs.mkdirSync(path.join(t3Proj.workdir, 'artifacts'), { recursive: true });
+  fs.writeFileSync(path.join(t3Proj.workdir, 'artifacts', 'publish_log.json'), JSON.stringify({ episode_id: epId }));
+
+  const v3 = R.tasksView().tasks.find(x => x.id === t3.id);
+  assert.equal(v3.completion.status, 'published');
+  assert.equal(v3.completion.source, 'auto_episode');
+  assert.equal(v3.completion.matchedVideo.url, 'https://www.douyin.com/video/99887766');
+
+  // 手动覆盖为 active 可从自动已发布退回待处理；清空覆盖则恢复自动识别
+  R.markTask(t3.id, { status: 'active' });
+  assert.equal(R.tasksView().tasks.find(x => x.id === t3.id).completion.status, 'active');
+  assert.equal(R.tasksView().tasks.find(x => x.id === t3.id).completion.isCompleted, false);
+  R.markTask(t3.id, { status: '' });
+  assert.equal(R.tasksView().tasks.find(x => x.id === t3.id).completion.status, 'published');
+
+  // 5) 自动识别：account_videos 匹配 publish_plan 文案标题（同时短标题「短标」不被误匹配）
+  const t4Proj = JSON.parse(fs.readFileSync(t4.project, 'utf8'));
+  fs.mkdirSync(path.join(t4Proj.workdir, 'artifacts'), { recursive: true });
+  fs.writeFileSync(path.join(t4Proj.workdir, 'artifacts', 'publish_plan.json'), JSON.stringify({
+    final_sha: 'sha-t4',
+    copy: { douyin: { title: '今天这只小黑猫也太粘人了吧', body: '正文', topics: ['黑猫'] } },
+  }));
+  saveAccountVideos(db, 'douyin', [
+    {
+      id: '771999111222',
+      title: '今天这只小黑猫也太粘人了吧 #黑猫 #日常',
+      url: 'https://www.douyin.com/video/771999111222',
+      publishedAt: new Date().toISOString(),
+      views: 1580,
+      likes: 66,
+      comments: 3,
+      favorites: 9,
+      shares: 2,
+    },
+    {
+      id: '771999111333',
+      title: '短标',
+      url: 'https://www.douyin.com/video/771999111333',
+      publishedAt: new Date().toISOString(),
+      views: 12,
+      likes: 0,
+      comments: 0,
+      favorites: 0,
+      shares: 0,
+    },
+  ]);
+
+  viewList = R.tasksView().tasks;
+  const v4 = viewList.find(x => x.id === t4.id);
+  assert.equal(v4.completion.status, 'published');
+  assert.equal(v4.completion.source, 'auto_account_video');
+  assert.equal(v4.completion.matchedVideo.views, 1580);
+
+  const v5 = viewList.find(x => x.id === t5.id);
+  assert.equal(v5.completion.status, 'active');
+  assert.equal(v5.completion.isCompleted, false);
+});
