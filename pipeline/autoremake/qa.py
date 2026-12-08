@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import statistics
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
@@ -21,17 +20,24 @@ from PIL import Image, ImageDraw, ImageFont
 from . import analyze as A
 from . import produce
 from .core import REA, Project, file_sha, read_json, sha, write_json
+from .formula import audit_formula, summary_lines
 from .plan import shot_spec_hash
 
 # 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v2：人脸缩到长边 320 检、合成镜量 Muse 原片那段
+# v7：鱼眼大口表情下 SFace 直接对定稿脸会偏低，身份判定补一条「定稿脸→首帧→取用段」链：首帧像定稿脸且取用段像首帧也算同一人；
+# v6：身份优先量实际取用的那段，检不到脸才退回整条（v4 的「一条片里是同一个人」在 v3 长片身份漂移后不成立）；
 # v5：加动作尺（手在脸边）；v4 身份量整条 Muse 片；v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
-SCORE_VER = 'hands-at-face-v5'
+SCORE_VER = 'hands-at-face-v7'
 
 # 来源：记忆 muse-neutral-face-lock 第 5 步「全程 2fps 抽脸部帧」核脸
 ID_FPS = 2
 
 NAMES = {'smile': '笑', 'pucker': '嘟嘴', 'jaw': '张嘴'}
 REUSE_KF = {'expr', 'pose_hands'}  # 这几种原因首帧没错，沿用首帧只重出视频
+# 来源：final 模式默认每镜重抽上限（沿用 blackcat-1129.json qa.max_rerolls = 2）
+DEFAULT_FINAL_MAX_REROLLS = 2
+# 来源：preview 模式默认免重抽（首帧和视频各只跑 1 轮，守则 2026-12-01「先出初版方向粗剪」）
+DEFAULT_PREVIEW_MAX_REROLLS = 0
 # 来源：沿用 r3 score_blackcat_v6.py 的 CELL=180、FONT_SIZE=15
 CELL, FONT_SIZE = 180, 15
 # 来源：直边判定（calib_composite.json 实测）：一条边 ≥ 画面短边 6%、被同一块填满 ≥ 90% 算直边；原片 17 镜逐帧量应为 0
@@ -74,31 +80,56 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
         # 人是不是同一个、表情做没做到是 Muse 出的人决定的；摆得对不对归合成尺和构图分管
         ff = fr  # 量表情的帧；合成尺下面仍量成片镜头 fr
         idf = fr  # 量是不是同一个人的帧
+        embs = None
         if shot['route'] == 'muse_cutout_composite' and cand.get('raw') and cand.get('window') is not None:
             ff = A.frames(Path(cand['raw']), cand['window'], shot['dur'])
-            # 身份量整条 Muse 片：用到的那段常是贴脸鱼眼大特写（s10 c12/c13 那段脸歪着占满画面、YuNet 0/7 检不到，
-            # 同一条片开头 6/7 检得到）；一条片里是同一个人，量全程才知道像不像
-            idf = A.frames(Path(cand['raw']), 0, A.ffprobe_duration(Path(cand['raw'])), fps=ID_FPS)
-        embs = [A.face_embed(f) for f in idf]
+            # 身份优先量实际取用的那段：Muse 10 秒片后半会身份漂移，没用到的漂移不算这镜不像；
+            # 这段一张脸也检不到时才退回整条（s10 c12/c13 贴脸鱼眼大特写 YuNet 0/7，同一条片开头 6/7 检得到）
+            win_embs = [A.face_embed(f) for f in ff]
+            if any(e is not None for e in win_embs):
+                idf = ff
+                embs = win_embs
+            else:
+                idf = A.frames(Path(cand['raw']), 0, A.ffprobe_duration(Path(cand['raw'])), fps=ID_FPS)
+        if embs is None:
+            embs = [A.face_embed(f) for f in idf]
         cos = [A.face_cos(ref_emb, e) for e in embs if e is not None]
         res['face_cos'] = round(statistics.median(cos), 3) if cos else None
         res['face_frames'] = f'{len(cos)}/{len(idf)}'
+        kf_cos = self_cos = None
+        if cand.get('kf') and Path(cand['kf']).is_file():
+            kf_emb = A.image_embed(Path(cand['kf']))
+            if kf_emb is not None:
+                kf_cos = A.face_cos(ref_emb, kf_emb)
+                scos = [A.face_cos(kf_emb, e) for e in embs if e is not None]
+                self_cos = round(statistics.median(scos), 3) if scos else None
+                res['kf_face_cos'] = round(kf_cos, 3)
+                res['self_face_cos'] = self_cos
         target = shot.get('expr_target')
         got = A.peaks(A.expr_series(ff))
         res['expr_peaks'] = got
         res['expr_diff'] = A.peak_diff(got, target)
-        if res['face_cos'] is None:
+        direct_ok = res['face_cos'] is not None and res['face_cos'] >= q['face_min']
+        # 直接对定稿脸在鱼眼大口特写里偏低（v3 s06 取用段 0.34、同段对首帧 0.707、首帧对定稿脸 0.488）；
+        # 首帧已像定稿脸、取用段又保持像首帧时，身份链不断，按同一人计
+        chain_ok = kf_cos is not None and kf_cos >= q['face_min'] and self_cos is not None and self_cos >= q['face_min']
+        if res['face_cos'] is None and self_cos is None:
             res['reasons'].append('face_missing')
-        elif res['face_cos'] < q['face_min']:
+        elif not (direct_ok or chain_ok):
             res['reasons'].append('face_low')
         if res['expr_diff'] and max(res['expr_diff'].values()) >= q['expr_diff_max']:
             res['reasons'].append('expr')
     elif shot['has_person']:
         res['face_cos'], res['face_frames'] = None, '不量（原片这镜没有正脸）'
-    # 合成尺：成片对原片同一时刻逐帧量（第一期质检量不到方块底、碎块、半截猫，r2 起加）
-    o = A.frames(Path(bd['source']['video']), shot['start'], shot['dur'], (fr.shape[2], fr.shape[1]))
-    n = min(len(o), len(fr))
-    res['composite'] = composite_check(o[:n], fr[:n])
+    # 合成尺：成片对原片同一时刻逐帧量（第一期质检量不到方块底、碎块、半截猫，r2 起加）。
+    # 它按白底前景/贴纸模型量，只适用于抠像合成和纯贴纸镜；真实室内场景本身就有门框、阴影和深色背景，
+    # muse_full 整镜路线直接量会把真实门框误判成直边/碎块。
+    if shot['route'] in ('muse_cutout_composite', 'graphics'):
+        o = A.frames(Path(bd['source']['video']), shot['start'], shot['dur'], (fr.shape[2], fr.shape[1]))
+        n = min(len(o), len(fr))
+        res['composite'] = composite_check(o[:n], fr[:n])
+    else:
+        res['composite'] = '不量（整镜实拍路线，白底合成尺不适用）'
     if shot['has_person']:
         # 动作尺：原片这镜过半帧检得到人才量；成片在脸边的手比原片少就不过（多了不算，原片会漏检手）
         want = A.hands_level(A.orig_hands(Path(bd['source']['video']), shot['start'], shot['dur']))
@@ -106,7 +137,8 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
         res['hands'] = {'orig': want, 'out': got}
         if want and (got or 0) < want:
             res['reasons'].append('pose_hands')
-    res['reasons'] += composite_reasons(res['composite'], q)
+    if isinstance(res['composite'], dict):
+        res['reasons'] += composite_reasons(res['composite'], q)
     res['composition'] = composition(p, orig_segment(p, bd, shot), clip, f'{sid}_{cand["id"]}')
     if res['composition'] is not None and res['composition'] < q['composition_review']:
         res['review'].append('composition_low')
@@ -200,30 +232,71 @@ def fix_note(shot: dict, s: dict, limit: float) -> str:
     return '；'.join(notes)
 
 
-def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -> dict:
+def effective_max_rerolls(p: Project, mode: str | None = None) -> int:
+    eff_mode = mode or p.delivery_mode
+    qa_cfg = p.cfg.get('qa') or {}
+    if eff_mode == 'preview':
+        return int(qa_cfg.get('preview_max_rerolls', DEFAULT_PREVIEW_MAX_REROLLS))
+    return int(qa_cfg.get('max_rerolls', DEFAULT_FINAL_MAX_REROLLS))
+
+
+def gate_failures(p: Project, report: dict | None = None) -> list[str]:
+    """返回不可入终版/高清/发布的镜头列表（needs_human、回退旧候选或无可用候选）。"""
+    rep = report if report is not None else read_json(p.a('qa_report.json'))
+    if not rep:
+        return []
+    return [sid for sid, r in (rep.get('shots') or {}).items()
+            if r.get('verdict') != 'pass' or r.get('fallback') or not r.get('adopted')]
+
+
+def _score_into(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb, rec: dict) -> None:
+    old = rec['scores'].get(cand['id'], {})
+    if cand.get('status') == 'ok' and (old.get('clip_sha') != file_sha(Path(cand['clip'])) or old.get('ver') != SCORE_VER):
+        rec['scores'][cand['id']] = score(p, bd, plan, sid, cand, ref_emb)
+        rec['scores'][cand['id']].update(clip_sha=file_sha(Path(cand['clip'])), ver=SCORE_VER)
+        p.event('qa.score', shot=sid, cand=cand['id'], **rec['scores'][cand['id']])
+
+
+def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict, *,
+            mode: str | None = None) -> dict:
+    eff_mode = mode or p.delivery_mode
     shot = plan['shots'][sid]
     spec = shot_spec_hash(plan, sid)
     rec = report['shots'].get(sid) or {}
     if rec.get('spec_hash') != spec:
         rec = {'spec_hash': spec, 'scores': {}, 'rerolls': []}
-    max_rr = p.cfg['qa']['max_rerolls']
+    max_rr = effective_max_rerolls(p, eff_mode)
     while True:
         cands = produce.current(p, plan, sid)
         for c in cands:
             # 没打过分、或镜头文件变了（合成方法升级后重做过）就重新打分
-            old = rec['scores'].get(c['id'], {})
-            if c['status'] == 'ok' and (old.get('clip_sha') != file_sha(Path(c['clip'])) or old.get('ver') != SCORE_VER):
-                rec['scores'][c['id']] = score(p, bd, plan, sid, c, ref_emb)
-                rec['scores'][c['id']].update(clip_sha=file_sha(Path(c['clip'])), ver=SCORE_VER)
-                p.event('qa.score', shot=sid, cand=c['id'], **rec['scores'][c['id']])
+            _score_into(p, bd, plan, sid, c, ref_emb, rec)
         scored = [(c, rec['scores'][c['id']]) for c in cands if c['id'] in rec['scores']]
         best = min(scored, key=lambda x: rank(x[1])) if scored else None
         if best and best[1]['pass']:
-            rec.update(adopted=best[0]['id'], verdict='pass')
+            rec.update(adopted=best[0]['id'], verdict='pass', fallback=False)
+            rec.pop('fallback_spec', None)
             break
         if len(rec['rerolls']) >= max_rr:
-            rec.update(adopted=best[0]['id'] if best else None, verdict='needs_human')
-            p.decide('qa', 'needs_human', f'{sid} 重抽 {max_rr} 次仍不过，挂人工', shot=sid,
+            if best is None and eff_mode == 'preview':
+                fb = produce.fallback_candidate(p, plan, sid)
+                if fb is not None:
+                    _score_into(p, bd, plan, sid, fb, ref_emb, rec)
+                    sc = rec['scores'].get(fb['id'], {})
+                    if fb.get('spec_hash') != spec and 'fallback_prev_spec' not in sc.setdefault('review', []):
+                        sc['review'].append('fallback_prev_spec')
+                    rec.update(adopted=fb['id'], verdict='needs_human', fallback=True,
+                               fallback_spec=fb.get('spec_hash'))
+                    p.decide('qa', 'preview_fallback',
+                             f"{sid} 无当前规格合格候选，preview 自动回退已有候选 {fb['id']} 放行标红",
+                             shot=sid, fallback=fb['id'], fallback_spec=fb.get('spec_hash'))
+                    break
+            rec.update(adopted=best[0]['id'] if best else None, verdict='needs_human', fallback=False)
+            rec.pop('fallback_spec', None)
+            why_msg = (f'{sid} preview 仅跑 1 轮未过（放行标红，待确认后精修）'
+                       if eff_mode == 'preview' and max_rr == 0
+                       else f'{sid} 重抽 {max_rr} 次仍不过，挂人工')
+            p.decide('qa', 'needs_human', why_msg, shot=sid, mode=eff_mode,
                      reasons=best[1]['reasons'] if best else ['no_candidate'])
             break
         # 分原因重抽（r3 §三）
@@ -232,9 +305,10 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict) -
         reuse, note = None, ''
         if last and set(reasons) <= REUSE_KF and last[0].get('kf'):
             reuse, note = Path(last[0]['kf']), fix_note(shot, last[1], p.cfg['qa']['expr_diff_max'])
-        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
         p.decide('qa', 'reroll', '、'.join(reasons), shot=sid, note=note, reuse_kf=bool(reuse))
-        produce.generate(p, plan, sid, note=note, reuse_kf=reuse)
+        produce.generate(p, plan, sid, note=note, reuse_kf=reuse, mode=eff_mode)
+        # 只有这次重抽真的跑完了才占重抽次数；Muse/浏览器/网络这类基础设施异常会在 generate 里直接抛出，不能算镜头质量重抽
+        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
     return rec
 
 
@@ -248,9 +322,10 @@ def sheet(p: Project, bd: dict, plan: dict, report: dict) -> Path:
             fnt = ImageFont.truetype(f, FONT_SIZE)
             break
     rows = []
+    rep_mode = report.get('mode') or p.delivery_mode
     for sid, sh in plan['shots'].items():
         r = report['shots'].get(sid, {})
-        cand = next((c for c in produce.current(p, plan, sid) if c['id'] == r.get('adopted')), None)
+        cand = produce.get_candidate(p, plan, sid, r.get('adopted'))
         mid = (sh['start'] + sh['end']) / 2
         o = A.frames(Path(bd['source']['video']), mid, 0.05, (w, h))[:1]
         n = A.frames(Path(cand['clip']), sh['dur'] / 2, 0.05, (w, h))[:1] if cand else []
@@ -262,46 +337,71 @@ def sheet(p: Project, bd: dict, plan: dict, report: dict) -> Path:
         s = r.get('scores', {}).get(r.get('adopted'), {})
         d = ImageDraw.Draw(img)
         ed = s.get('expr_diff') or {}
+        flagged = r.get('verdict') != 'pass' or bool(r.get('fallback'))
+        tags = []
+        if r.get('fallback'):
+            tags.append('回退旧候选')
+        if r.get('verdict') != 'pass' and rep_mode == 'preview':
+            tags.append('预览放行·标红')
+        tag_str = f" [{' / '.join(tags)}]" if tags else ''
         lines = [f"{sid}  {sh['start']:.2f}-{sh['end']:.2f}s  {sh['route']}",
-                 f"结论：{r.get('verdict')}  采用 {r.get('adopted')}  重抽 {len(r.get('rerolls', []))} 次",
-                 f"人脸余弦 {s.get('face_cos')}（门槛 {p.cfg['qa']['face_min']}，有脸帧 {s.get('face_frames')}）",
+                 f"结论：{r.get('verdict')}{tag_str}  采用 {r.get('adopted')}  重抽 {len(r.get('rerolls', []))} 次",
+                 f"人脸余弦 {s.get('face_cos')}（门槛 {p.cfg['qa']['face_min']}，有脸帧 {s.get('face_frames')}；首帧 {s.get('kf_face_cos')} 段内 {s.get('self_face_cos')}）",
                  '表情峰值差 ' + ('、'.join(f'{NAMES[k]} {v}' for k, v in ed.items()) or '不适用') + f"（门槛 {p.cfg['qa']['expr_diff_max']}）",
-                 '合成尺 ' + ('直边 {rect} 碎块 {frag} 面积突变 {jump} 猫图层重合 {sticker_iou}'.format(**s['composite']) if s.get('composite') else '无'),
+                 '合成尺 ' + ('直边 {rect} 碎块 {frag} 面积突变 {jump} 猫图层重合 {sticker_iou}'.format(**s['composite']) if isinstance(s.get('composite'), dict) else str(s.get('composite') or '无')),
                  f"构图分 {s.get('composition')}（低于 {p.cfg['qa']['composition_review']} 转人工）",
                  '动作尺 脸边的手 ' + (f"原片 {s['hands']['orig']} 只 / 成片 {s['hands']['out']} 只" if s.get('hands') and s['hands']['orig'] is not None else '不量'),
                  '不过原因：' + ('、'.join(s.get('reasons', [])) or '无'),
                  '复核：' + ('、'.join(s.get('review', [])) or '无')]
-        color = (0, 140, 0) if r.get('verdict') == 'pass' else (200, 0, 0)
+        color = (200, 0, 0) if flagged else (0, 140, 0)
         for i, t in enumerate(lines):
             d.text((w * 2 + FONT_SIZE, FONT_SIZE + i * FONT_SIZE * 2), t, fill=color if i == 1 else (20, 20, 20), font=fnt)
+        if flagged:
+            d.rectangle([0, 0, img.width - 1, img.height - 1], outline=(200, 0, 0), width=4)
         rows.append(np.array(img))
+    banner_rows = []
+    for text, ok in summary_lines(report):
+        banner = Image.new('RGB', (w * 5, FONT_SIZE * 2), 'white')
+        bd_draw = ImageDraw.Draw(banner)
+        bd_draw.text((FONT_SIZE, FONT_SIZE // 2), text, fill=(200, 0, 0) if ok is False else (0, 140, 0), font=fnt)
+        banner_rows.append(np.array(banner))
     out = p.a('qa_sheet.jpg')
-    cv2.imwrite(str(out), cv2.cvtColor(np.vstack(rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 88])
+    cv2.imwrite(str(out), cv2.cvtColor(np.vstack(banner_rows + rows), cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 88])
     return out
 
 
-def run_stage(p: Project) -> str:
+def run_stage(p: Project, *, mode: str | None = None) -> str:
+    eff_mode = mode or p.delivery_mode
     bd = read_json(p.a('breakdown.json'))
     plan = read_json(p.a('production_plan.json'))
-    ref_emb = A.image_embed(Path(plan['character']['face_ref']))
+    face_ref = str((plan.get('character') or {}).get('face_ref') or '').strip()
+    ref_emb = A.image_embed(Path(face_ref)) if face_ref and Path(face_ref).is_file() else None
     if ref_emb is None:
         raise RuntimeError('定稿脸图里检不到脸')
     report = read_json(p.a('qa_report.json'), {'schema': 'autoremake.qa_report.v1', 'shots': {}})
+    report['mode'] = eff_mode
+    report['max_rerolls'] = effective_max_rerolls(p, eff_mode)
     report['thresholds'] = p.cfg['qa']
 
     def one(sid):
-        return sid, qa_shot(p, bd, plan, sid, ref_emb, report)
+        return sid, qa_shot(p, bd, plan, sid, ref_emb, report, mode=eff_mode)
 
-    with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
-        for sid, rec in ex.map(one, list(plan['shots'])):
-            report['shots'][sid] = rec
+    for sid, rec in produce._run_until_error(one, list(plan['shots']), p.cfg['muse']['concurrency']):
+        report['shots'][sid] = rec
     report['shots'] = {k: v for k, v in report['shots'].items() if k in plan['shots']}
+    report['formula_checks'] = audit_formula(p, bd, plan, report)
+    failed_formula = [k for k, v in (report['formula_checks'].get('checks') or {}).items() if not v.get('pass')]
+    p.event('qa.formula', mode=eff_mode, overall_pass=report['formula_checks'].get('overall_pass'), failed=failed_formula)
     report['summary'] = {
-        'pass': [k for k, v in report['shots'].items() if v['verdict'] == 'pass'],
+        'mode': eff_mode,
+        'max_rerolls': report['max_rerolls'],
+        'pass': [k for k, v in report['shots'].items() if v['verdict'] == 'pass' and not v.get('fallback')],
         'needs_human': [k for k, v in report['shots'].items() if v['verdict'] == 'needs_human'],
+        'fallback': [k for k, v in report['shots'].items() if v.get('fallback')],
         'composition_review': [k for k, v in report['shots'].items()
                                if 'composition_low' in v['scores'].get(v.get('adopted'), {}).get('review', [])],
         'rerolls_total': sum(len(v['rerolls']) for v in report['shots'].values()),
+        'formula_failed': failed_formula,
         'adopted_hash': sha({k: v.get('adopted') for k, v in report['shots'].items()}),
     }
     write_json(p.a('qa_report.json'), report)

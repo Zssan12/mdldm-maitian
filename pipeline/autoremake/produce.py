@@ -6,10 +6,14 @@
 """
 from __future__ import annotations
 
+import math
+import shutil
 import subprocess
 import sys
 import threading
-from concurrent.futures import ThreadPoolExecutor
+import time
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 import cv2
@@ -21,14 +25,63 @@ from .plan import shot_spec_hash
 
 _mlock = threading.Lock()
 _slot_lock = threading.Lock()
+# gflow 共用同一个本机 Chrome 资料夹；并发启动会在取 context cookie seed 时互相踩掉，Flow 提交在本进程内串行，Muse 出图仍可并行
+_flow_lock = threading.Lock()
 # 来源：compile_timeline.py 输出默认 crf 18（r2-demo 黑猫占位片和人工版逐字节一致时用的设置）
 CRF = 18
+# 来源：preview 模式单镜等 Muse 槽位上限（秒），超时触发回退已有候选、不阻塞整批预览合片
+PREVIEW_SLOT_WAIT_S = 120
+# 来源：preview 模式单镜生图/生视频轮询超时上限（秒），取 muse_local_client.py IMAGE_POLL_TIMEOUT(300)/VIDEO_POLL_TIMEOUT(600) 的减半兜底
+PREVIEW_IMAGE_POLL_S = 180
+PREVIEW_VIDEO_POLL_S = 300
+# 来源：工作目录 AGENTS.md「Flow（omni-1.2-flash，不省积分）做多角色/复杂叙事/精确动作」
+FLOW_MODEL = 'omni-1.2-flash'
+# 来源：gflow video i2v --help 实测约束（omni-1.2-flash 最短 3 秒、纯 i2v 上限 15 秒、带 --end-frame 上限 10 秒）
+FLOW_MIN_DUR_S, FLOW_MAX_I2V_S, FLOW_MAX_FLF_S = 3, 15, 10
+FLOW_LEASE_WAIT_S = 300
+# 来源：实测 remake-22 跨 SSH 隧道上传 2.2MB 参考图至 MuseBridge 耗时超 30s，需放宽单次 HTTP 超时
+MUSE_HTTP_TIMEOUT_S = 120
+# 来源：GET /health 实测跨 SSH 隧道偶发耗时 9.3s（超出 muse_local_client.health 5s），只读健康检查重试上限
+MUSE_HEALTH_RETRIES = 3
+# 来源：实测 remake-22 跨 SSH 隧道轮询 GET /v1/images/generations/{id} 偶发瞬断（15:41:18/16:27:13），只读状态轮询重试上限
+MUSE_POLL_RETRIES = 8
+
+
+class MuseSlotTimeoutError(TimeoutError):
+    """Muse 槽位等待超过 preview 模式上限，触发单镜回退而不是阻塞整批合片。"""
 
 
 def _muse():
     sys.path.insert(0, MUSE_DIR)
     import muse_local_client as mlc
+    if getattr(mlc, 'HTTP_TIMEOUT', 0) < MUSE_HTTP_TIMEOUT_S:
+        mlc.HTTP_TIMEOUT = MUSE_HTTP_TIMEOUT_S
     return mlc
+
+
+def _is_muse_infra_error(e: Exception) -> bool:
+    """MuseBridge 服务或共用浏览器掉线是生产线暂停，不是镜头质量问题；错误码和文案照 MuseBridge tasks.json 04:47 实测。"""
+    text = str(e)
+    code = getattr(e, 'code', '') or ''
+    category = getattr(e, 'category', '') or ''
+    if category in ('network', 'rate_limit') or code in ('local_service_unavailable', 'timeout', 'internal_error', 'order_rejected', 'order_missing'):
+        return True
+    return any(x in text for x in (
+        '当前没有可用 Muse 账号槽位', 'muse.ai 页面加载或网关就绪超时', 'ERR_CONNECTION_CLOSED',
+        'MCP socket', 'MCPError', 'ccbag-browser MCP socket unavailable'))
+
+
+def _is_muse_slot_or_timeout_error(e: Exception) -> bool:
+    """单镜卡槽或超时类异常：在 preview 模式下允许自动回退已有候选，不拖死整批方向预览。"""
+    if isinstance(e, (MuseSlotTimeoutError, TimeoutError)):
+        return True
+    text = str(e)
+    code = getattr(e, 'code', '') or ''
+    category = getattr(e, 'category', '') or ''
+    if category in ('timeout', 'rate_limit') or code in ('timeout', 'poll_timeout', 'local_timeout', 'queue_full'):
+        return True
+    return any(x in text for x in (
+        '当前没有可用 Muse 账号槽位', '等待 Muse 槽位超过', 'muse.ai 页面加载或网关就绪超时'))
 
 
 def manifest(p: Project) -> dict:
@@ -47,37 +100,68 @@ def _update_manifest(p: Project, sid: str, cand: dict, spec_hash: str) -> None:
 def _order_entry(p: Project, plan: dict, key: str, entry: dict) -> Path:
     """往提交单里加一条（每次提交一条，镜号带候选号），返回提交单路径。"""
     path = p.assets / 'muse_order.json'
+    ch_plan = plan.get('character') or {}
+    order_ch = {k: str(ch_plan.get(k) or '') for k in ('face_ref', 'turnaround', 'face_anchor')}
+    aspect_ratio = str(plan.get('aspect_ratio') or p.cfg['muse']['aspect_ratio'])
+    scene_locks = plan.get('scene_locks') or {}
     with _mlock:
         o = read_json(path) or {
-            'project': p.cfg['name'], 'aspect_ratio': p.cfg['muse']['aspect_ratio'], 'seconds': p.cfg['muse']['seconds'],
-            'character': {k: plan['character'][k] for k in ('face_ref', 'turnaround', 'face_anchor')},
+            'project': p.cfg['name'], 'aspect_ratio': aspect_ratio, 'seconds': p.cfg['muse']['seconds'],
+            'character': order_ch,
             'remake': {'original_video': read_json(p.a('breakdown.json'))['source']['video'],
                        'breakdown': str(p.a('breakdown.md'))},
             'forbidden_words': plan['forbidden_words'], 'post_overlays': [], 'shots': {}}
         # 人物参考跟着生产单走：换了锁脸参考图（例如改用无表情双图），闸门要按新图核
-        o['character'] = {k: plan['character'][k] for k in ('face_ref', 'turnaround', 'face_anchor')}
+        o['aspect_ratio'] = aspect_ratio
+        o['character'] = order_ch
         o['forbidden_words'] = plan['forbidden_words']
+        o['scene_locks'] = scene_locks
+        if scene_locks:
+            o['shots'] = {
+                k: v for k, v in (o.get('shots') or {}).items()
+                if isinstance(v, dict)
+                and (v.get('scene') in scene_locks if not isinstance(v.get('scene'), dict) else True)
+                and v.get('prompt_file') and Path(v['prompt_file']).is_file()
+            }
         o['shots'][key] = entry
         write_json(path, o)
     return path
 
 
-def _submit(p: Project, c, key: str, fn, **kw) -> dict:
+def _health_with_retry(c, mlc) -> dict:
+    """GET /health 是只读接口；跨 SSH 隧道偶发超时（5s）时重查，避免误判为提交失败。"""
+    for attempt in range(MUSE_HEALTH_RETRIES):
+        try:
+            return c.health()
+        except Exception as e:
+            if getattr(e, 'code', '') == 'local_timeout' and attempt + 1 < MUSE_HEALTH_RETRIES:
+                time.sleep(mlc.POLL_INTERVAL_SECONDS)
+                continue
+            raise
+
+
+def _submit(p: Project, c, key: str, fn, slot_wait_timeout: float | None = None, **kw) -> dict:
     """MuseBridge 排队满了（别的频道也在用）就等有空位再交，不当成生成失败。
     空位看 /health 的 queued_or_running < max_queued（MuseBridge server.py MAX_QUEUED_TASKS）；
-    本进程一次只放一个线程去交，交上了才放下一个；被别的频道抢先撞满（queue_full）就接着等。"""
-    import time
+    本进程一次只放一个线程去交，交上了才放下一个；被别的频道抢先撞满（queue_full）就接着等；
+    若传了 slot_wait_timeout 且超时仍无空位，则抛出 MuseSlotTimeoutError 供 preview 模式回退。"""
     mlc = _muse()
     waited = False
+    deadline = (time.monotonic() + float(slot_wait_timeout)) if slot_wait_timeout is not None else None
     with _slot_lock:
         while True:
-            h = c.health()
+            h = _health_with_retry(c, mlc)
             if h.get('queued_or_running', 0) < h.get('max_queued', 0):
                 try:
                     return fn(**kw)
                 except mlc.LocalMuseError as e:
                     if getattr(e, 'code', '') != 'queue_full':
                         raise
+            if deadline is not None and time.monotonic() >= deadline:
+                raise MuseSlotTimeoutError(
+                    f"{key} 等待 Muse 槽位超过 {float(slot_wait_timeout):.0f}s"
+                    f"（排队 {h.get('queued_or_running')}/{h.get('max_queued')}）"
+                )
             if not waited:
                 p.event('muse.wait_slot', key=key, queued=h.get('queued_or_running'), max=h.get('max_queued'))
                 waited = True
@@ -85,34 +169,62 @@ def _submit(p: Project, c, key: str, fn, **kw) -> dict:
 
 
 def _muse_job(p: Project, plan: dict, kind: str, key: str, prompt: str, refs: list[Path], shot: dict,
-              out: Path, first_frame: Path | None = None) -> Path:
+              out: Path, first_frame: Path | None = None, *,
+              slot_wait_timeout: float | None = None, poll_timeout: float | None = None) -> Path:
     mlc = _muse()
     pf = out.with_suffix('.prompt.txt')
     pf.write_text(prompt, encoding='utf-8')
-    entry = {'kind': kind, 'character': True, 'prompt_file': str(pf), 'references': [str(r) for r in refs],
+    entry = {'kind': kind, 'character': bool(shot.get('has_person', True)), 'prompt_file': str(pf), 'references': [str(r) for r in refs],
              'camera': shot['camera'], 'expression': shot['expression'], 'action': shot['action'],
              'orig_shot': shot['orig_shot']}
+    if shot.get('scene'):
+        entry['scene'] = shot['scene']
+    if kind == 'video':
+        entry['state'] = shot.get('state')
+        entry['lip_sync'] = shot.get('lip_sync')
     if first_frame:
         entry['first_frame'] = str(first_frame)
     order = _order_entry(p, plan, key, entry)
     c = mlc.LocalMuseClient()
+    # MuseBridge 支持 x-muse-slot 指定号位（server.py _parse_slot_param）；2–5 号日本节点 04:58 实测 TLS 全断时项目可临时锁 1 号
+    if p.cfg['muse'].get('slot'):
+        c.session.headers['X-Muse-Slot'] = str(p.cfg['muse']['slot'])
     task_file = out.with_suffix('.task.json')
+    aspect_ratio = str(plan.get('aspect_ratio') or p.cfg['muse']['aspect_ratio'])
     try:
         if task_file.is_file():  # 上次交过、没等到结果就断了：接着等同一个任务，不重交
             t = read_json(task_file)
             p.event('muse.resume', key=key, media=kind, task=t.get('id'))
         else:
-            common = dict(prompt=prompt, references=refs, aspect_ratio=p.cfg['muse']['aspect_ratio'],
+            common = dict(prompt=prompt, references=refs, aspect_ratio=aspect_ratio,
                           session_key=f"autoremake-{p.cfg['name']}-{key}", new_thread=True, order=order, shot=key)
             if kind == 'image':
-                t = _submit(p, c, key, c.create_image_task, **common)
+                t = _submit(p, c, key, c.create_image_task, slot_wait_timeout=slot_wait_timeout, **common)
             else:
-                t = _submit(p, c, key, c.create_video_task, seconds=p.cfg['muse']['seconds'], **common)
+                t = _submit(p, c, key, c.create_video_task, slot_wait_timeout=slot_wait_timeout,
+                            seconds=p.cfg['muse']['seconds'], **common)
             write_json(task_file, t)
             p.event('muse.submit', key=key, media=kind, task=t.get('id'))
-        st = c.poll_task(kind, t['id'])
+        poll_kw = {'timeout': poll_timeout} if poll_timeout is not None else {}
+        for attempt in range(MUSE_POLL_RETRIES):
+            try:
+                st = c.poll_task(kind, t['id'], **poll_kw)
+                break
+            except mlc.LocalMuseError as e:
+                if getattr(e, 'code', '') in ('local_service_unavailable', 'local_timeout') and attempt + 1 < MUSE_POLL_RETRIES:
+                    time.sleep(mlc.POLL_INTERVAL_SECONDS)
+                    continue
+                raise
         url = (st.get('result') or {}).get('url') or st.get('url')
-        c.download_media(url, out)
+        for attempt in range(MUSE_POLL_RETRIES):
+            try:
+                c.download_media(url, out)
+                break
+            except mlc.LocalMuseError as e:
+                if getattr(e, 'code', '') in ('local_service_unavailable', 'local_timeout') and attempt + 1 < MUSE_POLL_RETRIES:
+                    time.sleep(mlc.POLL_INTERVAL_SECONDS)
+                    continue
+                raise
         p.event('muse.done', key=key, media=kind, file=str(out))
         return out
     finally:
@@ -125,10 +237,11 @@ def hands_miss(raw_hands: list[int | None], target: list[int | None], i: int) ->
     return sum(d) / len(d) if d else None
 
 
-def pick_window(raw: Path, shot: dict, video: Path) -> float:
+def pick_window(raw: Path, shot: dict, video: Path, face_min: float | None = None) -> float:
     """在 10 秒 Muse 片里挑和原片这镜最接近的一段：
     先比动作（原片手在脸边的帧，Muse 片同一相对时刻也要有，s15 双手点颊在 Muse 片第 2–3 秒才做，从头取只取到入画），
-    再比表情（三项峰值差的最大值最小）；两样目标都没有就照旧：该有正脸的从第一次出脸处，没正脸的从头取。"""
+    再比表情（三项峰值差的最大值最小）；有正脸目标时用片头人脸锁住候选窗，避开 Muse 片后半段身份漂移；
+    两样目标都没有就照旧：该有正脸的从第一次出脸处，没正脸的从头取。"""
     # 半分辨率测表情和动作；按片子实际时长取：多取的话 frames 会拿最后一帧补齐，窗口可能落在定格的补帧上
     meta = A.frames(raw, 0, A.ffprobe_duration(raw), (360, 640))
     n_win = max(1, round(shot['dur'] * A.SAMPLE_FPS))
@@ -139,7 +252,22 @@ def pick_window(raw: Path, shot: dict, video: Path) -> float:
     want_hands = bool(A.hands_level(hands))
     raw_hands = A.hands_at_face(meta) if want_hands else []
     if target or want_hands:
-        best, best_i = None, 0
+        anchor, embs = None, []
+        if shot.get('need_face') and face_min is not None and len(meta):
+            for fr in meta[:A.SAMPLE_FPS]:
+                anchor = A.face_embed(fr)
+                if anchor is not None:
+                    break
+            if anchor is not None:
+                embs = [A.face_embed(fr) for fr in meta]
+
+        def win_face(i: int) -> float | None:
+            if not embs:
+                return None
+            cs = [A.face_cos(anchor, e) for e in embs[i:i + n_win] if e is not None]
+            return float(np.median(cs)) if cs else 0.0
+
+        rows = []
         for i in starts:
             v_act = hands_miss(raw_hands, hands, i) if want_hands else 0.0
             if v_act is None:
@@ -150,7 +278,11 @@ def pick_window(raw: Path, shot: dict, video: Path) -> float:
                 if d is None:
                     continue
                 v_expr = max(d.values())
-            v = (round(v_act, 2), v_expr)
+            rows.append((i, (round(v_act, 2), v_expr), win_face(i)))
+        same_face = [r for r in rows if r[2] is None or r[2] >= face_min]
+        rows = same_face or rows
+        best, best_i = None, 0
+        for i, v, _ in rows:
             if best is None or v < best:
                 best, best_i = v, i
         return round(best_i / A.SAMPLE_FPS, 3)
@@ -295,41 +427,251 @@ def composite(plan: dict, shot: dict, raw: Path | None, offset: float, out: Path
 def cut_full(plan: dict, shot: dict, raw: Path, offset: float, out: Path) -> Path:
     o = plan['output']
     W, H = o['width'], o['height']
-    vf = f"crop='min(iw,ih*{W}/{H})':'min(ih,iw*{H}/{W})',scale={W}:{H},fps={o['fps']},setsar=1"
+    base_vf = f"crop='min(iw,ih*{W}/{H})':'min(ih,iw*{H}/{W})',scale={W}:{H},fps={o['fps']},setsar=1"
+    # 首尾帧插值路由（flow_first_last）生成的原片把首帧→尾帧铺满整条 [0, raw_dur]；
+    # 若目标拍长更短（如 1.5s < Flow 最短 3s），必须整段变速缩进拍长以保住首尾帧，不能硬截断丢掉尾帧
+    if shot.get('route') == 'flow_first_last' and offset == 0.0:
+        raw_dur = A.ffprobe_duration(raw)
+        if raw_dur > shot['dur'] + 0.05:
+            scale_pts = shot['dur'] / raw_dur
+            vf = f"setpts={scale_pts:.6f}*PTS,{base_vf}"
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(raw), '-t', f"{shot['dur']:.3f}",
+                            '-vf', vf, '-an', '-c:v', 'libx264', '-crf', str(CRF), '-pix_fmt', 'yuv420p', str(out)], check=True)
+            return out
     subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', f'{offset:.3f}', '-t', f"{shot['dur']:.3f}", '-i', str(raw),
-                    '-vf', vf, '-an', '-c:v', 'libx264', '-crf', str(CRF), '-pix_fmt', 'yuv420p', str(out)], check=True)
+                    '-vf', base_vf, '-an', '-c:v', 'libx264', '-crf', str(CRF), '-pix_fmt', 'yuv420p', str(out)], check=True)
     return out
 
 
-def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | None = None) -> dict:
+def _flow_job(p: Project, plan: dict, key: str, prompt: str, first_frame: Path,
+              end_frame: Path | None, dur_s: float, out: Path) -> Path:
+    gflow = shutil.which('gflow')
+    if not gflow:
+        raise RuntimeError('gflow 命令不可用，无法执行 Flow 路由')
+    pf = out.with_suffix('.prompt.txt')
+    pf.write_text(prompt, encoding='utf-8')
+    max_d = FLOW_MAX_FLF_S if end_frame is not None else FLOW_MAX_I2V_S
+    flow_dur = max(FLOW_MIN_DUR_S, min(max_d, math.ceil(float(dur_s))))
+    aspect = str(plan.get('aspect_ratio') or (p.cfg.get('muse') or {}).get('aspect_ratio') or '9:16')
+    if aspect not in ('9:16', '16:9'):
+        aspect = '9:16'
+    cmd = [
+        gflow, '--lease-wait', str(FLOW_LEASE_WAIT_S),
+        'video', 'i2v',
+        '--initial-frame', str(first_frame),
+        '--model', FLOW_MODEL,
+        '--duration', str(flow_dur),
+        '--aspect', aspect,
+        '--out-file', str(out),
+        '--json',
+    ]
+    if end_frame is not None:
+        cmd.extend(['--end-frame', str(end_frame)])
+    cmd.append(prompt)
+    p.event('flow.submit', key=key, model=FLOW_MODEL, duration=flow_dur, has_end_frame=bool(end_frame))
+    with _flow_lock:
+        r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0 or not out.is_file():
+        detail = '\n'.join(x.strip() for x in (r.stdout, r.stderr) if x and x.strip())
+        raise RuntimeError(f"gflow 失败 rc={r.returncode}: {detail[-800:]}")
+    p.event('flow.done', key=key, file=str(out))
+    return out
+
+
+def _shared_prev_end_kf(p: Project, plan: dict, shot: dict) -> Path | None:
+    prev_id = shot.get('shared_prev_kf_from')
+    if not prev_id:
+        return None
+    for c in reversed(manifest(p)['shots'].get(prev_id, {}).get('candidates', [])):
+        ek = c.get('end_kf')
+        if c.get('status') in ('ok', 'running') and ek and Path(ek).is_file():
+            return Path(ek)
+    return None
+
+
+def _muse_timeouts(p: Project, mode: str) -> tuple[float | None, float | None, float | None]:
+    muse_cfg = p.cfg.get('muse') or {}
+    if mode == 'preview':
+        return (
+            muse_cfg.get('preview_slot_wait_seconds', PREVIEW_SLOT_WAIT_S),
+            muse_cfg.get('preview_image_timeout_seconds', PREVIEW_IMAGE_POLL_S),
+            muse_cfg.get('preview_video_timeout_seconds', PREVIEW_VIDEO_POLL_S),
+        )
+    return (
+        muse_cfg.get('slot_wait_seconds'),
+        muse_cfg.get('image_timeout_seconds'),
+        muse_cfg.get('video_timeout_seconds'),
+    )
+
+
+def _reusable_same_spec_frame(cands: list[dict], field: str, spec: str) -> Path | None:
+    """同规格旧候选若已落盘且带 Muse 出处记录（仅后续视频阶段失败），可直接复用首/尾帧免重复出图。"""
+    from .core import MUSE_DIR
+    if MUSE_DIR not in sys.path:
+        sys.path.insert(0, MUSE_DIR)
+    import muse_order
+    for c in reversed(cands):
+        if c.get('spec_hash') != spec:
+            continue
+        p_str = c.get(field)
+        if not p_str:
+            p_str = str(Path(c['raw']).parent / ('end_kf.png' if field == 'end_kf' else 'kf.png')) if c.get('raw') else ''
+        if p_str:
+            fp = Path(p_str)
+            if fp.is_file() and muse_order.is_muse_output(fp):
+                return fp
+    return None
+
+
+def _prior_flow_rejected(cands: list[dict], spec: str) -> bool:
+    return any(
+        c.get('spec_hash') == spec and c.get('status') == 'failed'
+        and ('PUBLIC_ERROR_UNSAFE_GENERATION' in str(c.get('error') or '')
+             or 'MEDIA_GENERATION_STATUS_FAILED' in str(c.get('error') or ''))
+        for c in cands
+    )
+
+
+def _copy_with_provenance(src: Path, dst: Path) -> Path:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    dst.write_bytes(src.read_bytes())
+    prov = src.with_name(src.name + '.muse.json')
+    if prov.is_file():
+        dst.with_name(dst.name + '.muse.json').write_bytes(prov.read_bytes())
+    return dst
+
+
+def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | None = None, *,
+             mode: str | None = None, on_kf_ready: Callable[[], None] | None = None) -> dict:
     """出一个新候选。note 是质检给的修正（写进提示词）；reuse_kf 给了就不重出首帧（表情问题只重出视频）。"""
+    eff_mode = mode or p.delivery_mode
     shot = plan['shots'][sid]
     spec = shot_spec_hash(plan, sid)
+    slot_wait_timeout, img_timeout, vid_timeout = _muse_timeouts(p, eff_mode)
     with _mlock:
         cands = manifest(p)['shots'].get(sid, {}).get('candidates', [])
-    # 上次进程断在半路（status 还是 running）的同规格候选接着做，Muse 任务按 .task.json 续等不重交
-    stale = [c for c in cands if c['status'] == 'running' and c['spec_hash'] == spec and not note and reuse_kf is None]
+    # 上次进程断在半路（running 或断连/超时且已有 .task.json）的同规格候选接着做，Muse 任务按 .task.json 续等不重交
+    def _resumable(c: dict) -> bool:
+        if c['spec_hash'] != spec:
+            return False
+        if c['status'] == 'running':
+            return True
+        if c['status'] == 'failed' and any(k in str(c.get('error') or '') for k in ('未启动或无法连接', '请求超时')):
+            cd = p.assets / 'shots' / sid / c['id']
+            return any((cd / f).is_file() for f in ('kf.task.json', 'end_kf.task.json', 'raw.task.json'))
+        return False
+
+    stale = [c for c in cands if not note and reuse_kf is None and _resumable(c)]
     cid = stale[-1]['id'] if stale else f'c{len(cands) + 1:02d}'
     d = p.assets / 'shots' / sid / cid
     d.mkdir(parents=True, exist_ok=True)
     cand = {'id': cid, 'spec_hash': spec, 'status': 'running', 'note': note, 'route': shot['route'],
             'composite_ver': COMPOSITE_VER}
     _update_manifest(p, sid, cand, spec)
+    kf_signaled = False
+
+    def _signal_kf() -> None:
+        nonlocal kf_signaled
+        if not kf_signaled:
+            kf_signaled = True
+            if on_kf_ready is not None:
+                on_kf_ready()
+
     try:
         if shot['route'] == 'graphics':
+            _signal_kf()
             cand['clip'] = str(composite(plan, shot, None, 0.0, d / 'shot.mp4'))
             cand['window'] = None
         else:
-            ch = plan['character']
+            ch = plan.get('character') or {}
+            face_ref = str(ch.get('face_ref') or '').strip()
+            turnaround = str(ch.get('turnaround') or '').strip()
             extra = f'修正：{note}。' if note else ''
+            has_person = bool(shot.get('has_person', True))
+            extra_refs = [Path(x).expanduser() for x in shot.get('extra_refs') or []]
+            kf_refs = ([Path(x) for x in (face_ref, turnaround) if x] if has_person else []) + extra_refs
             kf = reuse_kf
+            if kf is None and not note:
+                shared_kf = _shared_prev_end_kf(p, plan, shot)
+                if shared_kf is not None:
+                    kf = _copy_with_provenance(shared_kf, d / 'kf.png')
+            if kf is None and not note:
+                cached_kf = _reusable_same_spec_frame(cands, 'kf', spec)
+                if cached_kf is None:
+                    # 也检查同规格旧候选目录里的 kf.png（上次在 _flow_job 阶段失败时尚未写 cand['kf']）
+                    for c in reversed(cands):
+                        cand_kf = p.assets / 'shots' / sid / c['id'] / 'kf.png'
+                        if c.get('spec_hash') == spec and cand_kf.is_file():
+                            from .core import MUSE_DIR
+                            if MUSE_DIR not in sys.path:
+                                sys.path.insert(0, MUSE_DIR)
+                            import muse_order
+                            if muse_order.is_muse_output(cand_kf):
+                                cached_kf = cand_kf
+                                break
+                if cached_kf is not None:
+                    kf = _copy_with_provenance(cached_kf, d / 'kf.png')
             if kf is None:
                 kf = _muse_job(p, plan, 'image', f'kf_{sid}_{cid}', shot['kf_prompt'] + extra,
-                               [Path(ch['face_ref']), Path(ch['turnaround'])], shot, d / 'kf.png')
-            raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', shot['video_prompt'] + extra,
-                            [kf, Path(ch['face_ref'])], shot, d / 'raw.mp4', first_frame=kf)
-            off = pick_window(raw, shot, Path(plan['source_video']))
+                               kf_refs, shot, d / 'kf.png',
+                               slot_wait_timeout=slot_wait_timeout, poll_timeout=img_timeout)
+            end_kf = None
+            if shot['route'] == 'flow_first_last' and shot.get('end_kf_prompt'):
+                if not note:
+                    for c in reversed(cands):
+                        cand_ekf = p.assets / 'shots' / sid / c['id'] / 'end_kf.png'
+                        if c.get('spec_hash') == spec and cand_ekf.is_file():
+                            from .core import MUSE_DIR
+                            if MUSE_DIR not in sys.path:
+                                sys.path.insert(0, MUSE_DIR)
+                            import muse_order
+                            if muse_order.is_muse_output(cand_ekf):
+                                end_kf = _copy_with_provenance(cand_ekf, d / 'end_kf.png')
+                                break
+                if end_kf is None:
+                    end_kf = _muse_job(p, plan, 'image', f'ekf_{sid}_{cid}', shot['end_kf_prompt'] + extra,
+                                       [kf] + kf_refs, shot, d / 'end_kf.png',
+                                       slot_wait_timeout=slot_wait_timeout, poll_timeout=img_timeout)
+                cand['end_kf'] = str(end_kf)
+                # 尾帧落盘后立即记入 manifest 并唤醒后续共享边界的镜头，不必等本镜视频出完
+                _update_manifest(p, sid, cand, spec)
+                _signal_kf()
+            else:
+                _signal_kf()
+            if shot['route'] in ('flow_first_last', 'flow_i2v'):
+                use_muse_fallback = False
+                if not note and _prior_flow_rejected(cands, spec):
+                    use_muse_fallback = True
+                    p.decide('produce', 'flow_fallback_muse',
+                             f'{sid} 同规格上次被 Flow 审核拦截，本轮直接改走 Muse 生视频', shot=sid)
+                else:
+                    try:
+                        raw = _flow_job(p, plan, f'v_{sid}_{cid}', shot['video_prompt'] + extra,
+                                        kf, end_kf, shot['dur'], d / 'raw.mp4')
+                        off = 0.0 if end_kf is not None else pick_window(raw, shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
+                    except RuntimeError as fe:
+                        err_txt = str(fe)
+                        if 'PUBLIC_ERROR_UNSAFE_GENERATION' in err_txt or 'MEDIA_GENERATION_STATUS_FAILED' in err_txt:
+                            use_muse_fallback = True
+                            p.decide('produce', 'flow_fallback_muse',
+                                     f'{sid} Flow 生成被拒，自动回退 Muse 生视频不卡整片', shot=sid, error=err_txt[:300])
+                        else:
+                            raise
+                if use_muse_fallback:
+                    vid_refs = ([kf] + ([Path(face_ref)] if face_ref else []) if has_person else [kf]) + extra_refs
+                    raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', shot['video_prompt'] + extra,
+                                    vid_refs, shot, d / 'raw.mp4', first_frame=kf,
+                                    slot_wait_timeout=slot_wait_timeout, poll_timeout=vid_timeout)
+                    off = pick_window(raw, shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
+            else:
+                vid_refs = ([kf] + ([Path(face_ref)] if face_ref else []) if has_person else [kf]) + extra_refs
+                raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', shot['video_prompt'] + extra,
+                                vid_refs, shot, d / 'raw.mp4', first_frame=kf,
+                                slot_wait_timeout=slot_wait_timeout, poll_timeout=vid_timeout)
+                off = pick_window(raw, shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
             cand.update(kf=str(kf), raw=str(raw), window=off)
+            if end_kf is not None:
+                cand['end_kf'] = str(end_kf)
             if shot['route'] == 'muse_cutout_composite':
                 cand['clip'] = str(composite(plan, shot, raw, off, d / 'shot.mp4'))
             else:
@@ -338,6 +680,30 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
     except Exception as e:
         cand['status'] = 'failed'
         cand['error'] = f'{type(e).__name__}: {str(e)[:400]}'
+        if eff_mode == 'preview' and _is_muse_slot_or_timeout_error(e):
+            fb = fallback_candidate(p, plan, sid)
+            cand['timeout_fallback'] = bool(fb)
+            if fb:
+                cand['fallback_id'] = fb['id']
+            _update_manifest(p, sid, cand, spec)
+            p.event('produce.candidate', shot=sid, cand=cid, status=cand['status'], error=cand.get('error'))
+            if fb:
+                p.decide('produce', 'timeout_fallback',
+                         f"{sid} preview 卡槽/超时，自动回退已有候选 {fb['id']} 不阻塞合片",
+                         shot=sid, fallback=fb['id'], error=cand['error'])
+                p.event('produce.fallback', shot=sid, cand=cid, fallback=fb['id'],
+                        same_spec=fb.get('spec_hash') == spec)
+            else:
+                p.decide('produce', 'timeout_skip', f'{sid} preview 卡槽/超时且无已有候选，跳过不阻塞其余镜头',
+                         shot=sid, error=cand['error'])
+                p.event('produce.timeout_skip', shot=sid, cand=cid, error=cand['error'])
+            return cand
+        if _is_muse_infra_error(e):
+            _update_manifest(p, sid, cand, spec)
+            p.event('produce.candidate', shot=sid, cand=cid, status=cand['status'], error=cand.get('error'))
+            raise
+    finally:
+        _signal_kf()
     _update_manifest(p, sid, cand, spec)
     p.event('produce.candidate', shot=sid, cand=cid, status=cand['status'], error=cand.get('error'))
     return cand
@@ -346,6 +712,31 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
 def current(p: Project, plan: dict, sid: str) -> list[dict]:
     spec = shot_spec_hash(plan, sid)
     return [c for c in manifest(p)['shots'].get(sid, {}).get('candidates', []) if c['spec_hash'] == spec]
+
+
+def fallback_candidate(p: Project, plan: dict, sid: str) -> dict | None:
+    """单镜卡槽/超时后，按最新优先回退到已有可播候选（优先同 spec_hash，其次历史 spec_hash）。"""
+    spec = shot_spec_hash(plan, sid)
+    cands = manifest(p)['shots'].get(sid, {}).get('candidates', [])
+    usable = [c for c in reversed(cands)
+              if c.get('status') == 'ok' and c.get('clip') and Path(c['clip']).is_file()]
+    for c in usable:
+        if c.get('spec_hash') == spec:
+            return c
+    return usable[0] if usable else None
+
+
+def get_candidate(p: Project, plan: dict, sid: str, cid: str | None) -> dict | None:
+    """按候选 id 查找候选记录（先查当前 spec_hash，再查历史 spec_hash 以支持回退候选）。"""
+    if not cid:
+        return None
+    for c in current(p, plan, sid):
+        if c.get('id') == cid:
+            return c
+    for c in reversed(manifest(p)['shots'].get(sid, {}).get('candidates', [])):
+        if c.get('id') == cid:
+            return c
+    return None
 
 
 def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
@@ -363,7 +754,7 @@ def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
             if (cand.get('composite_ver') or 0) < 8 or (
                     (cand.get('composite_ver') or 0) < 10 and shot.get('has_person')
                     and A.hands_level(A.orig_hands(Path(plan['source_video']), shot['start'], shot['dur']))):
-                cand['window'] = pick_window(Path(cand['raw']), shot, Path(plan['source_video']))
+                cand['window'] = pick_window(Path(cand['raw']), shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
             if cand['window'] != old_win or (cand.get('composite_ver') or 0) < 11 or not out.is_file():
                 composite(plan, shot, Path(cand['raw']), cand['window'], out)
             else:  # 窗口没变、合成方法 v11 起没变：镜头文件和上次判的结果都照旧
@@ -378,7 +769,87 @@ def recomposite(p: Project, plan: dict, sid: str, cand: dict) -> None:
     p.event('produce.recomposite', shot=sid, cand=cand['id'], status=cand['status'], error=cand.get('error'))
 
 
-def run_stage(p: Project) -> str:
+def _run_until_error(fn, items: list, workers: int) -> list:
+    """基础设施异常要立刻停产线；ThreadPoolExecutor.map 会一次预提交全部 items，不能在首批失败后还排后面的镜。"""
+    if workers <= 1:
+        return [fn(x) for x in items]
+    out = []
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        pending = {}
+        it = iter(items)
+        try:
+            while True:
+                while len(pending) < workers:
+                    try:
+                        x = next(it)
+                    except StopIteration:
+                        break
+                    pending[ex.submit(fn, x)] = x
+                if not pending:
+                    return out
+                done, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    pending.pop(fut)
+                    out.append(fut.result())
+        except BaseException:
+            for fut in pending:
+                fut.cancel()
+            raise
+
+
+def _run_shots_parallel(p: Project, plan: dict, todo: list[str], eff_mode: str, workers: int) -> list[dict]:
+    """按共享边界依赖并发排镜：独立镜立即并行；有 shared_prev_kf_from 的镜等上一镜尾帧落盘即起，不等视频出完。"""
+    if workers <= 1:
+        return [generate(p, plan, sid, mode=eff_mode) for sid in todo]
+    todo_set = set(todo)
+    kf_ready = {sid: threading.Event() for sid in todo}
+    cond = threading.Condition()
+    remaining = list(todo)
+    pending: dict = {}
+    out: list[dict] = []
+
+    def _wake() -> None:
+        with cond:
+            cond.notify_all()
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        try:
+            with cond:
+                while remaining or pending:
+                    for fut in [f for f in list(pending) if f.done()]:
+                        pending.pop(fut)
+                        out.append(fut.result())
+                    while len(pending) < workers and remaining:
+                        idx = next(
+                            (i for i, sid in enumerate(remaining)
+                             if (dep := plan['shots'][sid].get('shared_prev_kf_from')) not in todo_set
+                             or kf_ready[dep].is_set()),
+                            None,
+                        )
+                        if idx is None:
+                            if not pending:
+                                idx = 0
+                            else:
+                                break
+                        sid = remaining.pop(idx)
+                        fut = ex.submit(
+                            generate, p, plan, sid, mode=eff_mode,
+                            on_kf_ready=lambda s=sid: (kf_ready[s].set(), _wake()),
+                        )
+                        fut.add_done_callback(lambda _f: _wake())
+                        pending[fut] = sid
+                    if not remaining and not pending:
+                        break
+                    cond.wait(timeout=1.0)
+            return out
+        except BaseException:
+            for fut in pending:
+                fut.cancel()
+            raise
+
+
+def run_stage(p: Project, *, mode: str | None = None) -> str:
+    eff_mode = mode or p.delivery_mode
     plan = read_json(p.a('production_plan.json'))
     # 合成方法升级：已出的 Muse 片重做合成（含上一版合成判失败的），不重新生成
     old = [(sid, c) for sid in plan['shots'] for c in current(p, plan, sid)
@@ -387,11 +858,11 @@ def run_stage(p: Project) -> str:
     with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
         list(ex.map(lambda x: recomposite(p, plan, *x), old))
     todo = [sid for sid in plan['shots'] if not any(c['status'] == 'ok' for c in current(p, plan, sid))]
-    p.event('produce.todo', shots=todo, skipped=[s for s in plan['shots'] if s not in todo])
-    with ThreadPoolExecutor(max_workers=p.cfg['muse']['concurrency']) as ex:
-        res = list(ex.map(lambda sid: generate(p, plan, sid), todo))
+    p.event('produce.todo', mode=eff_mode, shots=todo, skipped=[s for s in plan['shots'] if s not in todo])
+    res = _run_shots_parallel(p, plan, todo, eff_mode, p.cfg['muse']['concurrency'])
     bad = [c for c in res if c['status'] != 'ok']
     if bad:
-        # 失败的镜在质检环里按重抽规则补（算一次重抽），这里不硬挂整条线
-        p.decide('produce', 'partial', f'{len(bad)} 镜首轮没出成，交质检环按重抽补', failed=[c.get('error') for c in bad])
+        # 失败的镜在质检环里按模式处理（preview 回退已有候选/标红；final 按重抽补），这里不硬挂整条线
+        p.decide('produce', 'partial', f'{len(bad)} 镜首轮没出成（mode={eff_mode}），交质检环处理',
+                 mode=eff_mode, failed=[c.get('error') for c in bad])
     return 'completed'

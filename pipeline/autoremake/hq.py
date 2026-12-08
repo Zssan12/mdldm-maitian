@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 from . import produce
+from . import qa as Q
 from .compile_timeline import build_command
 from .core import Project, file_sha, now, read_json, run, write_json
 
@@ -35,15 +36,21 @@ def hq_plan(plan: dict) -> dict:
 
 def render(p: Project, final: Path, note) -> Path:
     """按 1080 宽重做每镜合成，再按原时间线出片。note(text) 写进度给 z家 看。"""
+    bad = Q.gate_failures(p)
+    if bad:
+        raise RuntimeError(f'终版高清门禁拦停：存在未过质检或回退镜头 {",".join(bad)}')
     plan = read_json(p.a('production_plan.json'))
     hq = hq_plan(plan)
     W, H = hq['output']['width'], hq['output']['height']
     tl = read_json(p.a('edit_decisions.json'))
-    cands = {f"{sid}/{c['id']}": c for sid in plan['shots'] for c in produce.current(p, plan, sid)}
     shots = []
     for i, s in enumerate(tl['shots'], 1):
         note(f'出 1080 高清：重做第 {i}/{len(tl["shots"])} 镜合成')
-        c, shot = cands[s['source']['asset_id']], plan['shots'][s['id']]
+        sid, _, cid = s['source']['asset_id'].partition('/')
+        c = produce.get_candidate(p, plan, sid, cid)
+        if not c:
+            raise RuntimeError(f'找不到镜头 {s["id"]} 的候选 {cid}')
+        shot = plan['shots'][s['id']]
         out = Path(c['clip']).with_name(f'shot_{W}.mp4')
         if shot['route'] == 'muse_cutout_composite':
             produce.composite(hq, shot, Path(c['raw']), c['window'], out)

@@ -29,7 +29,7 @@ def _muse() -> tuple[str, str]:
 
 def run_preflight(p: Project) -> dict:
     needs = set(p.cfg.get('needs') or [])
-    ch = p.cfg['character']
+    ch = p.cfg.get('character') or {}
     checks = {}
 
     def put(name, ok, detail, required):
@@ -44,8 +44,8 @@ def run_preflight(p: Project) -> dict:
     miss = [str(m) for m in models if not Path(m).is_file()]
     put('models', not miss, miss or 'YuNet/SFace/FaceLandmarker/selfie 分割/deeplab 都在', True)
     put('rea_video', Path(REA).is_file() and Path(VENV_PY).is_file(), REA, True)
-    refs = [ch['face_ref'], ch['turnaround']]
-    miss = [r for r in refs if not Path(r).is_file()]
+    refs = [str(ch.get('face_ref') or '').strip(), str(ch.get('turnaround') or '').strip()]
+    miss = [r or '(未配置参考图)' for r in refs if not r or not Path(r).is_file()]
     put('references', not miss, miss or '定稿脸、三视图都在', True)
     gen = Path('/Users/xinyangzhai/.cc-connect-maomao/data/tools/media_generation.py')
     put('gpt_image', gen.is_file(), str(gen), 'gpt_image' in needs)

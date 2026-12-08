@@ -20,6 +20,7 @@ import cv2
 
 from . import analyze as A
 from . import hq
+from . import qa as Q
 from .breakdown import ask_muse
 from .core import Project, file_sha, now, read_json, run, write_json
 
@@ -80,9 +81,19 @@ def cover(p: Project, final: Path, out: Path) -> Path:
 def write_copy(p: Project, platforms: list[str]) -> dict:
     brief = read_json(p.a('research_brief.json'))
     bd = read_json(p.a('breakdown.json'))
+    plan = read_json(p.a('production_plan.json'))
+    ch = plan.get('character') or {}
+    anchor = str(ch.get('face_anchor') or '').strip()
+    wardrobe = str(ch.get('wardrobe') or '').strip()
+    char_desc = '；'.join(x for x in (
+        f"复刻版人物设定：{anchor}" if anchor else '',
+        f"服装：{wardrobe}" if wardrobe else '',
+    ) if x)
     lessons = LESSONS.read_text(encoding='utf-8')[:LESSONS_MAX] if LESSONS.is_file() else ''
     prompt = (f"我们照一条爆款短视频复刻了一条（人物换成我们自己的角色，镜头和节奏照原片）。原片标题：《{brief.get('title', '')}》，"
               f"作者 {brief.get('owner', '')}；全片基调：{bd.get('tone', '')}。\n"
+              + (f"{char_desc}。" if char_desc else '')
+              + "文案和话题要按这个设定写，不要把原片角色的猫耳、水手服安到新版人物上；黑猫只是画面里的贴纸层。\n"
               + (f"我们最近几期复盘的「下次怎么改」，标题和话题照着调：\n{lessons}\n" if lessons else '')
               + "给它写发布文案：标题不抄原片、不超过 20 个字、有钩子；正文一两句口语；话题 3–5 个（不带 #）。"
               "只输出 JSON，不要别的字：" + json.dumps({k: {'title': '', 'body': '', 'topics': []} for k in platforms}, ensure_ascii=False))
@@ -116,7 +127,12 @@ def episode_by_dir(d: Path) -> str | None:
     return row[0] if row else None
 
 
-def run_stage(p: Project) -> str:
+def run_stage(p: Project, *, mode: str | None = None) -> str:
+    del mode  # 发布门禁一律按终版标准拦截未过检/回退镜头
+    bad = Q.gate_failures(p)
+    if bad:
+        return (f"awaiting_human:质检门禁拦停（{','.join(bad)} 未过或为回退候选），"
+                "初版预览仅供确认方向，请切 --mode final 精修过检后再进入发布")
     rr = read_json(p.a('render_report.json'))
     final = Path(rr['final'])
     cfg = p.cfg.get('publish') or {}

@@ -10,7 +10,7 @@ import sys
 import traceback
 
 from . import breakdown, edit, feedback, plan, produce, publish, qa, source
-from .core import STAGES, Project, fingerprint
+from .core import DELIVERY_MODES, STAGES, Project, fingerprint
 from .preflight import run_preflight
 from .registry import sync_to_hub
 
@@ -35,8 +35,10 @@ def stage_view(p: Project) -> list[tuple[str, str, str]]:
 
 def cmd_run(p: Project, until: str | None, *, sync_opts: dict | None = None) -> int:
     sopts = sync_opts or {}
+    mode_cn = '初版预览' if p.delivery_mode == 'preview' else '终版精修'
+    p.event('run.start', mode=p.delivery_mode, until=until)
     # 开跑即登记进 z家 复刻页（含来源频道、自动分组与运行态）
-    sync_to_hub(p, state='running', detail='命令行流水线已启动，准备预检', **sopts)
+    sync_to_hub(p, state='running', detail=f'命令行流水线已启动（{mode_cn}），准备预检', **sopts)
     pf = run_preflight(p)
     p.event('preflight', overall=pf['overall'], blocked=[k for k, v in pf['checks'].items() if v['status'] == 'blocked'])
     if pf['overall'] == 'blocked':
@@ -77,6 +79,8 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog='autoremake')
     ap.add_argument('cmd', choices=['run', 'status'])
     ap.add_argument('project')
+    ap.add_argument('--mode', choices=DELIVERY_MODES, default=None,
+                    help='运行模式：preview（初版方向预览：免重抽、放行标红、单镜超时回退）或 final（终版精修：启用定向重抽与 needs_human 硬门禁）')
     ap.add_argument('--until', choices=STAGES)
     ap.add_argument('--redo', choices=STAGES, help='从这一环重做（这一环及下游都重跑；生产、质检只给变了的镜出新候选）')
     ap.add_argument('--channel', default='', help='来源频道（如 #擦边），用于自动归入对应发布账号分组')
@@ -85,7 +89,7 @@ def main(argv=None) -> int:
     ap.add_argument('--title', default='', help='展示标题（可选）')
     ap.add_argument('--version', default='', help='版本标签（如 v2 · 换脸水手服，可选）')
     a = ap.parse_args(argv)
-    p = Project(a.project)
+    p = Project(a.project, mode=a.mode)
     if a.redo:
         for s in STAGES[STAGES.index(a.redo):]:
             if s in p.state()['stages']:
