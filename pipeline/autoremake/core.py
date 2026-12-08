@@ -200,8 +200,8 @@ UPSTREAM = {
 
 # 环的做法升级（不改上游产物也要重跑）时在这里加版本号；produce v2：抠像改二值掩码、原片人物按皮肤选块
 # qa blackcat-formula-v1：加爆点公式三项方向检查；edit formula-sheet-v1：逐镜对照图加公式标红横幅
-CODE_VER = {'breakdown': 'fine-beats-v2', 'plan': 'narrative-continuity-v7-scene-locks', 'produce': 'composite-v11-hands',
-            'qa': 'hands-at-face-v7+blackcat-formula-v1', 'edit': 'formula-sheet-v1'}
+CODE_VER = {'breakdown': 'fine-beats-v2', 'plan': 'narrative-continuity-v8-lockface', 'produce': 'composite-v12-lockface',
+            'qa': 'hands-at-face-v8-lockface+blackcat-formula-v1', 'edit': 'formula-sheet-v1'}
 
 
 def fingerprint(p: Project, stage: str) -> str:

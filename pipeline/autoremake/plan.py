@@ -11,11 +11,13 @@
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 import numpy as np
 
 from . import analyze as A
+from . import lockface
 from .core import Project, read_json, sha, write_json
 
 # 来源：r3-qa.md §五 表情三项峰值差门槛 0.4；原片峰值低于它就当「不做这个表情」写进提示词
@@ -174,7 +176,7 @@ def _build_shot_prompts(
     *, ft: str, cam_motion: str, bg: str, nar_ctx: str, anchor: str,
     tone: str, keep: str, guard: str, t: dict, end_pose: str, handoff: str,
     next_pred: str, prev_ctx: str, has_person: bool, face_anchor: str, wardrobe: str,
-    want_end_kf: bool, scene_line: str = '', state_line: str = '',
+    char_block: str, want_end_kf: bool, scene_line: str = '', state_line: str = '',
     is_landscape: bool = False,
 ) -> tuple[str, str | None, str]:
     cam_line = f'运镜与推拉：{cam_motion}。' if cam_motion else ''
@@ -195,20 +197,20 @@ def _build_shot_prompts(
         kf_prompt = (
             f"{ft}{cam_line}{orient}写实人像摄影，视频首帧。图1是定稿人物的脸，图2只用于锁定同一个人的身材比例和服装，"
             f"不采用图2的站姿、背景、地面、阴影或光线，{anchor_kf}"
-            f"服装：{wardrobe}；服装版型和露肤程度严格照参考图，不加深领口、不增加露肤。{bg}。{anchor_line}{prev_line}"
+            f"{char_block}服装版型和露肤程度严格照参考图，不加深领口、不增加露肤。{bg}。{anchor_line}{prev_line}"
             f"姿态：{t.get('start_pose', '')}。表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}"
             f"全片基调：{tone}。柔和均匀的影棚光，背景上不留投影，画面清透，发丝和面料细节清楚。")
         end_kf_prompt = (
             f"{ft}{cam_line}{orient}写实人像摄影，同一镜头的尾帧。图1是首帧，图2是定稿人物的脸，"
             f"图3只用于锁定同一个人的身材比例和服装；保持图1的服装、背景、构图、光线和视角连续性，脸必须是图2的同一个人。{anchor_kf}"
-            f"服装：{wardrobe}。{bg}。{anchor_line}"
+            f"{char_block}{bg}。{anchor_line}"
             f"尾帧定格姿态：{end_pose or t.get('process', '')}。{next_line}"
             f"表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}"
             f"全片基调：{tone}。画面清透稳定，用于与下一拍无缝衔接。"
         ) if want_end_kf else None
         video_prompt = (
             f"{ft}{cam_line}图1是首帧，从它开始，保持图1的服装、背景、构图和镜头透视。{anchor_vid}"
-            f"{nar_ctx}{prev_line}{bg}。{anchor_line}"
+            f"{char_block}{nar_ctx}{prev_line}{bg}。{anchor_line}"
             f"动作：{t.get('start_pose', '')} → {t.get('process', '')} → {end_pose}。{next_line}{'必须做到：' + keep + '。' if keep else ''}"
             f"表情只看五官动作：{t.get('expression', '')}。{guard + '。' if guard else ''}眼神：{t.get('gaze', '')}。速度：{t.get('speed', '')}。"
             f"{state_line}全片基调：{tone}。动作连贯自然，镜头里只有她一个人。")
@@ -260,11 +262,84 @@ def _state_line(st: dict) -> str:
     return (f"起始状态：{st['start'][0]}。结束状态：{st['end'][0]}。{st['holding'][0]}。在场：{st['people']}。")
 
 
+def _segment_route(s: dict, forbidden: list[str]) -> str:
+    t = {k: clean(v, forbidden) for k, v in (s.get('table') or {}).items()}
+    end_pose, end_arrow = _split_end_pose(t.get('end_pose', ''))
+    handoff = _valid_text(t.get('handoff_to_next')) or _valid_text(end_arrow) or _valid_text(s.get('transition_to_next'))
+    next_pred = _valid_text(t.get('next_prediction'))
+    route, _ = _choose_route(s, t, bool(s.get('has_person')), end_pose, handoff, next_pred)
+    return route
+
+
+def _normalize_segments(raw_shots: list[dict], forbidden: list[str]) -> list[dict]:
+    """规则⑤：单段控制在 4 秒左右——超长段拆成约 4 秒一段，同地点连续碎拍（muse_full/flow_i2v）并成约 4 秒一段。"""
+    if not raw_shots:
+        return []
+    split_shots: list[dict] = []
+    changed = False
+    for s in raw_shots:
+        dur = float(s.get('dur') or 0.0)
+        route = _segment_route(s, forbidden)
+        if route != 'graphics' and dur > lockface.SEG_MAX_S:
+            changed = True
+            k = max(2, math.ceil(dur / lockface.SEG_TARGET_S))
+            st0, en0 = float(s['start']), float(s['end'])
+            for i in range(k):
+                a = round(st0 + dur * i / k, 3)
+                b = round(en0 if i == k - 1 else st0 + dur * (i + 1) / k, 3)
+                part = dict(s)
+                part['start'] = a
+                part['end'] = b
+                part['dur'] = round(b - a, 3)
+                part['is_hard_cut_start'] = bool(s.get('is_hard_cut_start')) if i == 0 else False
+                part['is_hard_cut_end'] = bool(s.get('is_hard_cut_end')) if i == k - 1 else False
+                split_shots.append(part)
+        else:
+            split_shots.append(dict(s))
+
+    merged: list[dict] = []
+    for s in split_shots:
+        route = _segment_route(s, forbidden)
+        if merged:
+            prev = merged[-1]
+            prev_route = _segment_route(prev, forbidden)
+            can_merge = (
+                not s.get('is_hard_cut_start')
+                and bool(prev.get('has_person')) == bool(s.get('has_person'))
+                and route == prev_route
+                and route in ('muse_full', 'flow_i2v')
+                and (float(prev.get('dur') or 0) + float(s.get('dur') or 0)) <= lockface.SEG_TARGET_S
+            )
+            if can_merge:
+                changed = True
+                prev['end'] = s['end']
+                prev['dur'] = round(float(prev['end']) - float(prev['start']), 3)
+                prev['is_hard_cut_end'] = bool(s.get('is_hard_cut_end'))
+                prev['face_ratio'] = max(float(prev.get('face_ratio') or 0), float(s.get('face_ratio') or 0))
+                pt = dict(prev.get('table') or {})
+                ct = dict(s.get('table') or {})
+                procs = [x for x in (pt.get('process'), ct.get('process')) if _valid_text(x)]
+                if procs:
+                    pt['process'] = '；'.join(dict.fromkeys(procs))
+                for key in ('end_pose', 'next_prediction', 'handoff_to_next'):
+                    if _valid_text(ct.get(key)):
+                        pt[key] = ct[key]
+                prev['table'] = pt
+                continue
+        merged.append(s)
+
+    if changed:
+        for i, s in enumerate(merged):
+            s['id'] = f's{i + 1:02d}'
+    return merged
+
+
 def build(p: Project) -> dict:
     bd = read_json(p.a('breakdown.json'))
     ch = p.cfg.get('character') or {}
     face_anchor = str(ch.get('face_anchor') or '').strip()
-    wardrobe = str(ch.get('wardrobe') or '').strip() or '严格照三视图参考图服装，不改动款式和露肤程度'
+    wardrobe = str(ch.get('wardrobe') or '').strip() or lockface.DEFAULT_WARDROBE
+    char_block = lockface.character_block(ch)
     forbidden = list(p.cfg.get('forbidden_words') or []) + ['禁止美颜磨皮']
     tone = clean(bd.get('tone') or '', forbidden)
     nar = bd.get('narrative') if isinstance(bd.get('narrative'), dict) else {}
@@ -274,7 +349,7 @@ def build(p: Project) -> dict:
     src_h = int((bd.get('source') or {}).get('height') or 0)
     is_landscape = src_w > src_h > 0
     aspect_ratio = '16:9' if is_landscape else str((p.cfg.get('muse') or {}).get('aspect_ratio') or '9:16')
-    raw_shots = bd.get('shots') or []
+    raw_shots = _normalize_segments(bd.get('shots') or [], forbidden)
     shots = {}
     scenes: dict[str, dict] = {}
     scene_key = ''
@@ -302,27 +377,6 @@ def build(p: Project) -> dict:
         else:
             bg = f"画面元素：{t.get('elements', '')}"
 
-        prev_ctx = ''
-        chain_prev = 'opening'
-        shared_prev_kf_from = None
-        if prev_built is not None:
-            from_prev = _valid_text(s.get('transition_from_prev'))
-            prev_end = prev_built.get('end_pose') or ''
-            prev_ho = prev_built.get('handoff_to_next') or ''
-            prev_parts = [x for x in (
-                f"上一拍（{prev_built['id']}）收尾「{prev_end}」" if prev_end else '',
-                prev_ho,
-                from_prev,
-            ) if x]
-            prev_ctx = '，'.join(prev_parts)
-            is_continuous = (not s.get('is_hard_cut_start')) or any(w in (from_prev + prev_ho) for w in CHAIN_WORDS)
-            if is_continuous and route not in ('muse_cutout_composite', 'graphics'):
-                chain_prev = 'shared_boundary'
-                if prev_built.get('end_kf_prompt'):
-                    shared_prev_kf_from = prev_built['id']
-            else:
-                chain_prev = 'matched_cut'
-
         # 场景：硬切、纯白抠像底或人物在场变化时换一份底账，连续同场景镜头继承上一份
         if route == 'muse_cutout_composite':
             new_key = 'white_bg'
@@ -337,6 +391,33 @@ def build(p: Project) -> dict:
         scene_key = new_key
         state = _shot_state(t, end_pose, has_person)
 
+        prev_ctx = ''
+        chain_prev = 'opening'
+        shared_prev_kf_from = None
+        kf_from_prev_tail = None
+        if prev_built is not None:
+            from_prev = _valid_text(s.get('transition_from_prev'))
+            prev_end = prev_built.get('end_pose') or ''
+            prev_ho = prev_built.get('handoff_to_next') or ''
+            prev_parts = [x for x in (
+                f"上一拍（{prev_built['id']}）收尾「{prev_end}」" if prev_end else '',
+                prev_ho,
+                from_prev,
+            ) if x]
+            prev_ctx = '，'.join(prev_parts)
+            same_scene_cont = (
+                new_key == prev_built.get('scene')
+                and route not in ('muse_cutout_composite', 'graphics')
+                and prev_built.get('route') not in ('muse_cutout_composite', 'graphics')
+            )
+            if same_scene_cont:
+                chain_prev = 'shared_boundary'
+                kf_from_prev_tail = prev_built['id']
+                if prev_built.get('end_kf_prompt'):
+                    shared_prev_kf_from = prev_built['id']
+            else:
+                chain_prev = 'matched_cut'
+
         want_end_kf = (route == 'flow_first_last')
         kf_prompt, end_kf_prompt, video_prompt = _build_shot_prompts(
             scene_line=_scene_line(scenes[scene_key]), state_line=_state_line(state),
@@ -344,7 +425,7 @@ def build(p: Project) -> dict:
             ft=ft, cam_motion=cam_motion, bg=bg, nar_ctx=nar_ctx, anchor=anchor,
             tone=tone, keep=keep, guard=guard, t=t, end_pose=end_pose, handoff=handoff,
             next_pred=next_pred, prev_ctx=prev_ctx, has_person=has_person,
-            face_anchor=face_anchor, wardrobe=wardrobe, want_end_kf=want_end_kf,
+            face_anchor=face_anchor, wardrobe=wardrobe, char_block=char_block, want_end_kf=want_end_kf,
         )
         engine = 'graphics' if route == 'graphics' else ('flow' if route.startswith('flow') else 'muse')
         built = {
@@ -355,6 +436,7 @@ def build(p: Project) -> dict:
             'end_pose': end_pose, 'next_prediction': next_pred, 'handoff_to_next': handoff,
             'continuity_anchor': anchor, 'chain_prev': chain_prev,
             'shared_prev_kf_from': shared_prev_kf_from,
+            'kf_from_prev_tail': kf_from_prev_tail,
             'has_person': has_person, 'need_face': need_face,
             'expr_target': s.get('expr_peaks') if need_face else None, 'framing': fr,
             'layout': s.get('layout'),
@@ -370,13 +452,20 @@ def build(p: Project) -> dict:
         shots[s['id']] = built
         prev_built = built
 
-    return {'schema': 'autoremake.production_plan.v1', 'tone': tone,
-            'narrative': nar,
-            'character': {**{k: str(ch.get(k) or '').strip() for k in ('face_ref', 'turnaround', 'face_anchor')}, 'wardrobe': wardrobe},
-            'source_video': bd['source']['video'], 'forbidden_words': forbidden[:-1],
-            'aspect_ratio': aspect_ratio,
-            'output': {'width': bd['source']['width'], 'height': bd['source']['height'], 'fps': bd['source']['fps']},
-            'scene_locks': scenes, 'shots': shots}
+    plan_doc = {
+        'schema': 'autoremake.production_plan.v1', 'tone': tone,
+        'narrative': nar,
+        'character': {**{k: str(ch.get(k) or '').strip() for k in ('face_ref', 'turnaround', 'face_anchor')},
+                      'wardrobe': wardrobe, 'description': char_block},
+        'source_video': bd['source']['video'], 'forbidden_words': forbidden[:-1],
+        'aspect_ratio': aspect_ratio,
+        'output': {'width': bd['source']['width'], 'height': bd['source']['height'], 'fps': bd['source']['fps']},
+        'scene_locks': scenes, 'shots': shots,
+    }
+    probs = lockface.check_plan(plan_doc, ch)
+    if probs:
+        raise lockface.LockRuleError('; '.join(probs))
+    return plan_doc
 
 
 def run_stage(p: Project) -> str:

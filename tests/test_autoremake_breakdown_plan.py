@@ -388,7 +388,8 @@ class FineBreakdownAndPlanTests(unittest.TestCase):
                  mock.patch.object(mlc.LocalMuseClient, 'poll_task', fake_poll), \
                  mock.patch.object(mlc.LocalMuseClient, 'download_media', fake_download), \
                  mock.patch('autoremake.produce._flow_job', side_effect=fake_flow), \
-                 mock.patch('autoremake.produce.pick_window', return_value=0.0):
+                 mock.patch('autoremake.produce.pick_window', return_value=0.0), \
+                 mock.patch('autoremake.lockface.fullbody', return_value={'ok': True, 'detail': 'mock'}):
                 c1 = produce.generate(p, plan_doc, 's01', mode='preview')
                 c2 = produce.generate(p, plan_doc, 's02', mode='preview')
 
@@ -507,7 +508,8 @@ class FineBreakdownAndPlanTests(unittest.TestCase):
             with mock.patch.object(mlc.LocalMuseClient, 'request_json', fake_request), \
                  mock.patch.object(mlc.LocalMuseClient, 'poll_task', fake_poll), \
                  mock.patch.object(mlc.LocalMuseClient, 'download_media', fake_download), \
-                 mock.patch('autoremake.produce._flow_job', side_effect=fake_flow):
+                 mock.patch('autoremake.produce._flow_job', side_effect=fake_flow), \
+                 mock.patch('autoremake.lockface.fullbody', return_value={'ok': True, 'detail': 'mock'}):
                 res = produce.run_stage(p, mode='preview')
 
             self.assertEqual(res, 'completed')
@@ -579,7 +581,8 @@ class FineBreakdownAndPlanTests(unittest.TestCase):
                  mock.patch.object(mlc.LocalMuseClient, 'poll_task', fake_poll), \
                  mock.patch.object(mlc.LocalMuseClient, 'download_media', fake_download), \
                  mock.patch('autoremake.produce._flow_job', side_effect=RuntimeError('PUBLIC_ERROR_UNSAFE_GENERATION')), \
-                 mock.patch('autoremake.produce.pick_window', return_value=0.0):
+                 mock.patch('autoremake.produce.pick_window', return_value=0.0), \
+                 mock.patch('autoremake.lockface.fullbody', return_value={'ok': True, 'detail': 'mock'}):
                 cand = produce.generate(p, plan_doc, 's01', mode='preview')
 
             self.assertEqual(cand['status'], 'ok', cand.get('error'))

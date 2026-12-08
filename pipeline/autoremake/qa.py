@@ -18,16 +18,14 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import analyze as A
+from . import lockface
 from . import produce
 from .core import REA, Project, file_sha, read_json, sha, write_json
 from .formula import audit_formula, summary_lines
 from .plan import shot_spec_hash
 
-# 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v2：人脸缩到长边 320 检、合成镜量 Muse 原片那段
-# v7：鱼眼大口表情下 SFace 直接对定稿脸会偏低，身份判定补一条「定稿脸→首帧→取用段」链：首帧像定稿脸且取用段像首帧也算同一人；
-# v6：身份优先量实际取用的那段，检不到脸才退回整条（v4 的「一条片里是同一个人」在 v3 长片身份漂移后不成立）；
-# v5：加动作尺（手在脸边）；v4 身份量整条 Muse 片；v3：v2 把合成尺也换成了 Muse 原片帧（没猫），猫图层重合全掉到 0
-SCORE_VER = 'hands-at-face-v7'
+# 打分做法变了（量法、检测器）就改这里：镜头文件没变也重新打分；v8：加锁脸硬规则（瞳色/发色/刘海比对）
+SCORE_VER = 'hands-at-face-v8-lockface'
 
 # 来源：记忆 muse-neutral-face-lock 第 5 步「全程 2fps 抽脸部帧」核脸
 ID_FPS = 2
@@ -119,6 +117,15 @@ def score(p: Project, bd: dict, plan: dict, sid: str, cand: dict, ref_emb) -> di
             res['reasons'].append('face_low')
         if res['expr_diff'] and max(res['expr_diff'].values()) >= q['expr_diff_max']:
             res['reasons'].append('expr')
+        face_ref = str((plan.get('character') or {}).get('face_ref') or '').strip()
+        if face_ref and Path(face_ref).is_file():
+            lf = lockface.check_clip_traits(p, plan, sid, cand, Path(face_ref), fr, q)
+            res['lockface'] = lf
+            for r in lf.get('reasons') or []:
+                if r not in res['reasons']:
+                    res['reasons'].append(r)
+            if lf.get('vision_error') and 'lockface_vision_unavailable' not in res['review']:
+                res['review'].append('lockface_vision_unavailable')
     elif shot['has_person']:
         res['face_cos'], res['face_frames'] = None, '不量（原片这镜没有正脸）'
     # 合成尺：成片对原片同一时刻逐帧量（第一期质检量不到方块底、碎块、半截猫，r2 起加）。
@@ -217,6 +224,13 @@ def rank(s: dict) -> tuple:
 
 def fix_note(shot: dict, s: dict, limit: float) -> str:
     notes = []
+    lf_notes = [lockface.TRAIT_REASON_CN[r] for r in s.get('reasons', []) if r in lockface.TRAIT_REASON_CN]
+    vis_issue = ((s.get('lockface') or {}).get('vision') or {}).get('issue')
+    if lf_notes:
+        txt = '；'.join(lf_notes)
+        if vis_issue:
+            txt += f'（{vis_issue}）'
+        notes.append('锁脸特征：' + txt)
     if s.get('expr_diff') and shot.get('expr_target'):
         parts = []
         for k, d in s['expr_diff'].items():
@@ -277,6 +291,17 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict, *
             rec.update(adopted=best[0]['id'], verdict='pass', fallback=False)
             rec.pop('fallback_spec', None)
             break
+        last = scored[-1] if scored else None
+        reasons = last[1]['reasons'] if last else ['not_generated']
+        fail_count = len(rec['rerolls']) + 1
+        degraded = None
+        if fail_count >= lockface.LOCK_MAX_FAILS and not rec.get('lockface_degraded'):
+            degraded = lockface.degrade_shot(shot, plan.get('character') or {}, reasons)
+            rec['lockface_degraded'] = True
+            rec['degraded_shot'] = {'camera': degraded['camera'], 'action': degraded['action']}
+            p.decide('qa', 'lockface_degrade',
+                     f'{sid} 同一段连续失败 {fail_count} 次，换写法并退到中近景小动作',
+                     shot=sid, reasons=reasons)
         if len(rec['rerolls']) >= max_rr:
             if best is None and eff_mode == 'preview':
                 fb = produce.fallback_candidate(p, plan, sid)
@@ -300,15 +325,22 @@ def qa_shot(p: Project, bd: dict, plan: dict, sid: str, ref_emb, report: dict, *
                      reasons=best[1]['reasons'] if best else ['no_candidate'])
             break
         # 分原因重抽（r3 §三）
-        last = scored[-1] if scored else None
-        reasons = last[1]['reasons'] if last else ['not_generated']
-        reuse, note = None, ''
+        reuse, note = None, fix_note(shot, last[1], p.cfg['qa']['expr_diff_max']) if last else ''
         if last and set(reasons) <= REUSE_KF and last[0].get('kf'):
-            reuse, note = Path(last[0]['kf']), fix_note(shot, last[1], p.cfg['qa']['expr_diff_max'])
-        p.decide('qa', 'reroll', '、'.join(reasons), shot=sid, note=note, reuse_kf=bool(reuse))
-        produce.generate(p, plan, sid, note=note, reuse_kf=reuse, mode=eff_mode)
+            reuse = Path(last[0]['kf'])
+        if len(rec['rerolls']) >= 1:
+            rephrase = '换写法：精简动作与运镜描述，只保核心姿态并严格锁定眼睛颜色、发色与刘海和定妆照一致'
+            note = f'{note}；{rephrase}' if note else rephrase
+        p.decide('qa', 'reroll', '、'.join(reasons), shot=sid, note=note, reuse_kf=bool(reuse),
+                 degraded=bool(degraded))
+        if degraded is not None:
+            shot = degraded
+            produce.generate(p, plan, sid, note=note, reuse_kf=reuse, mode=eff_mode, shot_override=degraded)
+        else:
+            produce.generate(p, plan, sid, note=note, reuse_kf=reuse, mode=eff_mode)
         # 只有这次重抽真的跑完了才占重抽次数；Muse/浏览器/网络这类基础设施异常会在 generate 里直接抛出，不能算镜头质量重抽
-        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse)})
+        rec['rerolls'].append({'reasons': reasons, 'note': note, 'reuse_kf': bool(reuse),
+                               'degraded': bool(degraded)})
     return rec
 
 
@@ -344,12 +376,16 @@ def sheet(p: Project, bd: dict, plan: dict, report: dict) -> Path:
         if r.get('verdict') != 'pass' and rep_mode == 'preview':
             tags.append('预览放行·标红')
         tag_str = f" [{' / '.join(tags)}]" if tags else ''
+        lf_info = s.get('lockface') or {}
+        lf_local = lf_info.get('local') or {}
+        lf_txt = (f"眼ΔE={lf_local.get('eye_de')} 发ΔE={lf_local.get('hair_de')} 刘海差={lf_local.get('bangs_diff')}"
+                  if lf_local else '未量')
         lines = [f"{sid}  {sh['start']:.2f}-{sh['end']:.2f}s  {sh['route']}",
                  f"结论：{r.get('verdict')}{tag_str}  采用 {r.get('adopted')}  重抽 {len(r.get('rerolls', []))} 次",
                  f"人脸余弦 {s.get('face_cos')}（门槛 {p.cfg['qa']['face_min']}，有脸帧 {s.get('face_frames')}；首帧 {s.get('kf_face_cos')} 段内 {s.get('self_face_cos')}）",
                  '表情峰值差 ' + ('、'.join(f'{NAMES[k]} {v}' for k, v in ed.items()) or '不适用') + f"（门槛 {p.cfg['qa']['expr_diff_max']}）",
                  '合成尺 ' + ('直边 {rect} 碎块 {frag} 面积突变 {jump} 猫图层重合 {sticker_iou}'.format(**s['composite']) if isinstance(s.get('composite'), dict) else str(s.get('composite') or '无')),
-                 f"构图分 {s.get('composition')}（低于 {p.cfg['qa']['composition_review']} 转人工）",
+                 f"构图分 {s.get('composition')}（低于 {p.cfg['qa']['composition_review']} 转人工） | 锁脸特征 {lf_txt}",
                  '动作尺 脸边的手 ' + (f"原片 {s['hands']['orig']} 只 / 成片 {s['hands']['out']} 只" if s.get('hands') and s['hands']['orig'] is not None else '不量'),
                  '不过原因：' + ('、'.join(s.get('reasons', [])) or '无'),
                  '复核：' + ('、'.join(s.get('review', [])) or '无')]

@@ -17,7 +17,7 @@ if str(PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(PIPELINE_DIR))
 
 from autoremake import __main__ as cli  # noqa: E402
-from autoremake import edit, hq, plan as P, produce, publish, qa  # noqa: E402
+from autoremake import edit, hq, lockface, plan as P, produce, publish, qa  # noqa: E402
 from autoremake.core import Project, fingerprint, read_json, write_json  # noqa: E402
 
 
@@ -94,10 +94,11 @@ def _setup_project(root: Path, *, max_rerolls: int = 2) -> tuple[Project, dict, 
         ],
     }
     write_json(p.a('breakdown.json'), bd)
+    char_desc = lockface.character_block(cfg['character'])
     pplan = {
         'schema': 'autoremake.production_plan.v1',
         'tone': '搞怪卖萌',
-        'character': cfg['character'],
+        'character': {**cfg['character'], 'description': char_desc},
         'source_video': str(src_vid),
         'forbidden_words': [],
         'output': {'width': 120, 'height': 216, 'fps': 24.0},
@@ -106,13 +107,13 @@ def _setup_project(root: Path, *, max_rerolls: int = 2) -> tuple[Project, dict, 
                 'id': 's01', 'orig_shot': 's01 0.00-0.50s', 'start': 0.0, 'end': 0.5, 'dur': 0.5,
                 'route': 'muse_full', 'has_person': True, 'need_face': True, 'expr_target': None,
                 'camera': '平视', 'expression': '抿嘴', 'action': '点头',
-                'kf_prompt': 'kf1', 'video_prompt': 'v1',
+                'kf_prompt': f'{char_desc}kf1', 'video_prompt': f'{char_desc}v1',
             },
             's02': {
                 'id': 's02', 'orig_shot': 's02 0.50-1.00s', 'start': 0.5, 'end': 1.0, 'dur': 0.5,
                 'route': 'muse_full', 'has_person': True, 'need_face': True, 'expr_target': None,
                 'camera': '平视', 'expression': '嘟嘴', 'action': '挥手',
-                'kf_prompt': 'kf2', 'video_prompt': 'v2',
+                'kf_prompt': f'{char_desc}kf2', 'video_prompt': f'{char_desc}v2',
             },
         },
     }
@@ -239,7 +240,8 @@ class AutoremakeModeTests(unittest.TestCase):
                 return _make_clip(out, 0.8, (80, 190, 80))
 
             with mock.patch('autoremake.produce._muse_job', side_effect=fake_muse_job), \
-                 mock.patch('autoremake.produce.pick_window', return_value=0.0):
+                 mock.patch('autoremake.produce.pick_window', return_value=0.0), \
+                 mock.patch('autoremake.lockface.fullbody', return_value={'ok': True, 'detail': 'mock'}):
                 prod_res = produce.run_stage(p, mode='preview')
 
             self.assertEqual(prod_res, 'completed')
@@ -348,6 +350,7 @@ class AutoremakeModeTests(unittest.TestCase):
                  mock.patch('autoremake.__main__.run_preflight', return_value={'overall': 'passed', 'checks': {}}), \
                  mock.patch('autoremake.produce._muse_job', side_effect=fake_muse_job), \
                  mock.patch('autoremake.produce.pick_window', return_value=0.0), \
+                 mock.patch('autoremake.lockface.fullbody', return_value={'ok': True, 'detail': 'mock'}), \
                  mock.patch('autoremake.qa.A.image_embed', return_value=np.ones(4)), \
                  mock.patch('autoremake.qa.score', side_effect=fake_score), \
                  mock.patch('autoremake.qa.audit_formula', return_value=_formula_ok()):
@@ -366,6 +369,7 @@ class AutoremakeModeTests(unittest.TestCase):
                  mock.patch('autoremake.__main__.run_preflight', return_value={'overall': 'passed', 'checks': {}}), \
                  mock.patch('autoremake.produce._muse_job', side_effect=fake_muse_job), \
                  mock.patch('autoremake.produce.pick_window', return_value=0.0), \
+                 mock.patch('autoremake.lockface.fullbody', return_value={'ok': True, 'detail': 'mock'}), \
                  mock.patch('autoremake.qa.A.image_embed', return_value=np.ones(4)), \
                  mock.patch('autoremake.qa.score', side_effect=fake_score), \
                  mock.patch('autoremake.qa.audit_formula', return_value=_formula_ok()):

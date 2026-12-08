@@ -20,6 +20,7 @@ import cv2
 import numpy as np
 
 from . import analyze as A
+from . import lockface
 from .core import MUSE_DIR, Project, read_json, write_json
 from .plan import shot_spec_hash
 
@@ -489,6 +490,41 @@ def _shared_prev_end_kf(p: Project, plan: dict, shot: dict) -> Path | None:
     return None
 
 
+def _prev_tail_video(p: Project, prev_id: str) -> Path | None:
+    """找上一段已出片的视频文件（优先最新 ok 候选的 clip/raw，其次 preview 回退候选）。"""
+    cands = manifest(p)['shots'].get(prev_id, {}).get('candidates', [])
+    for c in reversed(cands):
+        if c.get('status') == 'ok':
+            for k in ('clip', 'raw'):
+                vp = c.get(k)
+                if vp and Path(vp).is_file():
+                    return Path(vp)
+    for c in reversed(cands):
+        if c.get('timeout_fallback') and c.get('fallback_id'):
+            fb = next((x for x in reversed(cands) if x.get('id') == c['fallback_id']), None)
+            if fb:
+                for k in ('clip', 'raw'):
+                    vp = fb.get(k)
+                    if vp and Path(vp).is_file():
+                        return Path(vp)
+    return None
+
+
+def _enforce_produce_rules(p: Project, plan: dict) -> None:
+    """生产前硬门禁（#2056）：拦住人物描述被改写、同地点未接尾帧、非全身定妆照、单段超长。"""
+    ch_cfg = p.cfg.get('character') or {}
+    probs = lockface.check_plan(plan, ch_cfg)
+    if probs:
+        raise lockface.LockRuleError('；'.join(probs))
+    if any(bool(s.get('has_person')) for s in (plan.get('shots') or {}).values()):
+        turnaround = str(ch_cfg.get('turnaround') or '').strip()
+        if not turnaround or not Path(turnaround).is_file():
+            raise lockface.LockRuleError('缺少全身定妆照参考图（character.turnaround）')
+        fb = lockface.fullbody(Path(turnaround))
+        if not fb.get('ok'):
+            raise lockface.LockRuleError(f"参考图不是全身定妆照：{fb.get('detail')}")
+
+
 def _muse_timeouts(p: Project, mode: str) -> tuple[float | None, float | None, float | None]:
     muse_cfg = p.cfg.get('muse') or {}
     if mode == 'preview':
@@ -542,14 +578,22 @@ def _copy_with_provenance(src: Path, dst: Path) -> Path:
 
 
 def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | None = None, *,
-             mode: str | None = None, on_kf_ready: Callable[[], None] | None = None) -> dict:
+             mode: str | None = None, on_kf_ready: Callable[[], None] | None = None,
+             shot_override: dict | None = None) -> dict:
     """出一个新候选。note 是质检给的修正（写进提示词）；reuse_kf 给了就不重出首帧（表情问题只重出视频）。"""
+    _enforce_produce_rules(p, plan)
     eff_mode = mode or p.delivery_mode
-    shot = plan['shots'][sid]
+    shot = shot_override or plan['shots'][sid]
     spec = shot_spec_hash(plan, sid)
+    char_block = lockface.character_block(p.cfg.get('character') or {})
     slot_wait_timeout, img_timeout, vid_timeout = _muse_timeouts(p, eff_mode)
     with _mlock:
         cands = manifest(p)['shots'].get(sid, {}).get('candidates', [])
+    failed_for_spec = [c for c in cands if c.get('spec_hash') == spec and c.get('status') == 'failed']
+    if shot_override is None and not shot.get('lockface_degraded') and len(failed_for_spec) >= lockface.LOCK_MAX_FAILS:
+        shot = lockface.degrade_shot(shot, p.cfg.get('character') or {}, ['continuous_failures'])
+        p.decide('produce', 'lockface_degrade',
+                 f'{sid} 同规格已失败 {len(failed_for_spec)} 次，换写法并退到中近景小动作', shot=sid)
     # 上次进程断在半路（running 或断连/超时且已有 .task.json）的同规格候选接着做，Muse 任务按 .task.json 续等不重交
     def _resumable(c: dict) -> bool:
         if c['spec_hash'] != spec:
@@ -567,6 +611,8 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
     d.mkdir(parents=True, exist_ok=True)
     cand = {'id': cid, 'spec_hash': spec, 'status': 'running', 'note': note, 'route': shot['route'],
             'composite_ver': COMPOSITE_VER}
+    if shot.get('lockface_degraded'):
+        cand['lockface_degraded'] = True
     _update_manifest(p, sid, cand, spec)
     kf_signaled = False
 
@@ -591,30 +637,41 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
             extra_refs = [Path(x).expanduser() for x in shot.get('extra_refs') or []]
             kf_refs = ([Path(x) for x in (face_ref, turnaround) if x] if has_person else []) + extra_refs
             kf = reuse_kf
-            if kf is None and not note:
-                shared_kf = _shared_prev_end_kf(p, plan, shot)
-                if shared_kf is not None:
-                    kf = _copy_with_provenance(shared_kf, d / 'kf.png')
-            if kf is None and not note:
-                cached_kf = _reusable_same_spec_frame(cands, 'kf', spec)
-                if cached_kf is None:
-                    # 也检查同规格旧候选目录里的 kf.png（上次在 _flow_job 阶段失败时尚未写 cand['kf']）
-                    for c in reversed(cands):
-                        cand_kf = p.assets / 'shots' / sid / c['id'] / 'kf.png'
-                        if c.get('spec_hash') == spec and cand_kf.is_file():
-                            from .core import MUSE_DIR
-                            if MUSE_DIR not in sys.path:
-                                sys.path.insert(0, MUSE_DIR)
-                            import muse_order
-                            if muse_order.is_muse_output(cand_kf):
-                                cached_kf = cand_kf
-                                break
-                if cached_kf is not None:
-                    kf = _copy_with_provenance(cached_kf, d / 'kf.png')
-            if kf is None:
-                kf = _muse_job(p, plan, 'image', f'kf_{sid}_{cid}', shot['kf_prompt'] + extra,
-                               kf_refs, shot, d / 'kf.png',
-                               slot_wait_timeout=slot_wait_timeout, poll_timeout=img_timeout)
+            prev_tail_id = shot.get('kf_from_prev_tail')
+            if prev_tail_id:
+                if kf is None:
+                    prev_vid = _prev_tail_video(p, prev_tail_id)
+                    if prev_vid is None:
+                        raise lockface.LockRuleError(f'{sid} 同地点连续段必须取 {prev_tail_id} 的尾帧当首帧，但 {prev_tail_id} 尚无可用成片')
+                    kf = lockface.tail_frame(prev_vid, d / 'kf.png')
+            else:
+                if kf is None and not note:
+                    shared_kf = _shared_prev_end_kf(p, plan, shot)
+                    if shared_kf is not None:
+                        kf = _copy_with_provenance(shared_kf, d / 'kf.png')
+                if kf is None and not note:
+                    cached_kf = _reusable_same_spec_frame(cands, 'kf', spec)
+                    if cached_kf is None:
+                        # 也检查同规格旧候选目录里的 kf.png（上次在 _flow_job 阶段失败时尚未写 cand['kf']）
+                        for c in reversed(cands):
+                            cand_kf = p.assets / 'shots' / sid / c['id'] / 'kf.png'
+                            if c.get('spec_hash') == spec and cand_kf.is_file():
+                                from .core import MUSE_DIR
+                                if MUSE_DIR not in sys.path:
+                                    sys.path.insert(0, MUSE_DIR)
+                                import muse_order
+                                if muse_order.is_muse_output(cand_kf):
+                                    cached_kf = cand_kf
+                                    break
+                    if cached_kf is not None:
+                        kf = _copy_with_provenance(cached_kf, d / 'kf.png')
+                if kf is None:
+                    kf_prompt = shot['kf_prompt'] + extra
+                    if has_person:
+                        lockface.check_prompt(kf_prompt, char_block, f'{sid}.kf_prompt')
+                    kf = _muse_job(p, plan, 'image', f'kf_{sid}_{cid}', kf_prompt,
+                                   kf_refs, shot, d / 'kf.png',
+                                   slot_wait_timeout=slot_wait_timeout, poll_timeout=img_timeout)
             end_kf = None
             if shot['route'] == 'flow_first_last' and shot.get('end_kf_prompt'):
                 if not note:
@@ -629,7 +686,10 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
                                 end_kf = _copy_with_provenance(cand_ekf, d / 'end_kf.png')
                                 break
                 if end_kf is None:
-                    end_kf = _muse_job(p, plan, 'image', f'ekf_{sid}_{cid}', shot['end_kf_prompt'] + extra,
+                    ekf_prompt = shot['end_kf_prompt'] + extra
+                    if has_person:
+                        lockface.check_prompt(ekf_prompt, char_block, f'{sid}.end_kf_prompt')
+                    end_kf = _muse_job(p, plan, 'image', f'ekf_{sid}_{cid}', ekf_prompt,
                                        [kf] + kf_refs, shot, d / 'end_kf.png',
                                        slot_wait_timeout=slot_wait_timeout, poll_timeout=img_timeout)
                 cand['end_kf'] = str(end_kf)
@@ -638,6 +698,9 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
                 _signal_kf()
             else:
                 _signal_kf()
+            vid_prompt = shot['video_prompt'] + extra
+            if has_person:
+                lockface.check_prompt(vid_prompt, char_block, f'{sid}.video_prompt')
             if shot['route'] in ('flow_first_last', 'flow_i2v'):
                 use_muse_fallback = False
                 if not note and _prior_flow_rejected(cands, spec):
@@ -646,7 +709,7 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
                              f'{sid} 同规格上次被 Flow 审核拦截，本轮直接改走 Muse 生视频', shot=sid)
                 else:
                     try:
-                        raw = _flow_job(p, plan, f'v_{sid}_{cid}', shot['video_prompt'] + extra,
+                        raw = _flow_job(p, plan, f'v_{sid}_{cid}', vid_prompt,
                                         kf, end_kf, shot['dur'], d / 'raw.mp4')
                         off = 0.0 if end_kf is not None else pick_window(raw, shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
                     except RuntimeError as fe:
@@ -659,13 +722,13 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
                             raise
                 if use_muse_fallback:
                     vid_refs = ([kf] + ([Path(face_ref)] if face_ref else []) if has_person else [kf]) + extra_refs
-                    raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', shot['video_prompt'] + extra,
+                    raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', vid_prompt,
                                     vid_refs, shot, d / 'raw.mp4', first_frame=kf,
                                     slot_wait_timeout=slot_wait_timeout, poll_timeout=vid_timeout)
                     off = pick_window(raw, shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
             else:
                 vid_refs = ([kf] + ([Path(face_ref)] if face_ref else []) if has_person else [kf]) + extra_refs
-                raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', shot['video_prompt'] + extra,
+                raw = _muse_job(p, plan, 'video', f'v_{sid}_{cid}', vid_prompt,
                                 vid_refs, shot, d / 'raw.mp4', first_frame=kf,
                                 slot_wait_timeout=slot_wait_timeout, poll_timeout=vid_timeout)
                 off = pick_window(raw, shot, Path(plan['source_video']), p.cfg['qa'].get('face_min'))
@@ -677,6 +740,10 @@ def generate(p: Project, plan: dict, sid: str, note: str = '', reuse_kf: Path | 
             else:
                 cand['clip'] = str(cut_full(plan, shot, raw, off, d / 'shot.mp4'))
         cand['status'] = 'ok'
+    except lockface.LockRuleError:
+        cand['status'] = 'failed'
+        _update_manifest(p, sid, cand, spec)
+        raise
     except Exception as e:
         cand['status'] = 'failed'
         cand['error'] = f'{type(e).__name__}: {str(e)[:400]}'
@@ -798,11 +865,12 @@ def _run_until_error(fn, items: list, workers: int) -> list:
 
 
 def _run_shots_parallel(p: Project, plan: dict, todo: list[str], eff_mode: str, workers: int) -> list[dict]:
-    """按共享边界依赖并发排镜：独立镜立即并行；有 shared_prev_kf_from 的镜等上一镜尾帧落盘即起，不等视频出完。"""
+    """按依赖并发排镜：独立镜（换地点/开头）立即并行；同地点连续段等上一段出完视频再抽尾帧当首帧。"""
     if workers <= 1:
         return [generate(p, plan, sid, mode=eff_mode) for sid in todo]
     todo_set = set(todo)
     kf_ready = {sid: threading.Event() for sid in todo}
+    video_ready = {sid: threading.Event() for sid in todo}
     cond = threading.Condition()
     remaining = list(todo)
     pending: dict = {}
@@ -812,20 +880,26 @@ def _run_shots_parallel(p: Project, plan: dict, todo: list[str], eff_mode: str, 
         with cond:
             cond.notify_all()
 
+    def _dep_ready(sid: str) -> bool:
+        s = plan['shots'][sid]
+        tail_dep = s.get('kf_from_prev_tail')
+        if tail_dep and tail_dep in todo_set:
+            return video_ready[tail_dep].is_set()
+        kf_dep = s.get('shared_prev_kf_from')
+        if kf_dep and kf_dep in todo_set:
+            return kf_ready[kf_dep].is_set()
+        return True
+
     with ThreadPoolExecutor(max_workers=workers) as ex:
         try:
             with cond:
                 while remaining or pending:
                     for fut in [f for f in list(pending) if f.done()]:
-                        pending.pop(fut)
+                        done_sid = pending.pop(fut)
+                        video_ready[done_sid].set()
                         out.append(fut.result())
                     while len(pending) < workers and remaining:
-                        idx = next(
-                            (i for i, sid in enumerate(remaining)
-                             if (dep := plan['shots'][sid].get('shared_prev_kf_from')) not in todo_set
-                             or kf_ready[dep].is_set()),
-                            None,
-                        )
+                        idx = next((i for i, sid in enumerate(remaining) if _dep_ready(sid)), None)
                         if idx is None:
                             if not pending:
                                 idx = 0
@@ -836,7 +910,7 @@ def _run_shots_parallel(p: Project, plan: dict, todo: list[str], eff_mode: str, 
                             generate, p, plan, sid, mode=eff_mode,
                             on_kf_ready=lambda s=sid: (kf_ready[s].set(), _wake()),
                         )
-                        fut.add_done_callback(lambda _f: _wake())
+                        fut.add_done_callback(lambda _f, s=sid: (video_ready[s].set(), _wake()))
                         pending[fut] = sid
                     if not remaining and not pending:
                         break
@@ -851,6 +925,7 @@ def _run_shots_parallel(p: Project, plan: dict, todo: list[str], eff_mode: str, 
 def run_stage(p: Project, *, mode: str | None = None) -> str:
     eff_mode = mode or p.delivery_mode
     plan = read_json(p.a('production_plan.json'))
+    _enforce_produce_rules(p, plan)
     # 合成方法升级：已出的 Muse 片重做合成（含上一版合成判失败的），不重新生成
     old = [(sid, c) for sid in plan['shots'] for c in current(p, plan, sid)
            if c.get('composite_ver') != COMPOSITE_VER and c.get('raw') and Path(c['raw']).is_file()

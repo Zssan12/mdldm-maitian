@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 from . import analyze as A
+from . import lockface
 from .core import REA, VENV_PY, Project, now, write_json
 
 MUSE_HEALTH = 'http://127.0.0.1:18610/health'  # MuseBridge 本机端口，沿用 muse_local_client / breakdown.mjs
@@ -47,6 +48,12 @@ def run_preflight(p: Project) -> dict:
     refs = [str(ch.get('face_ref') or '').strip(), str(ch.get('turnaround') or '').strip()]
     miss = [r or '(未配置参考图)' for r in refs if not r or not Path(r).is_file()]
     put('references', not miss, miss or '定稿脸、三视图都在', True)
+    turnaround = str(ch.get('turnaround') or '').strip()
+    if turnaround and Path(turnaround).is_file():
+        fb = lockface.fullbody(Path(turnaround))
+        put('fullbody_ref', bool(fb.get('ok')), fb.get('detail') or fb, True)
+    else:
+        put('fullbody_ref', False, '未配置或找不到全身定妆照', True)
     gen = Path('/Users/xinyangzhai/.cc-connect-maomao/data/tools/media_generation.py')
     put('gpt_image', gen.is_file(), str(gen), 'gpt_image' in needs)
     put('tts', False, '本片没有配音；配音接 Breeze/豆包放下一期', 'tts' in needs)
