@@ -62,12 +62,14 @@ test('explicit sync, daemon and metrics failures turn red; a single failed rende
   assert.match(rows[3].detail, /退出码 7/);
 });
 
-test('home page renders the service health section and jump links', () => {
-  const html = fs.readFileSync(new URL('../src/web/home.html', import.meta.url), 'utf8');
-  assert.match(html, /z家服务/);
-  assert.match(html, /function serviceCard/);
-  assert.match(html, /上次成功/);
-  assert.match(html, /打开 ›/);
+test('system page renders the service health section via shared ops helpers', () => {
+  const opsJs = fs.readFileSync(new URL('../src/web/ops.js', import.meta.url), 'utf8');
+  const pagesHtml = fs.readFileSync(new URL('../src/web/pages.html', import.meta.url), 'utf8');
+  assert.match(pagesHtml, /z家服务/);
+  assert.match(pagesHtml, /id="sys-services"|det\('sys-services'/);
+  assert.match(opsJs, /function serviceCard/);
+  assert.match(opsJs, /上次成功/);
+  assert.match(opsJs, /打开 ›/);
 });
 
 test('inspiration box is checked hourly and goes bad only after two failed checks in a row', async () => {

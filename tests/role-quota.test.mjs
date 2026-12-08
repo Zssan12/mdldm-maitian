@@ -240,6 +240,7 @@ test('home.html 角色卡与 AI 订阅额度卡正确展示正常额度、沿用
   const html = fs.readFileSync(path.join(root, 'src/web/home.html'), 'utf8');
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
   const mtJs = fs.readFileSync(path.join(root, 'src/web/mt.js'), 'utf8');
+  const opsJs = fs.readFileSync(path.join(root, 'src/web/ops.js'), 'utf8');
   const ctx = vm.createContext({
     console, Date, Math, Array, Object, Number, String, Boolean, JSON, Intl,
     setInterval() {}, clearInterval() {}, addEventListener() {},
@@ -255,7 +256,7 @@ test('home.html 角色卡与 AI 订阅额度卡正确展示正常额度、沿用
       createElement() { return { className: '', innerHTML: '', addEventListener() {}, querySelector() { return { addEventListener() {} }; }, querySelectorAll() { return []; } }; },
     },
   });
-  vm.runInContext(mtJs + '\n' + scripts, ctx);
+  vm.runInContext(mtJs + '\n' + opsJs + '\n' + scripts, ctx);
 
   const nowIso = new Date().toISOString();
   const cachedIso = new Date(Date.now() - 120_000).toISOString();

@@ -606,7 +606,7 @@ function heroTrafficSummaryHTML(ta) {
   </div>`;
 }
 function render() {
-  window.zjMotion?.snapshotRails($('#screen'));
+  globalThis.zjMotion?.snapshotRails($('#screen'));
   const eps = O.episodes, days = O.site.days, h = O.health, now = Date.now();
   // 停用的平台、未启用的知识站都不在大屏显示；多账号平台只要仍有已启用账号就按启用账号展开
   const platRows = h.platforms || [];
@@ -676,10 +676,10 @@ function render() {
       <div class="ft"><div><span title="${cur ? esc(cur.name) : ''}">${cur ? esc(cur.nick) : '本期'}</span><b>${on && mc ? fmt(mc.views) : tc ? esc(tc.stateCn) : '–'}</b></div><div>${prev || ref ? `<span title="${esc((prev || ref).name)}">${esc((prev || ref).nick)}</span>` : '上期'}<b>${mr ? fmt(mr.views) : '–'}${mr && mr.views >= 50 ? `<span style="display:block;font-weight:400;font-size:11.5px;color:var(--t3)">互动率 ${pct(inter(mr), mr.views, 1)}</span>` : ''}</b></div></div></div>`;
   };
   const f0 = O.feed[0];
-  const boardAcctOpen = typeof window !== 'undefined' && window.__zjAcctOpen === false ? false : true;
+  const boardAcctOpen = typeof window !== 'undefined' && window.__zjAcctOpen === true;
   $('#screen').innerHTML = `
   <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>
-    <div class="nav"><a data-k="home" href="/home">总览</a><a data-k="kanban" href="/kanban">看板</a><a class="on${boardAcctOpen ? ' is-acct-open' : ''}" data-k="acct" href="/">账号<span role="button" tabindex="0" class="nav-caret" data-acct-toggle aria-expanded="${boardAcctOpen ? 'true' : 'false'}" title="展开或收起账号子菜单"></span></a><div class="subnav${boardAcctOpen ? ' open' : ''}"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/remake">复刻</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div><a data-k="topics" href="/p#/topics">选题</a><a data-k="assets" href="/assets">素材</a><a data-k="study" href="/study">学业</a><a data-k="system" href="/p#/system">系统</a><div class="nav-more-wrap"><button type="button" class="nav-more-btn" data-zj-more-btn aria-expanded="false">更多</button><div class="zj-more-pop" role="menu"><a data-k="topics" href="/p#/topics" role="menuitem">选题</a><a data-k="study" href="/study" role="menuitem">学业</a><a data-k="system" href="/p#/system" role="menuitem">系统</a></div></div></div>
+    <div class="nav"><a class="on" data-k="home" href="/home">总览</a><a data-k="remake" href="/p#/remake">复刻</a><a data-k="topics" href="/p#/topics">选题</a><a class="${boardAcctOpen ? 'is-acct-open' : ''}" data-k="acct" href="/p#/groups">账号<span role="button" tabindex="0" class="nav-caret" data-acct-toggle aria-expanded="${boardAcctOpen ? 'true' : 'false'}" title="展开或收起账号子菜单"></span></a><div class="subnav${boardAcctOpen ? ' open' : ''}"><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/records">发布记录</a>${O.siteOn ? `<a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a>` : ''}</div><a data-k="assets" href="/assets">素材</a><a data-k="kanban" href="/kanban">看板</a><a data-k="system" href="/p#/system">系统</a><a data-k="study" href="/study">学业</a><div class="nav-more-wrap"><button type="button" class="nav-more-btn" data-zj-more-btn aria-expanded="false">更多</button><div class="zj-more-pop" role="menu"><a data-k="topics" href="/p#/topics" role="menuitem">选题</a><a data-k="kanban" href="/kanban" role="menuitem">看板</a><a data-k="system" href="/p#/system" role="menuitem">系统</a><a data-k="study" href="/study" role="menuitem">学业</a></div></div></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
     <div class="clock" id="clock"></div><button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>
@@ -720,7 +720,7 @@ function render() {
   ${O.siteOn && !O.siteSalesOnly ? `  <a class="panel strip" href="/p#/convert"><h3>${esc(PN.zsz)} · 近 7 天</h3><span>新注册<b>${fmt(sum(l7, 'reg'))}</b></span><span>新会员<b>${fmt(sum(l7, 'vip'))}</b></span><span>订单<b>${fmt(sum(l7, 'orders'))}</b></span><span>收入<b>¥${fmt(sum(l7, 'revenue'))}</b></span>
     <span class="feedline">${f0 ? `最近动态：${pad(new Date(f0.ts).getHours())}:${pad(new Date(f0.ts).getMinutes())} ${f0.nick ? '「' + esc(f0.nick) + '」' : ''}${esc(f0.platform)} ${esc(f0.action)}${f0.result ? ' · ' + esc(f0.result) : ''}` : ''}</span><span class="go">转化详情 ›</span></a>` : ''}
 `;
-  draw(); tick(); fixTabs(); const h0 = document.querySelector('.hero h2'), busy0 = fitH(); const dur0 = (h0 && parseFloat(getComputedStyle(h0).getPropertyValue('--dur'))) || 12; PAUSE = Date.now() + (busy0 ? Math.max(9000, dur0 * 1000 + 1500) : 9000); const isRefresh = !!render.done; if (!render.done) { render.done = true; countUp(); } window.zjMotion?.enhance($('#screen'), { routeKey: 'board', isRefresh });
+  draw(); tick(); fixTabs(); const h0 = document.querySelector('.hero h2'), busy0 = fitH(); const dur0 = (h0 && parseFloat(getComputedStyle(h0).getPropertyValue('--dur'))) || 12; PAUSE = Date.now() + (busy0 ? Math.max(9000, dur0 * 1000 + 1500) : 9000); const isRefresh = !!render.done; if (!render.done) { render.done = true; countUp(); } globalThis.zjMotion?.enhance($('#screen'), { routeKey: 'board', isRefresh });
 }
 function draw() { if (!O) return; const ins = document.querySelector('.ins'); if (ins && innerWidth > 1100) { [...ins.children].forEach(c => c.style.display = ''); for (let k = ins.children.length - 1; k > 0 && ins.scrollHeight > ins.clientHeight + 2; k--) ins.children[k].style.display = 'none'; } const el = $('#c-fans'); if (!el) return; drawFans(el, daysBack(30), Object.fromEntries(O.episodes.filter(e => e.schedule).map(e => [e.schedule.slice(0, 10), e.nick]))); }
 function countUp() {
@@ -788,7 +788,7 @@ document.addEventListener('click', async (e) => {
       sub.classList.toggle('open', open);
       link.classList.toggle('is-acct-open', open);
       caret.setAttribute('aria-expanded', open ? 'true' : 'false');
-      window.__zjAcctOpen = open;
+      if (typeof window !== 'undefined') window.__zjAcctOpen = open;
     }
     return;
   }
@@ -811,9 +811,9 @@ document.addEventListener('click', async (e) => {
   const mr = e.target.closest && e.target.closest('[data-muse-refresh]');
   if (mr) { await refreshMuse(false); return; }
   const gf = e.target.closest && e.target.closest('[data-group-filter]');
-  if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; window.zjMotion?.resetRail?.('board-cards'); render(); return; }
+  if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; globalThis.zjMotion?.resetRail?.('board-cards'); render(); return; }
   const cs = e.target.closest && e.target.closest('[data-card-sort]');
-  if (cs && cs.dataset.cardSort !== CARD_SORT) { saveCardSort(cs.dataset.cardSort); window.zjMotion?.resetRail?.('board-cards'); if (O) render(); return; }
+  if (cs && cs.dataset.cardSort !== CARD_SORT) { saveCardSort(cs.dataset.cardSort); globalThis.zjMotion?.resetRail?.('board-cards'); if (O) render(); return; }
   const cu = e.target.closest && e.target.closest('[data-copy-url]');
   if (cu) {
     const u = cu.dataset.copyUrl, old = cu.textContent;

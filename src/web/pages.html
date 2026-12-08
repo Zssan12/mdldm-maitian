@@ -20,6 +20,7 @@
 <script src="/static/mt.js"></script>
 <script src="/static/muse-invite.js"></script>
 <script src="/static/motion.js"></script>
+<script src="/static/ops.js"></script>
 <script>
 let S = null, settingsDirty = false;
 let D = null, douyinDirty = false;
@@ -28,7 +29,9 @@ let G = null, groupsDirty = false;
 let O = null, I = null, F = {}, timer = null, pick = null, MUSE = null, museLoading = false, MUSE_BK = null, museBkBusy = false, museBkDraft = '', museBkTarget = '', museRelogin = {}, anchorShown = '';
 let BREEZE = null, breezeLoading = false, breezeSwitching = '';
 let TA = null, alertDirty = false;
-let TR = null, trendAll = false, trendBusy = false;
+let TR = null, trendAll = false, trendBusy = false, trendShowOffList = false, topicsTab = 'radar';
+let bdExpanded = {}, recordsTab = 'archive', grpNewOpen = false, grpEditOpen = false;
+let GW = null, gwProfitWin = 'today', gwProfitByWin = {}, gwProfitBusy = false, gwProfitErr = '', gwProfitSeq = 0;
 let trafficGroup = 'all';
 let taBarMetric = 'viewsTotal';
 let taScatterHideTiny = true;
@@ -187,12 +190,32 @@ function bdShots(b) {
 }
 function bdCard(b) {
   const st = b.stats || {}, run = b.state === 'running', rrun = b.remake_state === 'running';
+  const shotsCount = Array.isArray(b.shots) ? b.shots.length : (typeof b.shot_count === 'number' ? b.shot_count : 0);
+  const expanded = !!bdExpanded[b.id];
+  const stBadge = `<span class="bm-st ${b.state === 'failed' ? 'bad' : ''}">${run ? '⏳ ' : b.state === 'done' ? '✅ ' : '⚠ '}${esc(b.detail || '')}</span>`;
+  if (!expanded) {
+    return `<div class="panel bd-card bd-card-collapsed" id="bd-${b.id}">
+      <div class="bd-compact-row">
+        <div class="bd-compact-main">
+          <a class="bm-title" href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title || b.url)}</a>
+          ${b.owner ? `<span class="plat-tag">${esc(b.owner)}</span>` : ''}
+          ${shotsCount ? `<span class="plat-tag">${shotsCount} 个镜头</span>` : ''}
+          ${st.like != null ? `<span class="bm-meta">赞 ${bmNum(st.like)}</span>` : ''}
+          ${stBadge}
+        </div>
+        <div class="bd-compact-ops">
+          ${rmButton({ url: b.url, title: b.title, owner: b.owner, stats: b.stats })}
+          <button type="button" class="btn" data-bd-toggle="${b.id}">展开明细 ▾</button>
+        </div>
+      </div>
+    </div>`;
+  }
   const topics = (BM.remakeTopics || []).map(t => `<option ${t === b.remake_topic ? 'selected' : ''}>${esc(t)}</option>`).join('');
   return `<div class="panel bd-card" id="bd-${b.id}">
     <div class="bd-head"><a class="bm-title" href="${esc(b.url)}" target="_blank" rel="noopener">${esc(b.title || b.url)}</a>
       <div class="bm-meta">${esc(b.owner || '')}${st.like != null ? ` · 赞 ${bmNum(st.like)} · 藏 ${bmNum(st.collect)} · 转 ${bmNum(st.share)} · 评 ${bmNum(st.reply)}` : ''}</div>
-      <div class="bm-save"><span class="bm-st ${b.state === 'failed' ? 'bad' : ''}">${run ? '⏳ ' : b.state === 'done' ? '✅ ' : '⚠ '}${esc(b.detail || '')}</span>
-        ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}${rmButton({ url: b.url, title: b.title, owner: b.owner, stats: b.stats })}</div></div>
+      <div class="bm-save">${stBadge}
+        ${run ? '' : `<button type="button" class="btn" data-bd-again="${esc(b.url)}">重新拆</button>`}${rmButton({ url: b.url, title: b.title, owner: b.owner, stats: b.stats })}<button type="button" class="btn" data-bd-toggle="${b.id}">收起明细 ▴</button></div></div>
     ${b.tone ? `<div class="bd-sec"><b>全片基调</b>${bdMd(b.tone.body)}</div>` : ''}
     ${b.table ? bdShots(b) : ''}
     ${b.sections.length ? `<div class="bd-grid">${b.sections.map(x => `<div class="bd-sec"><b>${esc(x.title)}</b>${bdMd(x.body)}</div>`).join('')}</div>` : ''}
@@ -209,7 +232,7 @@ const bmSpark = (pts) => {
   return `<svg class="bm-spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="涨势"><polyline points="${d}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 };
 const bmNum = (v) => v == null ? '–' : v >= 1e4 ? `${(v / 1e4).toFixed(1)}万` : String(v);
-function vBench() {
+function vBench(embedded = false) {
   if (!BM) return '<div class="empty" style="height:40vh">加载中…</div>';
   const P = BM.platforms;
   const accs = BM.accounts.map(a => `<div class="bm-acc">
@@ -234,7 +257,8 @@ function vBench() {
         ${s?.transcript ? `<details class="bm-tx"><summary>看文字稿</summary><pre>${esc(s.transcript)}</pre></details>` : ''}
       </div></div>`;
   };
-  return `<div class="h1">对标</div><p class="lead">盯住对标账号的新作品和涨势，爆了的可以直接拆解、复刻。</p>${sec('对标账号', `每 ${esc(BM.everyHours)} 小时看一次：发新作品推 Discord，7 天内记涨势，到这个号中位数的暴涨倍数就标「爆了」`)}
+  const head = embedded ? '' : '<div class="h1">对标</div><p class="lead">盯住对标账号的新作品和涨势，爆了的可以直接拆解、复刻。</p>';
+  return `${head}${sec('对标账号', `每 ${esc(BM.everyHours)} 小时看一次：发新作品推 Discord，7 天内记涨势，到这个号中位数的暴涨倍数就标「爆了」`)}
   <form class="panel bm-add" id="bench-add-form">
     <label class="lab" for="bench-url">贴对标账号主页链接（B站空间 / 抖音主页 / 小红书主页，App 里「分享主页」复制的整段也行）</label>
     <div class="bm-addrow"><input class="inp" id="bench-url" placeholder="https://space.bilibili.com/… 或 抖音、小红书主页链接" value="${esc(benchDraft)}" autocomplete="off">
@@ -255,7 +279,8 @@ async function loadBench() {
   if (!RM) await loadRemake();
   BM = await api('/api/benchmark').catch(e => ({ accounts: [], posts: [], platforms: {}, error: e.message }));
   clearTimeout(benchTimer);
-  if ((location.hash || '').startsWith('#/bench') && (BM.running || BM.accounts.some(a => !a.ok_at && !a.error) || BM.posts.some(p => p.save?.state === 'running') || (BM.breakdowns || []).some(b => b.state === 'running' || b.remake_state === 'running'))) benchTimer = setTimeout(async () => { await loadBench(); render(); }, 4000);
+  const inBench = (location.hash || '').startsWith('#/bench') || ((location.hash || '').startsWith('#/topics') && topicsTab === 'bench');
+  if (inBench && (BM.running || BM.accounts.some(a => !a.ok_at && !a.error) || BM.posts.some(p => p.save?.state === 'running') || (BM.breakdowns || []).some(b => b.state === 'running' || b.remake_state === 'running'))) benchTimer = setTimeout(async () => { await loadBench(); render(); }, 4000);
 }
 function vTraffic() {
   const hasAccounts = accountTraffic?.statuses?.length;
@@ -1257,7 +1282,7 @@ function vSalesLegacy() {
   <div class="btns" style="margin-top:18px">${sync}${O.siteError ? `<span role="status">${esc(O.siteError)}</span>` : ''}</div>`;
 }
 
-function vCalendar() {
+function vCalendar(embedded = false) {
   // 日历：上周、这周、下两周，每天列出这天发的期（已发布 / 已定时 / 等你点 / 计划中）
   const DAY = 864e5, now = new Date(), dow = (now.getDay() + 6) % 7, mon0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow - 7);
   const days = Array.from({ length: 28 }, (_, i) => new Date(mon0.getTime() + i * DAY)), key = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -1277,7 +1302,9 @@ function vCalendar() {
     }
   }
   const upcoming = O.episodes.filter(e => e.schedule && Date.parse(e.schedule) > Date.now()).length;
-  return `<div class="h1">日历</div><p class="lead">上周到未来两周的分发安排。${upcoming ? `接下来还有 <b>${upcoming}</b> 期要发。` : '接下来没有排期，可以用 <code>hub plan</code> 把下一期放进来。'}</p>
+  const head = embedded ? `<p class="lead">上周到未来两周的分发安排。${upcoming ? `接下来还有 <b>${upcoming}</b> 期要发。` : '接下来没有排期，可以用 <code>hub plan</code> 把下一期放进来。'}</p>`
+    : `<div class="h1">日历</div><p class="lead">上周到未来两周的分发安排。${upcoming ? `接下来还有 <b>${upcoming}</b> 期要发。` : '接下来没有排期，可以用 <code>hub plan</code> 把下一期放进来。'}</p>`;
+  return `${head}
   <div class="panel cal"><div class="cal-h">${'一二三四五六日'.split('').map(x => `<div>周${x}</div>`).join('')}</div><div class="cal-g">${days.map(d => { const k = key(d), list = by[k] || [];
     return `<div class="cal-d${k === today ? ' today' : ''}${d < new Date(now.getFullYear(), now.getMonth(), now.getDate()) ? ' past' : ''}"><div class="cal-n">${d.getDate() === 1 || d === days[0] ? `${d.getMonth() + 1}/` : ''}${d.getDate()}${k === today ? '<span>今天</span>' : ''}</div>
       ${list.map(e => { const img = e.covers.length ? `<img src="/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('3x4') ? '3x4' : e.covers[0]}&v=${e.coverVer || ''}" alt="">` : ''; if (e.__solo) { const sv = e.__solo, pend = PEND.includes(sv.state), ms = whenMs(sv.publishedAt), at = Number.isFinite(ms) ? new Date(ms) : null, label = pend ? sv.name : (sv.publishedTitle || sv.title || sv.name); return `<a class="cal-e ${pend ? 'todo' : 'ok'}" href="#/ep/${encodeURIComponent(e.id)}" title="${esc(e.name)} · ${esc(label)}">${img}<div><b>${esc(label)}</b><span><i></i>${pend ? '等你点发布' : `${esc(sv.name)} · ${at ? pad(at.getHours()) + ':' + pad(at.getMinutes()) + ' · ' : ''}已发布`}</span></div></a>`; } const [c, t] = st(e), at = new Date(e.publishAt || e.schedule || e.createdAt);
@@ -1288,18 +1315,23 @@ function vCalendar() {
         return `<a class="cal-e ${c}" href="#/ep/${encodeURIComponent(e.id)}" title="${esc(e.name)}${tip ? ' · ' + esc(tip) : ''}">${img}<div><b>${esc(e.nick)}</b><span><i></i>${spanT} · ${t}${e.views > 1 ? ' · ' + fmt(e.views) : ''}</span></div></a>`; }).join('')}</div>`; }).join('')}</div></div>
   <div class="cal-lg"><span><i class="ok"></i>已发布</span><span><i class="sch"></i>已定时</span><span><i class="todo"></i>等你点发布</span><span><i class="plan"></i>计划中</span><span><i class="bad"></i>异常</span></div>`;
 }
-function vArchive() {
-  if (!O.episodes.length) return `<div class="h1">档案</div><p class="lead">还没有登记的期数。</p>`;
-  return `<div class="h1">档案</div><p class="lead">每一期发了什么、发到哪、数据怎么样。</p>
+function vArchive(embedded = false) {
+  if (!O.episodes.length) return embedded ? '<div class="empty" style="height:140px">还没有登记的期数。</div>' : `<div class="h1">档案</div><p class="lead">还没有登记的期数。</p>`;
+  const head = embedded ? '' : '<div class="h1">档案</div><p class="lead">每一期发了什么、发到哪、数据怎么样。</p>';
+  return `${head}
   <div class="wall">${O.episodes.map(e => `<a class="panel poster" href="#/ep/${encodeURIComponent(e.id)}"><div class="im" style="${e.covers.length ? `background-image:url('/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('4x3') ? '4x3' : e.covers[0]}&v=${e.coverVer || ''}')` : ''}"></div>
     <div class="tx"><div class="ep">第 ${esc(e.episode)} 期 · ${when(e.publishAt || e.schedule || e.createdAt)}</div><h3>${esc(e.name)}</h3><div class="mt"><span class="gpill">${e.views > 1 ? fmt(e.views) + ' 播放' : '还没有播放数据'}</span><span class="gpill">${e.tasks.filter(t => t.state === 'published').length}/${e.tasks.filter(t => t.state !== 'skipped').length} 已发布</span></div></div></a>`).join('')}</div>`;
+}
+function vRecords() {
+  const tabs = `<div class="seg rec-tabs" role="tablist" aria-label="发布记录视图"><button type="button" role="tab" aria-selected="${recordsTab === 'archive'}" class="${recordsTab === 'archive' ? 'on' : ''}" data-records-tab="archive">列表档案 (${O.episodes.length})</button><button type="button" role="tab" aria-selected="${recordsTab === 'calendar'}" class="${recordsTab === 'calendar' ? 'on' : ''}" data-records-tab="calendar">排期日历</button></div>`;
+  return `<div class="h1">发布记录</div><p class="lead">每一期什么时候发、发到哪、播了多少。</p>${tabs}${recordsTab === 'calendar' ? vCalendar(true) : vArchive(true)}`;
 }
 
 async function vEpisode(id) {
   const e = await api('/api/episode?id=' + encodeURIComponent(id)), [t1, t2] = e.name.split(/[｜|]/).map(x => x.trim());
   const todo = e.tasks.filter(t => ['awaiting_user', 'filled'].includes(t.state)), ts = shownTasks(e);
   after = () => { const el = $('#c-line'); if (el) drawLines(el, samplesOf(e)); paintPreflight(e.id); };
-  return `<a class="back" href="#/archive">‹ 档案</a>
+  return `<a class="back" href="#/records">‹ 发布记录</a>
   <div class="panel ephero">${e.covers.length ? `<img src="/cover?id=${encodeURIComponent(e.id)}&k=${e.covers.includes('4x3') ? '4x3' : e.covers[0]}&v=${e.coverVer || ''}" alt="">` : '<div></div>'}
     <div><div class="eyebrow">第 ${esc(e.episode)} 期</div><div class="h1" style="margin:6px 0">${esc(t1)}</div>${t2 ? `<p class="lead" style="margin:0 0 14px">${esc(t2)}</p>` : ''}
       <div style="display:flex;gap:34px;flex-wrap:wrap;margin:6px 0 16px"><div><div class="lab" style="font-size:12px;color:var(--t3)">全平台播放</div><div class="val">${e.views > 1 ? fmt(e.views) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动</div><div class="val">${e.views > 1 ? fmt(e.inter) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">互动率</div><div class="val">${e.views > 1 ? pct(e.inter, e.views, 1) : '–'}</div></div><div><div style="font-size:12px;color:var(--t3)">已发布</div><div class="val">${ts.filter(t => t.state === 'published').length}/${ts.length}</div></div></div>
@@ -1495,22 +1527,31 @@ function vGroups() {
   <div class="btns group-quick"><button type="button" class="btn pri" data-jump="group-new">＋ 新建分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="button" class="btn" data-jump="group-move">编辑分组与承接规则</button><a class="btn" href="/p#/remake">去复刻页查看分组 ›</a></div>
   ${groupCards}
   <span id="group-new"></span>
-  ${sec('一键新建矩阵组（自动配齐独立 抖音 + 小红书 + B站 账号，可先挑要启用的平台）')}
-  <div class="panel"><form id="group-provision-form" class="group-edit-row" style="border-top:0;padding-top:0">
-    <label>新分组 ID（英文/数字）<input name="pId" placeholder="如 tech" maxlength="48" required></label>
-    <label>分组名称<input name="pName" placeholder="如 科技组" maxlength="40" required></label>
-    <label>内容定位<input name="pTopic" placeholder="如 AI 工具测评" maxlength="100"></label>
-    <div class="g-span2 g-plat-checks"><span>先启用哪些平台（不勾选的可稍后一键启用）</span><div class="g-plat-check-list">${CORE_PLATS.map(([pid, pname]) => `<label class="g-plat-chk"><input type="checkbox" name="pPlatOn" value="${pid}" checked>${pname}</label>`).join('')}</div></div>
-    <label>默认承接频道<input name="pChannels" placeholder="如 #带货, #宠物"></label>
-    <label>默认承接题材<input name="pTopics" placeholder="如 宠物、猫粮"></label>
-    <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
-    <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
-  </form></div>
+  <details class="panel grp-fold" id="group-new-det" ${grpNewOpen ? 'open' : ''}>
+    <summary><b>＋ 一键新建矩阵组</b><span>自动配齐 抖音 + 小红书 + B站 账号，默认折叠</span></summary>
+    <div class="grp-fold-body">
+      <form id="group-provision-form" class="group-edit-row" style="border-top:0;padding-top:0">
+        <label>新分组 ID（英文/数字）<input name="pId" placeholder="如 tech" maxlength="48" required></label>
+        <label>分组名称<input name="pName" placeholder="如 科技组" maxlength="40" required></label>
+        <label>内容定位<input name="pTopic" placeholder="如 AI 工具测评" maxlength="100"></label>
+        <div class="g-span2 g-plat-checks"><span>先启用哪些平台（不勾选的可稍后一键启用）</span><div class="g-plat-check-list">${CORE_PLATS.map(([pid, pname]) => `<label class="g-plat-chk"><input type="checkbox" name="pPlatOn" value="${pid}" checked>${pname}</label>`).join('')}</div></div>
+        <label>默认承接频道<input name="pChannels" placeholder="如 #带货, #宠物"></label>
+        <label>默认承接题材<input name="pTopics" placeholder="如 宠物、猫粮"></label>
+        <label>备注<input name="pNote" placeholder="可选" maxlength="200"></label>
+        <div class="group-edit-ops"><button type="submit" class="btn pri">一键创建并建号</button><span id="group-provision-msg" role="status"></span></div>
+      </form>
+    </div>
+  </details>
   <span id="group-move"></span>
-  ${sec('编辑现有分组：名字、启用平台、定位、默认承接频道/题材、绑定的号', '挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存；点频道小胶囊可快捷勾选该组默认承接的来源频道')}
-  <div class="panel"><form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
-    <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
-  </form></div>`;
+  <details class="panel grp-fold" id="group-edit-det" ${(grpEditOpen || groupsDirty) ? 'open' : ''}>
+    <summary><b>编辑现有分组与承接规则（${(G.groups || []).length} 个分组）</b><span>名字、平台启停、绑号与承接规则 · 挪号也在里面</span></summary>
+    <div class="grp-fold-body">
+      <div class="fine" style="margin-bottom:10px">挪号：在原来那组把这个号选成「未绑定」，在新组选上它，再点保存；点频道小胶囊可快捷勾选该组默认承接的来源频道</div>
+      <form id="groups-form"><div class="accounts">${editRows || '<div class="empty" style="height:48px">暂无分组</div>'}</div>
+        <div class="settings-footer"><button type="button" class="btn" data-add-group>添加空白分组</button>${O.driver !== 'plugin' ? '<button type="button" class="btn" data-add-dy-inline>＋ 添加新抖音号</button>' : ''}<button type="submit" class="btn pri">保存分组设置</button><span id="groups-message" role="status" aria-live="polite"></span></div>
+      </form>
+    </div>
+  </details>`;
 }
 function readGroupsForm(form) {
   return { groups: [...form.querySelectorAll('[data-group-row]')].map(row => {
@@ -1782,7 +1823,7 @@ function museCleanErr(err, loginState) {
   if (loginState === 'ok' && /^Muse (未返回媒体附件|image 生成失败)/.test(s)) return '';
   return s.replace(/(\/Users\/|\/home\/|~\/)\S+/g, '…');
 }
-function museSystemSectionHTML(muse) {
+function museSystemSectionHTML(muse, innerOnly = false) {
   if (!muse || !Array.isArray(muse.accounts) || !muse.accounts.length) return '';
   const s = muse.summary || {};
   const b = muse.bridge || {};
@@ -1826,6 +1867,9 @@ function museSystemSectionHTML(muse) {
     : anyOracle
       ? `1 号 CCBaga-B + 2–${fmt(totalSlots)} 号 Oracle 云机并发池（按需拉起 · 空闲关窗）`
       : `1 号 CCBaga-B + 2–${fmt(totalSlots)} 号 AliasMode 并发池（按需拉起 · 空闲关窗）`;
+  const tableAndBackup = `<div class="tw"><table><thead><tr><th>账号</th><th>登录/健康</th><th>窗口/工作</th><th>节点与代理</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>
+    ${museBackupHTML(MUSE_BK, slotNums) ? `<details class="sys-off-det"><summary>备用号与发货文本录入<span>点击展开录入或查看备用号</span></summary>${museBackupHTML(MUSE_BK, slotNums)}</details>` : ''}`;
+  if (innerOnly) return tableAndBackup;
   return `${sec(`Muse ${fmt(totalSlots)} 账号池`, poolDesc)}
   <div class="panel" id="muse-accounts">
     <div class="muse-head" style="margin-bottom:10px">
@@ -1842,9 +1886,31 @@ function museSystemSectionHTML(muse) {
         <button type="button" class="btn muse-refresh-btn" data-muse-refresh ${museLoading ? 'disabled' : ''}>${museLoading ? '刷新中…' : '刷新状态'}</button>
       </div>
     </div>
-    <div class="tw"><table><thead><tr><th>账号</th><th>登录/健康</th><th>窗口/工作</th><th>节点与代理</th><th>详情</th></tr></thead><tbody>${rows}</tbody></table></div>
-    ${museBackupHTML(MUSE_BK, slotNums) ? `<details class="sys-off-det"><summary>备用号与发货文本录入<span>点击展开录入或查看备用号</span></summary>${museBackupHTML(MUSE_BK, slotNums)}</details>` : ''}
+    ${tableAndBackup}
   </div>`;
+}
+function museCompactSectionHTML(muse) {
+  if (!muse || !Array.isArray(muse.accounts) || !muse.accounts.length) return '';
+  const s = muse.summary || {};
+  const b = muse.bridge || {};
+  const am = muse.aliasmode || {};
+  const totalSlots = s.total ?? muse.accounts.length ?? 5;
+  const poolSlots = b.pool?.total_slots || totalSlots;
+  return `${sec(`Muse ${fmt(totalSlots)} 账号池`, '1 行实时摘要；展开可看每路登录/代理细节与备用号录入')}
+  <div class="panel sys-compact-row" id="muse-accounts">
+    <div class="sys-compact-info">
+      <span class="muse-stat">已配 <b>${fmt(s.configured ?? 0)}</b>/${fmt(totalSlots)}</span>
+      <span class="muse-stat">可用/已登 <b>${fmt(s.readyOrLoggedIn ?? 0)}</b>/${fmt(totalSlots)}</span>
+      <span class="muse-stat${s.proxyOk === s.proxyConfigured && s.proxyConfigured ? ' ok' : s.proxyConfigured && s.proxyOk === 0 ? ' bad' : ''}">代理连通 <b>${fmt(s.proxyOk ?? 0)}</b>/${fmt(s.proxyConfigured ?? 0)}</span>
+      <span class="muse-stat${b.ok ? (s.busy ? ' warn' : ' ok') : ' bad'}">MuseBridge <b>${b.ok ? (s.busy ? `并发忙碌 (${s.busy} 路)` : b.pool ? `${fmt(poolSlots)} 号并发池在线` : '在线') : '离线'}</b></span>
+      <span class="muse-stat">AliasMode API <b>${am.apiUp ? '在线' : '未开'}</b></span>
+    </div>
+    <div class="sys-compact-ops">
+      ${muse.updatedAt ? `<span class="muse-ts">更新 ${when(muse.updatedAt)}</span>` : ''}
+      <button type="button" class="btn muse-refresh-btn" data-muse-refresh ${museLoading ? 'disabled' : ''}>${museLoading ? '刷新中…' : '刷新状态'}</button>
+    </div>
+  </div>
+  <details class="panel sys-ops-det" id="muse-accounts-det"><summary><b>展开 Muse 账号池明细与备用号录入</b><span>共 ${fmt(totalSlots)} 路并发槽 · 点击展开查看详情、重新登录与备用号录入</span></summary><div class="sys-ops-body">${museSystemSectionHTML(muse, true)}</div></details>`;
 }
 // Muse 备用号（用户 11-29「自动上号…我多备几个 万一号真死了 就自动换」）：贴发货文本录入，只显示邮箱和状态
 const MUSE_BK_STATUS = { ready: ['备用', 'ok'], in_use: ['在用', ''], dead: ['已死', 'bad'], login_failed: ['上号失败', 'bad'], face_verify: ['卡在人脸验证', 'bad'], server_assigned: ['已分服务器', ''] };
@@ -1915,7 +1981,7 @@ function vSystem() {
   ${D ? `<details id="douyin-account-settings" class="panel settings-panel" ${douyinDirty ? 'open' : ''}><summary>抖音多账号设置（${(D.douyinAccounts || []).length} 个）</summary>${douyinSettingsHTML(D)}</details>` : ''}
   ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
-  ${museSystemSectionHTML(MUSE || O.muse)}
+  ${museCompactSectionHTML(MUSE || O.muse)}
   ${breezeBackendSectionHTML(BREEZE)}
   ${sec('集成')}
   <div class="sys-2col sys-itg">
@@ -1932,6 +1998,7 @@ function vSystem() {
     </div>
   </div>
   ${O.siteOn ? `${sec('收入来源')}<div class="panel"><div class="btns">${abtn({ type: 'board' }, `同步${esc(O.siteName || '知识站')}数据`)}</div></div>` : ''}
+  ${sysOpsSectionHTML()}
   ${O.actions?.length ? `<div class="panel system-actions"><h3>操作记录</h3>${O.actions.map(a => `<div class="prow"><span>${esc(a.label)}</span><span>${a.done ? (a.ok ? '完成' : '出错') : '进行中'}</span>${a.done && !a.ok ? `<span class="d">${esc(a.tail)}</span>` : ''}</div>`).join('')}</div>` : ''}
   <div class="sys-2col">
     <div class="panel sys-tasks">
@@ -1945,11 +2012,58 @@ function vSystem() {
   </div>`;
 }
 
-// 热点选题雷达 + 选题池
+function sysOpsSectionHTML() {
+  if (!GW || typeof serviceCard !== 'function') {
+    return `${sec('运维与监控', 'z家服务、机器与 Colab、中转站钱包、AI 与云端额度')}
+    <div class="panel sys-compact-row">${GW?.error ? `<span class="fine" style="color:var(--crit)">运维监控暂不可用：${esc(GW.error)}</span>` : '<span class="fine">正在加载运维监控…</span>'}</div>`;
+  }
+  const h = location.hash || '';
+  const svcs = GW.services || [];
+  const svcBad = svcs.filter(s => s.state === 'bad').length;
+  const svcAlert = svcBad > 0;
+  const svcBody = svcs.length ? `<div class="svcs">${svcs.map(serviceCard).join('')}</div>` : '<div class="fine">没有登记服务</div>';
+
+  const machines = [...(GW.machines || []), ...(GW.servers || [])];
+  const colabs = GW.colab || [];
+  const machOff = machines.filter(m => m.online === false).length;
+  const machAlert = machOff > 0;
+  const machBody = `<div class="g6">${machines.map(machineCard).join('')}${colabs.map(colabCard).join('')}</div>`;
+
+  const N = GW.newapi;
+  const naAlert = !!(N && (N.alert || N.error));
+  const naSub = N && N.configured ? (N.alert ? (N.alerts || []).join(' · ') || '存在异常告警' : `${N.systemName || '中转站'}运行正常${N.wallets?.summary?.lowestBalanceUsd != null ? ` · 最低钱包 $${Number(N.wallets.summary.lowestBalanceUsd).toFixed(2)}` : ''}`) : '未接入中转站';
+  const naBody = N ? newapiSection(N, { hideHeader: true, profitWindow: gwProfitWin, profitByWindow: gwProfitByWin, profitSwitchBusy: gwProfitBusy, profitSwitchError: gwProfitErr }) : '<div class="fine">中转站数据未配置</div>';
+
+  const roles = GW.roles || [];
+  const quotaBad = roles.some(r => r.exhausted || r.quotaStatus === 'error') || !!GW.spend?.error;
+  const quotaBody = `<div class="g6">${quotaCards(GW.spend, GW, roles)}</div>`;
+
+  const det = (id, title, summary, alert, bodyHtml) => {
+    const open = alert || h.includes('#' + id);
+    return `<details class="panel sys-ops-det${alert ? ' has-alert' : ''}" id="${id}" ${open ? 'open' : ''}><summary><b>${esc(title)}</b><span>${esc(summary)}</span></summary><div class="sys-ops-body">${bodyHtml}</div></details>`;
+  };
+  return `${sec('运维与监控', 'z家服务、机器与 Colab、中转站钱包与额度；平时默认收起，有异常自动标红展开')}
+  ${det('sys-services', `z家服务（${svcs.length}）`, svcAlert ? `${svcBad} 项异常，请展开排查` : '全部运行正常', svcAlert, svcBody)}
+  ${det('sys-machines', `机器 / Colab（${machines.length + colabs.length}）`, machAlert ? `${machOff} 台离线` : `在线 ${machines.length - machOff}/${machines.length}${colabs.length ? ` · Colab ${colabs.length} 张卡` : ''}`, machAlert, machBody)}
+  ${det('sys-newapi', '中转站与上游钱包', naSub, naAlert, naBody)}
+  ${det('sys-quota', 'AI 与云端额度', quotaBad ? '有角色额度用完或查询失败' : 'AI 订阅、Colab / Flow 积分与服务器流量正常', quotaBad, quotaBody)}`;
+}
+
+// 热点选题雷达 + 选题池 + 对标爆款
 const trendHours = (m) => m < 30 ? '刚上榜' : m < 60 ? `在榜 ${m} 分钟` : `在榜 ${(m / 60).toFixed(m < 600 ? 1 : 0)} 小时`;
 function vTopics() {
-  if (!TR) return '<div class="empty" style="height:40vh">还没取到热点数据</div>';
-  const c = TR.config, items = TR.items || [], pool = TR.pool || [];
+  const bdCnt = (BM?.breakdowns || []).length;
+  const tabs = `<div class="seg topics-tabs" role="tablist" aria-label="选题与对标视图"><button type="button" role="tab" aria-selected="${topicsTab === 'radar'}" class="${topicsTab === 'radar' ? 'on' : ''}" data-topics-tab="radar">热点选题</button><button type="button" role="tab" aria-selected="${topicsTab === 'bench'}" class="${topicsTab === 'bench' ? 'on' : ''}" data-topics-tab="bench">对标爆款${bdCnt ? ` (${bdCnt})` : ''}</button></div>`;
+  const lead = topicsTab === 'bench'
+    ? '盯住对标账号的新作品和涨势，拆解卡默认收起，点击可展开动作表并一键复刻。'
+    : '热点雷达抓到的题先收进选题池，写剧本时从池里挑；已下榜热点默认收起。';
+  if (topicsTab === 'bench') {
+    return `<div class="h1">选题</div><p class="lead">${lead}</p>${tabs}${vBench(true)}`;
+  }
+  if (!TR) return `<div class="h1">选题</div><p class="lead">${lead}</p>${tabs}<div class="empty" style="height:40vh">还没取到热点数据</div>`;
+  const c = TR.config, allItems = TR.items || [], pool = TR.pool || [];
+  const offCount = allItems.filter(x => !x.onList).length;
+  const items = trendShowOffList ? allItems : allItems.filter(x => x.onList);
   const okAt = TR.lastRun ? when(TR.lastRun) : '还没抓过';
   const bad = (TR.sources || []).filter(s => s.error);
   const next = c.pushHours.map(h => `${h}:00`).join('、');
@@ -1962,13 +2076,13 @@ function vTopics() {
     <input class="inp pool-note" data-pool-note="${p.id}" value="${esc(p.note || '')}" placeholder="想怎么做（可不填）">
     <button type="button" class="btn" data-pool-act="${p.status === '已做' ? 'todo' : 'done'}" data-id="${p.id}">${p.status === '已做' ? '改回待做' : '标记已做'}</button>
     <button type="button" class="btn" data-pool-act="remove" data-id="${p.id}">移出</button></div>`;
-  return `<div class="h1">选题</div><p class="lead">热点雷达抓到的题先收进选题池，写剧本时从池里挑。</p>${sec('选题池', `写剧本时从这里挑 · 待做 ${pool.filter(p => p.status === '待做').length} 条`)}
+  return `<div class="h1">选题</div><p class="lead">${lead}</p>${tabs}${sec('选题池', `写剧本时从这里挑 · 待做 ${pool.filter(p => p.status === '待做').length} 条`)}
   <div class="panel">${pool.map(prow).join('') || '<div class="empty" style="height:60px">池子还是空的：在下面热点里点「收进选题池」</div>'}</div>
   ${sec('热点雷达', `抖音、B站、微博、知乎热榜，每 ${TR.everyMin} 分钟抓一次 · 上次 ${esc(okAt)} · 每天 ${esc(next)} 推 Discord`)}
   <div class="panel">
-    <div class="btns trend-bar"><button type="button" class="btn ${trendAll ? '' : 'pri'}" data-trend-all="0">只看沾边的</button><button type="button" class="btn ${trendAll ? 'pri' : ''}" data-trend-all="1">全部热榜</button><button type="button" class="btn" data-trend-refresh ${trendBusy ? 'disabled' : ''}>${trendBusy ? '抓取中…' : '现在抓一次'}</button></div>
+    <div class="btns trend-bar"><button type="button" class="btn ${trendAll ? '' : 'pri'}" data-trend-all="0">只看沾边的</button><button type="button" class="btn ${trendAll ? 'pri' : ''}" data-trend-all="1">全部热榜</button>${offCount ? `<button type="button" class="btn" data-trend-offlist>${trendShowOffList ? `隐藏已下榜 (${offCount})` : `显示已下榜 (${offCount})`}</button>` : ''}<button type="button" class="btn" data-trend-refresh ${trendBusy ? 'disabled' : ''}>${trendBusy ? '抓取中…' : '现在抓一次'}</button></div>
     ${bad.length ? `<div class="fine" role="status">没抓到：${bad.map(s => `${esc(s.name)}（${esc(s.error.split(' ').slice(1).join(' '))}）`).join('、')}</div>` : ''}
-    ${items.map(row).join('') || `<div class="empty" style="height:60px">${trendAll ? '还没抓到热榜' : '最近一天没有和题材沾边的热点'}</div>`}
+    ${items.map(row).join('') || `<div class="empty" style="height:60px">${offCount && !trendShowOffList ? `当前在榜 0 条，有 ${offCount} 条已下榜（点上方「显示已下榜」查看）` : trendAll ? '还没抓到热榜' : '最近一天没有和题材沾边的热点'}</div>`}
   </div>
   <details class="panel" id="trend-settings"><summary>雷达设置（题材关键词、推送钟点）</summary>
     <form id="trend-settings-form">
@@ -1990,7 +2104,15 @@ async function loadTrends() { TR = await api('/api/trends' + (trendAll ? '?all=1
 async function render(forceSettingsRender = false) {
   captureSiteDraft(); captureFsDraft();
   // 页名只取 #/ 后到下一个 / # ? 为止：#/system#muse-accounts 是系统页里的 Muse 区块，不能当成页名 system#muse-accounts 落回流量页（用户 11-29「点muse详情 只会跳转到流量」）
-  const h = location.hash || '#/traffic', key = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split(/[/#?]/)[0], app = $('#app'); after = () => {};
+  const h = location.hash || '#/traffic', rawKey = h.startsWith('#/ep/') ? 'archive' : h.slice(2).split(/[/#?]/)[0], app = $('#app'); after = () => {};
+  if (render._lastRawKey !== rawKey) {
+    if (rawKey === 'bench') topicsTab = 'bench';
+    else if (rawKey === 'topics') topicsTab = 'radar';
+    if (rawKey === 'calendar') recordsTab = 'calendar';
+    else if (rawKey === 'archive' || rawKey === 'records') recordsTab = 'archive';
+    render._lastRawKey = rawKey;
+  }
+  const key = rawKey === 'bench' ? 'topics' : (['calendar', 'archive', 'records'].includes(rawKey) ? 'records' : rawKey);
   if (key === 'assets') { location.replace('/assets'); return; }
   if (!O || ((settingsDirty && $('#settings-form') || douyinDirty && $('#douyin-settings-form') || xhsDirty && $('#xhs-settings-form')) && key === 'system' && !forceSettingsRender)) return;
   if (groupsDirty && $('#groups-form') && key === 'groups' && !forceSettingsRender) return;
@@ -2017,12 +2139,16 @@ async function render(forceSettingsRender = false) {
         if (!xhsDirty) X = Array.isArray(xh?.xhsAccounts) ? xh : null;
       }
       BREEZE = await api('/api/breeze-backend').catch(e => ({ error: e.message || '配音网关不可达' }));
+      const gwUrl = gwProfitWin && gwProfitWin !== 'today' ? `/api/gateway?profitWindow=${encodeURIComponent(gwProfitWin)}` : '/api/gateway';
+      const gwLatest = await api(gwUrl).catch(e => ({ error: e.message || '运维监控不可达' }));
+      if (!gwLatest?.error) { GW = gwLatest; if (gwLatest.newapi?.profit) gwProfitByWin[gwProfitWin || 'today'] = gwLatest.newapi.profit; }
+      else if (!GW) GW = gwLatest;
     }
     if (key === 'topics' && !document.activeElement?.closest?.('#trend-settings-form, .pool-note')) await loadTrends();
     else if (key === 'topics' && !TR) await loadTrends();
-    if (key === 'bench') await loadBench();
+    if (key === 'topics' && (topicsTab === 'bench' || !BM)) await loadBench();
     if (key === 'remake') await loadRemake();
-    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ bench: vBench, remake: vRemake, topics: vTopics, groups: vGroups, traffic: vTraffic, calendar: vCalendar, convert: vConvert, archive: vArchive, system: vSystem }[key] || vTraffic)();
+    body = h.startsWith('#/ep/') ? await vEpisode(decodeURIComponent(h.slice(5))) : ({ remake: vRemake, topics: vTopics, groups: vGroups, traffic: vTraffic, records: vRecords, convert: vConvert, system: vSystem }[key] || vTraffic)();
   } catch (e) { body = `<div class="empty" style="height:40vh">出错了：${esc(e.message)}</div>`; }
   if (h !== (location.hash || '#/traffic')) return;
   if (((settingsDirty && $('#settings-form')) || (douyinDirty && $('#douyin-settings-form')) || (xhsDirty && $('#xhs-settings-form'))) && key === 'system' && !forceSettingsRender) return;
@@ -2037,9 +2163,11 @@ async function render(forceSettingsRender = false) {
   const visibleGroupsForm = $('#groups-form');
   if (key !== 'groups' && groupsDirty && visibleGroupsForm && G) G = { ...G, ...readGroupsForm(visibleGroupsForm) };
   const trendSettingsOpen = key === 'topics' && $('#trend-settings')?.open;
-  const accountSettingsOpen = key === 'system' && $('#account-settings')?.open;
-  const douyinSettingsOpen = key === 'system' && $('#douyin-account-settings')?.open;
-  const xhsSettingsOpen = key === 'system' && $('#xhs-account-settings')?.open;
+  const sysDetOpen = key === 'system' ? [...app.querySelectorAll('.sys-ops-det[open], .settings-panel[open]')].map(d => d.id).filter(Boolean) : [];
+  const grpNewCurOpen = key === 'groups' ? !!$('#group-new-det')?.open : grpNewOpen;
+  const grpEditCurOpen = key === 'groups' ? !!$('#group-edit-det')?.open : grpEditOpen;
+  if (key === 'groups' && $('#group-new-det')) grpNewOpen = grpNewCurOpen;
+  if (key === 'groups' && $('#group-edit-det')) grpEditOpen = grpEditCurOpen;
   const taOpenIds = key === 'traffic' ? [...app.querySelectorAll('.ta-collapse[open]')].map(d => d.id).filter(Boolean) : [];
   // 整页重画时把同一个地址的视频节点原样搬回去：不然每次刷新（60 秒一次，后台有动作时 4 秒一次）播放器被拆掉重建，正在看的预览从头重下（11-30「预览特别卡」）
   const playing = new Map([...app.querySelectorAll('video[src]')].map(v => [v.getAttribute('src'), v]));
@@ -2047,9 +2175,9 @@ async function render(forceSettingsRender = false) {
   app.innerHTML = topbar(O, key) + body;
   for (const v of app.querySelectorAll('video[src]')) { const old = playing.get(v.getAttribute('src')); if (old) { v.replaceWith(old); playing.delete(v.getAttribute('src')); } }
   if (trendSettingsOpen && $('#trend-settings')) $('#trend-settings').open = true;
-  if (accountSettingsOpen && $('#account-settings')) $('#account-settings').open = true;
-  if (douyinSettingsOpen && $('#douyin-account-settings')) $('#douyin-account-settings').open = true;
-  if (xhsSettingsOpen && $('#xhs-account-settings')) $('#xhs-account-settings').open = true;
+  for (const id of sysDetOpen) { const d = document.getElementById(id); if (d) d.open = true; }
+  if (key === 'groups' && grpNewCurOpen && $('#group-new-det')) $('#group-new-det').open = true;
+  if (key === 'groups' && grpEditCurOpen && $('#group-edit-det')) $('#group-edit-det').open = true;
   for (const id of taOpenIds) { const d = document.getElementById(id); if (d) d.open = true; }
   after();
   const pageRouteKey = 'p:' + (h.startsWith('#/ep/') ? h : key);
@@ -2058,7 +2186,16 @@ async function render(forceSettingsRender = false) {
   globalThis.zjMotion?.enhance(app, { routeKey: pageRouteKey, isRefresh });
   if (fsDraft != null) { const wh = $('#fs-webhook'); if (wh) wh.value = fsDraft; }
   const anchor = h.startsWith('#/ep/') ? '' : h.slice(2).split('#')[1];
-  if (anchor && anchorShown !== h) { const el = document.getElementById(anchor); if (el) { anchorShown = h; el.scrollIntoView({ block: 'start' }); } }
+  if (anchor && anchorShown !== h) {
+    const el = document.getElementById(anchor);
+    if (el) {
+      if (el.tagName === 'DETAILS') el.open = true;
+      const parentDet = el.closest?.('details');
+      if (parentDet) parentDet.open = true;
+      anchorShown = h;
+      el.scrollIntoView({ block: 'start' });
+    }
+  }
 }
 async function load() {
   try {
@@ -2252,6 +2389,41 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  const ttab = e.target.closest('[data-topics-tab]');
+  if (ttab) {
+    const nextTab = ttab.dataset.topicsTab === 'bench' ? 'bench' : 'radar';
+    topicsTab = nextTab;
+    if (nextTab === 'radar' && (location.hash || '').startsWith('#/bench')) history.replaceState(null, '', '#/topics');
+    if (nextTab === 'bench' && !BM) await loadBench();
+    await render();
+    return;
+  }
+  const toff = e.target.closest('[data-trend-offlist]');
+  if (toff) { trendShowOffList = !trendShowOffList; await render(); return; }
+  const rtab = e.target.closest('[data-records-tab]');
+  if (rtab) { recordsTab = rtab.dataset.recordsTab === 'calendar' ? 'calendar' : 'archive'; await render(); return; }
+  const pwin = e.target.closest('[data-profit-window]');
+  if (pwin) {
+    const win = pwin.dataset.profitWindow === '24h' ? '24h' : 'today';
+    gwProfitWin = win;
+    gwProfitErr = '';
+    if (gwProfitByWin[win]) { await render(); return; }
+    const seq = ++gwProfitSeq;
+    gwProfitBusy = true;
+    await render();
+    try {
+      const latest = await api(`/api/gateway?profitWindow=${encodeURIComponent(win)}`);
+      if (seq !== gwProfitSeq) return;
+      GW = latest;
+      if (latest?.newapi?.profit) gwProfitByWin[win] = latest.newapi.profit;
+    } catch (err) {
+      if (seq !== gwProfitSeq) return;
+      gwProfitErr = err.message || '盈利拉取失败';
+    } finally {
+      if (seq === gwProfitSeq) { gwProfitBusy = false; await render(); }
+    }
+    return;
+  }
   const ta = e.target.closest('[data-trend-all]');
   if (ta) { trendAll = ta.dataset.trendAll === '1'; await loadTrends(); await render(); return; }
   const tf = e.target.closest('[data-trend-refresh]');
@@ -2333,7 +2505,13 @@ document.addEventListener('click', async (e) => {
     finally { ab.disabled = false; }
     return;
   }
-  const jump = e.target.closest('[data-jump]'); if (jump) { document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  const jump = e.target.closest('[data-jump]'); if (jump) {
+    const jid = jump.dataset.jump;
+    if (jid === 'group-new') { grpNewOpen = true; const d = $('#group-new-det'); if (d) d.open = true; }
+    if (jid === 'group-move') { grpEditOpen = true; const d = $('#group-edit-det'); if (d) d.open = true; }
+    document.getElementById(jid)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   const tg = e.target.closest('[data-traffic-group]'); if (tg) { trafficGroup = tg.dataset.trafficGroup; trafficPage = 0; taTrendAccount = 'auto'; taAudienceAccount = 'auto'; await refreshAccountTraffic(); return; }
   const taBar = e.target.closest('[data-ta-bar]'); if (taBar) { taBarMetric = taBar.dataset.taBar; await render(true); return; }
   const taSc = e.target.closest('[data-ta-scatter-tiny]'); if (taSc) { taScatterHideTiny = !taScatterHideTiny; await render(true); return; }
@@ -3102,7 +3280,16 @@ function rmCard(cardGroup, optsCfg = {}) {
   // 去掉与主负责完全重复的第一项，避免「大豆包 整条跟进」紧接着又出现「大豆包 · 整条跟进」
   const extraAssigns = (t.assignments || []).filter((a, idx) => !(idx === 0 && a.project === owner.project && (a.role || '整条跟进') === (owner.role || '整条跟进') && (a.note || '') === (owner.note || '')));
   const assignChips = extraAssigns.length ? `<div class="rm-assign-chips">${extraAssigns.map(a => `<span class="rm-assign-chip"><b>${esc(a.display)}</b> · ${esc(a.role || '跟进')}${a.note ? `（${esc(a.note)}）` : ''}</span>`).join('')}</div>` : '';
-  const showRetryBtn = !t.running && (t.state === 'failed' || t.state === 'pending' || rep.status === 'failed');
+  const fbBanner = t.failureBanner;
+  const bannerRunning = !!(fbBanner && (fbBanner.running || fbBanner.kind === 'warning_running'));
+  const bannerStage = fbBanner?.stageName || fbBanner?.stageLabel || '流水线';
+  const alertBannerHtml = fbBanner
+    ? `<div class="rm-alert-banner${bannerRunning ? ' is-running' : ''}" role="alert"><div class="rm-alert-banner-main"><b>${bannerRunning ? '⏳ 当前正在重跑，上轮卡在' : '⛔ 卡在'}「${esc(bannerStage)}」：</b><span class="rm-alert-banner-msg">${esc(fbBanner.reason)}</span></div>${!t.running ? `<button type="button" class="btn" data-rm-retry="${t.id}" title="重试流水线并重新播报通知">↻ 重试</button>` : ''}</div>`
+    : (!hasVideo && !isDone
+      ? `<div class="rm-alert-banner" role="alert"><div class="rm-alert-banner-main"><b>⚠ 暂未生成可播成片：</b><span class="rm-alert-banner-msg">当前没有 preview 或终版视频文件，请点「↻ 重试」或对应阶段「↻」重跑</span></div>${!t.running ? `<button type="button" class="btn" data-rm-retry="${t.id}" title="重试流水线">↻ 重试</button>` : ''}</div>`
+      : '');
+  const showRetryBtn = !t.running && (t.state === 'failed' || t.state === 'pending' || rep.status === 'failed' || !!fbBanner || (!hasVideo && !isDone));
+  const suppressDetail = !hasVideo && /可直接播放|粗剪等你|等你审看/.test(t.detail || '');
   const selIds = inDoneSection ? versions.map(v => v.id) : versions.filter(v => !rmIsTaskDone(v)).map(v => v.id);
   const allChecked = selIds.length > 0 && selIds.every(id => rmBatchSel.has(id));
   const metaStrip = `<div class="rm-meta-strip${!t.group ? ' is-pending' : ''}">
@@ -3173,12 +3360,13 @@ function rmCard(cardGroup, optsCfg = {}) {
       </div>
     </div>
     ${verBar}
+    ${alertBannerHtml}
     ${metaStrip}
-    ${t.detail ? `<div class="rm-detail">${esc(t.running && t.stages.find(s => s.status === 'running')?.note ? `流水线在跑：${t.stages.find(s => s.status === 'running').note}` : t.detail)}</div>` : ''}
+    ${t.detail && !suppressDetail ? `<div class="rm-detail">${esc(t.running && t.stages.find(s => s.status === 'running')?.note ? `流水线在跑：${t.stages.find(s => s.status === 'running').note}` : t.detail)}</div>` : ''}
     ${stepper}
     ${rmComposerHtml(t, d)}
     ${hasVideo || pub ? `<div class="rm-pub${hasVideo ? '' : ' no-video'}">${videoHtml}
-      <div class="rm-pubside">${t.versionNote ? `<div class="rm-ver-note">${esc(t.versionNote)}</div>` : ''}${target}${pub ? `<b>发布素材</b>${copy}` : '<div class="fine">预览成片可直接观看；发完视频后可点右上角「🚀 已发布」收起</div>'}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size || '1080p')}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">打开高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ''}</div>` : ''}${pubState ? `<div class="rm-confirm-row">${pubState}</div>` : ''}</div></div>` : ''}
+      <div class="rm-pubside">${t.versionNote ? `<div class="rm-ver-note">${esc(t.versionNote)}</div>` : ''}${target}${pub ? `<b>发布素材</b>${copy}` : `<div class="fine">${hasVideo ? '预览成片可直接观看；发完视频后可点右上角「🚀 已发布」收起' : '暂未生成成片，暂无可播放视频'}</div>`}${t.files.cover ? `<img class="rm-cover" src="${rmFile(t, 'cover')}" alt="封面">` : ''}${t.hq ? `<div class="rm-hq">1080 高清 ${esc(t.hq.size || '1080p')}${t.files.hq ? ` · <a href="${rmFile(t, 'hq')}" target="_blank" rel="noopener">打开高清版</a>` : ''}${t.hq.cloud ? ` · 已上云 <span class="mono">${esc(t.hq.cloud.replace(/^gdrive:/, ''))}</span>` : ''}</div>` : ''}${pubState ? `<div class="rm-confirm-row">${pubState}</div>` : ''}</div></div>` : ''}
     ${rmRevisionsHtml(t)}
     ${qa}${fb}</div>`;
 }
@@ -3406,7 +3594,7 @@ function vRemake() {
     : '';
   const body = tasks.length
     ? `${sectionsHtml}${allDoneClearBanner}${doneSectionHtml}${emptyFooter}`
-    : `<div class="empty" style="height:120px">还没有复刻任务：到「对标」页，在一条作品或拆解卡上点「自动复刻」</div>${emptyFooter}`;
+    : `<div class="empty" style="height:120px">还没有复刻任务：到「选题 → 对标爆款」页，在一条作品或拆解卡上点「自动复刻」</div>${emptyFooter}`;
   return `<div class="h1">复刻</div><p class="lead">待处理任务置顶清晰呈现，已做完或已发布的旧任务默认收起；支持一键标完成/已发布、批量收起与自动识别已发作品。</p>
     ${RM.error ? `<div class="empty">${esc(RM.error)}</div>` : ''}${rmCreatePanelHtml()}${toolbar}${body}`;
 }
@@ -3976,7 +4164,8 @@ document.addEventListener('submit', async (e) => {
   catch (err) { toast(err.message); btn.disabled = false; }
 });
 document.addEventListener('click', async (e) => {
-  const g = e.target.closest?.('[data-bd-goto]'); if (g) { document.getElementById('bd-' + g.dataset.bdGoto)?.scrollIntoView({ behavior: 'smooth' }); return; }
+  const bdt = e.target.closest?.('[data-bd-toggle]'); if (bdt) { const id = Number(bdt.dataset.bdToggle); bdExpanded[id] = !bdExpanded[id]; await render(); return; }
+  const g = e.target.closest?.('[data-bd-goto]'); if (g) { const id = Number(g.dataset.bdGoto); if (!bdExpanded[id]) { bdExpanded[id] = true; await render(); } document.getElementById('bd-' + id)?.scrollIntoView({ behavior: 'smooth' }); return; }
   const b = e.target.closest?.('[data-bd-again],[data-bd-remake]'); if (!b) return;
   b.disabled = true;
   try {

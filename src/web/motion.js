@@ -82,7 +82,7 @@
 
   function updateActiveHomeSection() {
     if (!homeStickyEl) return;
-    const ids = ['sec-todo', 'sec-muse', 'sec-quota', 'sec-newapi', 'sec-machines', 'sec-services', 'sec-roles'];
+    const ids = ['sec-todo', 'sec-board', 'sec-muse'];
     const offset = window.innerWidth <= 1100 ? 124 : 96; // 来源：吸顶栏高度+上下留白偏移，匹配视觉进入点
     let cur = ids[0];
     for (const id of ids) {
@@ -293,7 +293,7 @@
         return `<div class="zj-lp-row ${cls}"><i></i><span>${esc(txt)}</span></div>`;
       }).join('');
       if (!items) return;
-      lightsPopEl.innerHTML = `<div class="zj-lp-head"><b>实时运行灯</b><span>悬停快览</span></div><div class="zj-lp-list">${items}</div><div class="zj-lp-foot"><a href="/p#/system">系统体检与登录 ›</a><a href="/">内容大屏 ›</a></div>`;
+      lightsPopEl.innerHTML = `<div class="zj-lp-head"><b>实时运行灯</b><span>悬停快览</span></div><div class="zj-lp-list">${items}</div><div class="zj-lp-foot"><a href="/p#/system">系统与运维监控 ›</a><a href="/home">返回总览 ›</a></div>`;
       const r = lights.getBoundingClientRect();
       lightsPopEl.style.left = `${Math.round(r.right + 14)}px`;
       lightsPopEl.style.bottom = `${Math.max(14, Math.round(window.innerHeight - r.bottom))}px`;
@@ -451,11 +451,11 @@
     if (meta?.nezhaUrl) ext.push({ href: meta.nezhaUrl, label: '服务器监控面板', sub: '查看节点负载、网络与流量', ext: true });
 
     const nav = [
-      { href: '/', label: '内容大屏', sub: '矩阵分组、Muse 5号与粉丝走势' },
       { href: '/p#/remake', label: '自动复刻', sub: '跟踪八环节进度与提修改意见' },
+      { href: '/p#/topics', label: '选题与对标', sub: '热点雷达、爆款拆解与一键复刻' },
+      { href: '/p#/groups', label: '矩阵账号分组', sub: '分组、流量数据与发布记录' },
       { href: '/assets', label: '媒体素材库', sub: '成片叠堆预览、标已看与定稿' },
-      { href: '/study', label: '学业看板', sub: '作业提交追踪、考试时间与学习笔记' },
-      { href: '/p#/system', label: '系统与平台登录', sub: '平台体检、账号配置与集成' },
+      { href: '/p#/system', label: '系统与运维监控', sub: '机器、服务、中转站、钱包与平台登录' },
     ];
 
     const renderItem = (it) => `<a class="zj-hm-item" href="${esc(it.href)}"${it.ext ? ' target="_blank" rel="noopener"' : ''}>
@@ -481,12 +481,8 @@
     const wasMenuOpen = homeStickyEl.querySelector('[data-zj-hmenu]')?.classList.contains('is-open');
     const sections = [
       ['sec-todo', '要你动手', meta.todoCount || 0],
+      ['sec-board', '账号与粉丝', 0],
       ['sec-muse', 'Muse', meta.museRunning || 0],
-      ['sec-quota', '额度', 0],
-      ['sec-newapi', '中转站', meta.newapiAlerts || 0],
-      ['sec-machines', '机器', 0],
-      ['sec-services', '服务', meta.svcBad || 0],
-      ['sec-roles', '角色', 0],
     ];
 
     const isRefreshing = !!meta.refreshing;

@@ -26,7 +26,7 @@ const HTML_PAGES = {
   '/study': 'study.html',
   '/kanban': 'kanban.html',
   '/board': 'board.html',
-  '/': 'board.html',
+  '/': 'home.html',
 };
 
 function createWebContext() {

@@ -48,17 +48,37 @@ function loginLight(h) {
   return ['ok', '平台登录 正常'];
 }
 const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');
-// 顶栏：左侧栏账号子页面默认收起，点右侧箭头或进入子页展开；手机底栏 4+1 收进「更多」
-function navHTML(on, salesOnly) {
-  const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/bench', '对标', 'bench'], ['/p#/remake', '复刻', 'remake'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
-  const inAcct = sub.some(x => x[2] === on);
+// 顶栏：精简为 总览 · 复刻 · 选题（含对标） · 账号（分组/流量/发布记录[+转化]） · 素材 · 看板 · 系统 · 学业；手机底栏 4+1 收进「更多」
+function navHTML(on, salesOnly, siteOn = false) {
+  const norm = on === 'bench' ? 'topics' : (on === 'calendar' || on === 'archive') ? 'records' : on === 'board' ? 'home' : on;
+  const sub = [
+    ['/p#/groups', '分组', 'groups'],
+    ['/p#/traffic', '流量', 'traffic'],
+    ['/p#/records', '发布记录', 'records'],
+    ...(siteOn ? [['/p#/convert', salesOnly ? '销售' : '转化', 'convert']] : []),
+  ];
+  const inAcct = sub.some(x => x[2] === norm);
   const subOpen = inAcct || !!(typeof window !== 'undefined' && window.__zjAcctOpen);
-  const top = [['/home', '总览', 'home'], ['/kanban', '看板', 'kanban'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
-  const moreItems = [['/p#/topics', '选题', 'topics'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
-  const moreOn = moreItems.some(x => x[2] === on);
+  const top = [
+    ['/home', '总览', 'home'],
+    ['/p#/remake', '复刻', 'remake'],
+    ['/p#/topics', '选题', 'topics'],
+    ['/p#/groups', '账号', 'acct'],
+    ['/assets', '素材', 'assets'],
+    ['/kanban', '看板', 'kanban'],
+    ['/p#/system', '系统', 'system'],
+    ['/study', '学业', 'study'],
+  ];
+  const moreItems = [
+    ['/p#/topics', '选题', 'topics'],
+    ['/kanban', '看板', 'kanban'],
+    ['/p#/system', '系统', 'system'],
+    ['/study', '学业', 'study'],
+  ];
+  const moreOn = moreItems.some(x => x[2] === norm);
   const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}${k === 'acct' && subOpen ? ' is-acct-open' : ''}" data-k="${k}" href="${u}">${t}${k === 'acct' ? `<span role="button" tabindex="0" class="nav-caret" data-acct-toggle aria-expanded="${subOpen ? 'true' : 'false'}" title="展开或收起账号子菜单"></span>` : ''}</a>`;
-  const moreHtml = `<div class="nav-more-wrap"><button type="button" class="nav-more-btn${moreOn ? ' on' : ''}" data-zj-more-btn aria-expanded="false">更多</button><div class="zj-more-pop" role="menu">${moreItems.map(([u, t, k]) => `<a class="${k === on ? 'on' : ''}" data-k="${k}" href="${u}" role="menuitem">${t}</a>`).join('')}</div></div>`;
-  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on) + (x[2] === 'acct' ? `<div class="subnav${subOpen ? ' open' : ''}">${sub.map(y => a(y, on)).join('')}</div>` : '')).join('')}${moreHtml}</div>`;
+  const moreHtml = `<div class="nav-more-wrap"><button type="button" class="nav-more-btn${moreOn ? ' on' : ''}" data-zj-more-btn aria-expanded="false">更多</button><div class="zj-more-pop" role="menu">${moreItems.map(([u, t, k]) => `<a class="${k === norm ? 'on' : ''}" data-k="${k}" href="${u}" role="menuitem">${t}</a>`).join('')}</div></div>`;
+  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : norm) + (x[2] === 'acct' ? `<div class="subnav${subOpen ? ' open' : ''}">${sub.map(y => a(y, norm)).join('')}</div>` : '')).join('')}${moreHtml}</div>`;
 }
 function bindNavMenus() {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !document.addEventListener || window.__zjNavBound) return;
@@ -92,6 +112,19 @@ function bindNavMenus() {
       }
       return;
     }
+    const lightsToggle = e.target.closest?.('[data-lights-toggle]');
+    if (lightsToggle) {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = lightsToggle.closest('.lights');
+      if (box) {
+        const exp = !box.classList.contains('is-expanded');
+        box.classList.toggle('is-expanded', exp);
+        lightsToggle.setAttribute('aria-expanded', exp ? 'true' : 'false');
+        window.__zjLightsOpen = exp;
+      }
+      return;
+    }
     document.querySelectorAll?.('.zj-more-pop.is-open')?.forEach(p => {
       p.classList.remove('is-open');
       const b = p.closest('.nav-more-wrap')?.querySelector('[data-zj-more-btn]');
@@ -103,10 +136,25 @@ if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('DOMContentLoaded', bindNavMenus);
   if (document.readyState && document.readyState !== 'loading') bindNavMenus();
 }
+function lightsHTML(h) {
+  const [lc, lt] = loginLight(h);
+  const items = [['ok', '守护进程 运行中'], [h.nas ? 'ok' : 'bad', `发布工程目录 ${h.nas ? '可读' : '读不到'}`], [h.chrome ? 'ok' : 'bad', `专用浏览器 ${h.chrome ? '在线' : '没开'}`], [lc, lt]];
+  const bad = items.filter(([c]) => c !== 'ok');
+  const allOk = bad.length === 0;
+  const expanded = !!(typeof window !== 'undefined' && window.__zjLightsOpen);
+  const summaryCls = allOk ? 'ok' : bad.some(([c]) => c === 'bad') ? 'bad' : 'warn';
+  const summaryTxt = allOk ? '运行正常 4/4' : `${bad.length} 项待处理`;
+  return `<div class="lights${allOk ? ' is-all-ok' : ' has-alert'}${expanded ? ' is-expanded' : ''}">
+    <button type="button" class="lights-summary ${summaryCls}" data-lights-toggle aria-expanded="${expanded ? 'true' : 'false'}" title="${esc(items.map(x => x[1]).join(' · '))}">
+      <i class="lights-dot ${summaryCls}"></i><span>${esc(summaryTxt)}</span><em class="lights-caret">${expanded ? '▾' : '▸'}</em>
+    </button>
+    <div class="lights-items">${items.map(([c, t]) => `<span class="light ${c}" title="${esc(t)}">${esc(t)}</span>`).join('')}</div>
+  </div>`;
+}
 function topbar(O, on) {
-  const h = O.health, n = new Date(), [lc, lt] = loginLight(h);
-  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML(on, O.siteSalesOnly)}
-    <div class="lights">${[['ok', '守护进程 运行中'], [h.nas ? 'ok' : 'bad', `发布工程目录 ${h.nas ? '可读' : '读不到'}`], [h.chrome ? 'ok' : 'bad', `专用浏览器 ${h.chrome ? '在线' : '没开'}`], [lc, lt]].map(([c, t]) => `<span class="light ${c}" title="${esc(t)}">${esc(t)}</span>`).join('')}</div>
+  const h = O.health, n = new Date();
+  return `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML(on, O.siteSalesOnly, !!O.siteOn)}
+    ${lightsHTML(h)}
     <div class="clock"><small>${n.getMonth() + 1}/${n.getDate()} 周${'日一二三四五六'[n.getDay()]}</small>${pad(n.getHours())}:${pad(n.getMinutes())}</div><button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>`;
 }
 function niceMax(v) { const p = Math.pow(10, Math.floor(Math.log10(Math.max(v, 1)))); const m = v / p; return (m <= 1 ? 1 : m <= 1.5 ? 1.5 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 7.5 ? 7.5 : 10) * p; }

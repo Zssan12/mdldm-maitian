@@ -2290,6 +2290,65 @@ function resolveTaskCompletion({ row, proj, pub, log, fb, accountVideos = [], ti
   };
 }
 
+export function stageErrorSummary(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  const raw = String(entry.error || '').trim();
+  if (raw) return raw.replace(/(\/Users\/|\/home\/|~\/)\S+/g, '…').slice(0, 240);
+  const trace = String(entry.trace || '').trim();
+  if (!trace) return '';
+  const lines = trace.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const last = lines.at(-1) || '';
+  return last.replace(/(\/Users\/|\/home\/|~\/)\S+/g, '…').slice(0, 240);
+}
+
+export function resolveFailureBanner({ row, stages, currentStage, hasVideo, runningNow, cloudHq, shots = [] }) {
+  const failedStage = stages.find(s => s.status === 'failed');
+  if (row.state === 'failed' || failedStage) {
+    const stg = failedStage || currentStage;
+    const reason = stg?.error || stg?.note || row.detail || '该环节执行失败';
+    return { kind: 'failed', stageKey: stg?.key || 'produce', stageName: stg?.name || '流水线', reason };
+  }
+  const qaStage = stages.find(s => s.key === 'qa');
+  const badShots = Array.isArray(shots) ? shots.filter(s => s.verdict !== 'pass') : [];
+  if (hasVideo) return null;
+  if (runningNow) {
+    if (qaStage && (qaStage.status === 'awaiting_human' || qaStage.status === 'failed' || badShots.length)) {
+      const qaDetail = qaStage.note || qaStage.error || (badShots.length ? `${badShots.length} 镜缺少可用候选（${badShots.slice(0, 4).map(s => s.id).join('、')}${badShots.length > 4 ? ' 等' : ''}）` : '');
+      if (qaDetail) {
+        return {
+          kind: 'warning_running',
+          stageKey: qaStage.key,
+          stageName: qaStage.name,
+          reason: `${qaDetail}（当前「${currentStage?.name || '流水线'}」正在重跑）`,
+        };
+      }
+    }
+    return null;
+  }
+  if (qaStage && (qaStage.status === 'awaiting_human' || /候选都没有|没法剪|无成片/.test(qaStage.note || '') || badShots.length)) {
+    const qaDetail = qaStage.note || qaStage.error || (badShots.length ? `${badShots.length} 镜未通过质检，尚未生成成片` : '');
+    return {
+      kind: 'no_video',
+      stageKey: qaStage.key,
+      stageName: qaStage.name,
+      reason: qaDetail || row.detail || '质检镜头缺少可用候选，尚未生成成片',
+    };
+  }
+  if (row.state === 'stopped') {
+    return { kind: 'stopped', stageKey: currentStage?.key || 'produce', stageName: currentStage?.name || '流水线', reason: row.detail || '任务已停止，尚未产出成片' };
+  }
+  if (row.state === 'pending') {
+    return { kind: 'pending', stageKey: currentStage?.key || 'source', stageName: currentStage?.name || '排队', reason: row.detail || '任务尚未启动，暂无可用成片' };
+  }
+  const cloudHint = cloudHq ? `本机视频文件不在原路径（云盘备份：${String(cloudHq).replace(/^gdrive:/, '')}），暂无法在网页播放` : '';
+  return {
+    kind: 'no_video',
+    stageKey: currentStage?.key || 'produce',
+    stageName: currentStage?.name || '出片',
+    reason: cloudHint || `尚未生成可用成片（状态标注「${row.detail || '待处理'}」，但磁盘无视频文件），请先出片或重试`,
+  };
+}
+
 function view(row, liveRoles = rolesCache.map, ctxCache = null) {
   const proj = projOf(row), art = artOf(row), st = readJ(path.join(art, 'state.json'), {}).stages || {};
   const qa = readJ(path.join(art, 'qa_report.json')), plan = readJ(path.join(art, 'production_plan.json'));
@@ -2299,7 +2358,7 @@ function view(row, liveRoles = rolesCache.map, ctxCache = null) {
   const stages = STAGES.map(([k, name]) => {
     const entry = st[k] || {};
     const who = resolveStageActor(k, entry, proj, owner);
-    return { key: k, name, status: entry.status || 'pending', note: entry.note || '', updated: entry.updated || null, actor: who.actor, model: who.model };
+    return { key: k, name, status: entry.status || 'pending', note: entry.note || '', error: stageErrorSummary(entry), updated: entry.updated || null, actor: who.actor, model: who.model };
   });
   const currentStage = stages.find(s => ['running', 'awaiting_human', 'failed'].includes(s.status))
     || [...stages].reverse().find(s => s.status === 'completed')
@@ -2368,8 +2427,11 @@ function view(row, liveRoles = rolesCache.map, ctxCache = null) {
   } : null;
   const accountVideos = ctxCache?.accountVideos ?? readActiveAccountVideos();
   const completion = resolveTaskCompletion({ row, proj, pub, log, fb, accountVideos, titleCounts: ctxCache?.titleCounts || null });
+  const hasVideo = !!(files.final || files.hq);
+  const failureBanner = resolveFailureBanner({ row, stages, currentStage, hasVideo, runningNow, cloudHq, shots });
   return { ...row, running: runningNow,
     completion,
+    failureBanner,
     projectName,
     versionLabel,
     versionNote,
