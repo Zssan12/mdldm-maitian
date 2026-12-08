@@ -31,6 +31,7 @@ let BREEZE = null, breezeLoading = false, breezeSwitching = '';
 let TA = null, alertDirty = false;
 let TR = null, trendAll = false, trendBusy = false, trendShowOffList = false, topicsTab = 'radar';
 let bdExpanded = {}, recordsTab = 'archive', grpNewOpen = false, grpEditOpen = false;
+let sysMachinesOpen = false, sysMachinesShowAll = false;
 let GW = null, gwProfitWin = 'today', gwProfitByWin = {}, gwProfitBusy = false, gwProfitErr = '', gwProfitSeq = 0;
 let trafficGroup = 'all';
 let taBarMetric = 'viewsTotal';
@@ -1982,6 +1983,7 @@ function vSystem() {
   ${X ? `<details id="xhs-account-settings" class="panel settings-panel" ${xhsDirty ? 'open' : ''}><summary>小红书多账号设置（${(X.xhsAccounts || []).length} 个）</summary>${xhsSettingsHTML(X)}</details>` : ''}
   ${S ? `<details id="account-settings" class="panel settings-panel" ${settingsDirty ? 'open' : ''}><summary>B站账号设置</summary>${settingsHTML(S)}</details>` : ''}
   ${museCompactSectionHTML(MUSE || O.muse)}
+  ${sysOpsSectionHTML()}
   ${breezeBackendSectionHTML(BREEZE)}
   ${sec('集成')}
   <div class="sys-2col sys-itg">
@@ -1998,7 +2000,6 @@ function vSystem() {
     </div>
   </div>
   ${O.siteOn ? `${sec('收入来源')}<div class="panel"><div class="btns">${abtn({ type: 'board' }, `同步${esc(O.siteName || '知识站')}数据`)}</div></div>` : ''}
-  ${sysOpsSectionHTML()}
   ${O.actions?.length ? `<div class="panel system-actions"><h3>操作记录</h3>${O.actions.map(a => `<div class="prow"><span>${esc(a.label)}</span><span>${a.done ? (a.ok ? '完成' : '出错') : '进行中'}</span>${a.done && !a.ok ? `<span class="d">${esc(a.tail)}</span>` : ''}</div>`).join('')}</div>` : ''}
   <div class="sys-2col">
     <div class="panel sys-tasks">
@@ -2009,12 +2010,13 @@ function vSystem() {
       <div class="ph"><h3>最近动态</h3></div>
       <div class="sys-scroll">${O.feed.map(f => `<div class="fd"><span class="tm">${when(f.ts).split(' ')[1]}</span><span class="ep">${f.nick ? esc(f.nick) : '<span class="plat-tag">平台</span>'}</span><span>${esc(f.platform)}</span><span class="rs">${esc(f.action)}${f.result ? ' · ' + esc(f.result) : ''}</span></div>`).join('') || '<div class="empty" style="height:60px">还没有动态</div>'}</div>
     </div>
-  </div>`;
+  </div>
+  ${sysMachinesSectionHTML()}`;
 }
 
 function sysOpsSectionHTML() {
   if (!GW || typeof serviceCard !== 'function') {
-    return `${sec('运维与监控', 'z家服务、机器与 Colab、中转站钱包、AI 与云端额度')}
+    return `${sec('运维与监控', '中转站钱包、AI 与云端额度、z家服务')}
     <div class="panel sys-compact-row">${GW?.error ? `<span class="fine" style="color:var(--crit)">运维监控暂不可用：${esc(GW.error)}</span>` : '<span class="fine">正在加载运维监控…</span>'}</div>`;
   }
   const h = location.hash || '';
@@ -2022,12 +2024,6 @@ function sysOpsSectionHTML() {
   const svcBad = svcs.filter(s => s.state === 'bad').length;
   const svcAlert = svcBad > 0;
   const svcBody = svcs.length ? `<div class="svcs">${svcs.map(serviceCard).join('')}</div>` : '<div class="fine">没有登记服务</div>';
-
-  const machines = [...(GW.machines || []), ...(GW.servers || [])];
-  const colabs = GW.colab || [];
-  const machOff = machines.filter(m => m.online === false).length;
-  const machAlert = machOff > 0;
-  const machBody = `<div class="g6">${machines.map(machineCard).join('')}${colabs.map(colabCard).join('')}</div>`;
 
   const N = GW.newapi;
   const naAlert = !!(N && (N.alert || N.error));
@@ -2042,11 +2038,25 @@ function sysOpsSectionHTML() {
     const open = alert || h.includes('#' + id);
     return `<details class="panel sys-ops-det${alert ? ' has-alert' : ''}" id="${id}" ${open ? 'open' : ''}><summary><b>${esc(title)}</b><span>${esc(summary)}</span></summary><div class="sys-ops-body">${bodyHtml}</div></details>`;
   };
-  return `${sec('运维与监控', 'z家服务、机器与 Colab、中转站钱包与额度；平时默认收起，有异常自动标红展开')}
-  ${det('sys-services', `z家服务（${svcs.length}）`, svcAlert ? `${svcBad} 项异常，请展开排查` : '全部运行正常', svcAlert, svcBody)}
-  ${det('sys-machines', `机器 / Colab（${machines.length + colabs.length}）`, machAlert ? `${machOff} 台离线` : `在线 ${machines.length - machOff}/${machines.length}${colabs.length ? ` · Colab ${colabs.length} 张卡` : ''}`, machAlert, machBody)}
+  return `${sec('运维与监控', '紧接 Muse 下方先看中转站与 AI 额度；平时默认收起，有异常自动标红展开')}
   ${det('sys-newapi', '中转站与上游钱包', naSub, naAlert, naBody)}
-  ${det('sys-quota', 'AI 与云端额度', quotaBad ? '有角色额度用完或查询失败' : 'AI 订阅、Colab / Flow 积分与服务器流量正常', quotaBad, quotaBody)}`;
+  ${det('sys-quota', 'AI 与云端额度', quotaBad ? '有角色额度用完或查询失败' : 'AI 角色双横条、Colab / Flow 积分与服务器流量', quotaBad, quotaBody)}
+  ${det('sys-services', `z家服务（${svcs.length}）`, svcAlert ? `${svcBad} 项异常，请展开排查` : '全部运行正常', svcAlert, svcBody)}`;
+}
+
+function sysMachinesSectionHTML() {
+  if (!GW || typeof machinesSectionHTML !== 'function') return '';
+  const h = location.hash || '';
+  const machines = [...(GW.machines || []), ...(GW.servers || [])];
+  const colabs = GW.colab || [];
+  return machinesSectionHTML(machines, colabs, {
+    id: 'sys-machines',
+    title: `机器 / Colab（${machines.length + colabs.length}）`,
+    open: sysMachinesOpen || h.includes('#sys-machines'),
+    showAll: sysMachinesShowAll,
+    toggleAttr: 'data-sys-mach-toggle',
+    moreAttr: 'data-sys-mach-more',
+  });
 }
 
 // 热点选题雷达 + 选题池 + 对标爆款
@@ -4163,7 +4173,13 @@ document.addEventListener('submit', async (e) => {
   try { await postJson('/api/benchmark', { action: 'breakdown', url: $('#bench-bd-url').value }); bdDraft = ''; toast('开始拆解：下视频、抽帧，再交 Muse 看，一两分钟'); await loadBench(); render(); }
   catch (err) { toast(err.message); btn.disabled = false; }
 });
+document.addEventListener('toggle', (e) => {
+  const det = e.target;
+  if (det?.hasAttribute?.('data-sys-mach-toggle')) sysMachinesOpen = !!det.open;
+}, true);
 document.addEventListener('click', async (e) => {
+  const machMore = e.target.closest?.('[data-sys-mach-more]');
+  if (machMore) { sysMachinesShowAll = !sysMachinesShowAll; await render(); return; }
   const bdt = e.target.closest?.('[data-bd-toggle]'); if (bdt) { const id = Number(bdt.dataset.bdToggle); bdExpanded[id] = !bdExpanded[id]; await render(); return; }
   const g = e.target.closest?.('[data-bd-goto]'); if (g) { const id = Number(g.dataset.bdGoto); if (!bdExpanded[id]) { bdExpanded[id] = true; await render(); } document.getElementById('bd-' + id)?.scrollIntoView({ behavior: 'smooth' }); return; }
   const b = e.target.closest?.('[data-bd-again],[data-bd-remake]'); if (!b) return;

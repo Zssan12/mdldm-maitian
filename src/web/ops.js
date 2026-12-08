@@ -7,6 +7,7 @@ const OPS_CRIT_PCT = 90;    // 来源：沿用 home.html 既有占用率 90% 红
 const OPS_LOW_LEFT = 10;    // 来源：沿用 home.html 既有剩余额度 10% 以下标红档
 const OPS_MID_LEFT = 30;    // 来源：沿用 home.html 既有剩余额度 30% 以下标橙档
 const OPS_MIN_BAR_PCT = 2;  // 来源：沿用 home.html 既有最小进度条可见宽度 2%
+const OPS_MACHINE_CORE_LEAD = 3; // 来源：用户原话「展示前3个和raksmart就好」
 
 const GB = (n) => n == null ? '–' : n >= 1e12 ? (n / 1e12).toFixed(1) + ' TB' : (n / 1e9).toFixed(n >= 1e11 ? 0 : 1) + ' GB';
 const dur = (s) => s == null ? '' : s >= 86400 ? Math.floor(s / 86400) + ' 天' : s >= 3600 ? Math.floor(s / 3600) + ' 小时' : Math.max(1, Math.round(s / 60)) + ' 分钟';
@@ -38,26 +39,36 @@ const usdSigned = (n) => n == null || !Number.isFinite(Number(n)) ? '–' : (Num
 const opsHms = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 const opsWhenWithSec = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? esc(iso) : `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
 
-function roleCard(r) {
-  const st = !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
-  let q = '';
-  if (r.cooling) q = `<div class="qnote red">额度用完，冷却到 ${esc(when(r.cooling))}</div>`;
-  if (r.windows.length) {
-    q += `<div class="mbars">${r.windows.map(w => opsLeftBar(esc(w.label), w.left, `${Math.round(w.left)}%${w.resetIn ? `<small> · ${dur(w.resetIn)}后满</small>` : ''}`, `${w.label} 剩 ${w.left}%`)).join('')}</div>`;
-    if (r.quotaStale && r.quotaCachedAt) q += `<div class="qnote" title="沿用上次查到的额度">暂时查不到，沿用 ${esc(ago(r.quotaCachedAt))}查到的值</div>`;
-  } else if (r.quotaStatus === 'error') {
-    q += `<div class="qnote red" title="${esc(r.quotaError || '')}">查额度失败：${esc(r.quotaError || '持续查不到剩余额度')}</div>`;
-  } else if (r.quotaStatus === 'pending' || r.quotaStatus === 'retrying') {
-    q += `<div class="qnote">${r.quotaStatus === 'retrying' ? '暂时查不到剩余额度，稍后重试' : '正在查剩余额度…'}</div>`;
-  } else if (!r.cooling) {
-    q = '<div class="qnote">这个角色的接口不报剩余额度</div>';
+const roleStatusTuple = (r) => !r.online ? ['bad', '离线'] : r.paused ? ['', '暂停'] : r.busy ? ['busy', '在忙'] : ['ok', '空闲'];
+const quotaBarLabel = (label) => {
+  const raw = String(label || '').trim();
+  if (!raw) return '额度';
+  if (raw === '5h') return '5h 额度';
+  if (raw === '周') return '周额度';
+  return `${raw} 额度`;
+};
+
+function aiRoleRow(r) {
+  const st = roleStatusTuple(r);
+  const bars = (r.windows || []).map(w => {
+    const lab = quotaBarLabel(w.label);
+    const val = `${Math.round(w.left)}%${w.resetIn ? `<small> · ${dur(w.resetIn)}后满</small>` : ''}`;
+    const tip = `${r.display} ${lab} 剩 ${w.left}%${r.quotaStale && r.quotaCachedAt ? '（沿用 ' + ago(r.quotaCachedAt) + ' 查到的值）' : ''}`;
+    return opsLeftBar(esc(lab), w.left, val, tip);
+  });
+  if (!bars.length && (r.cooling || r.exhausted)) {
+    bars.push(opsBarOff('5h 额度', r.cooling ? `冷却到 ${when(r.cooling)}` : '额度用完', `${r.display} 额度用完${r.cooling ? '，冷却到 ' + when(r.cooling) : ''}`));
   }
-  const task = r.busy ? r.task : (r.task && r.task !== '空闲' ? r.task : '');
-  return `<div class="panel rc s1${r.exhausted || r.quotaStatus === 'error' ? ' red' : ''}">
-    <div class="nm"><i class="dot ${st[0]}"></i><b>${esc(r.display)}</b><small title="${esc(r.model)}">${esc(r.model)}</small>${st[0] === 'ok' ? '' : `<span class="chip ${st[0]}">${st[1]}</span>`}</div>
-    <div class="task" title="${esc(task)}">${task ? esc(task) : '<span style="color:var(--t3)">没在做事</span>'}</div>
-    ${q}
-    <div class="ft"><span>上次活动</span><span${r.lastAt ? ` title="${esc(when(r.lastAt))}"` : ''}>${r.lastAt ? ago(r.lastAt) : '近期没有记录'}</span></div></div>`;
+  const taskHint = r.busy && r.task ? ` · ${r.task}` : '';
+  return `<div class="ai-role${r.exhausted ? ' is-low' : ''}">
+    <div class="ai-role-head">
+      <i class="dot ${st[0]}"></i><b>${esc(r.display)}</b>
+      ${st[0] === 'ok' ? '' : `<span class="chip ${st[0]}">${st[1]}</span>`}
+      ${r.model ? `<small title="${esc(r.model + taskHint)}">${esc(r.model)}</small>` : ''}
+    </div>
+    <div class="mbars">${bars.join('')}</div>
+    ${r.quotaStale && r.quotaCachedAt ? `<div class="qnote">暂时查不到，沿用 ${esc(ago(r.quotaCachedAt))}查到的值</div>` : ''}
+  </div>`;
 }
 
 function machineCard(m) {
@@ -93,6 +104,52 @@ function serviceCard(s) {
     ${s.href ? `<div class="ft"><a href="${esc(s.href)}">打开 ›</a></div>` : ''}</div>`;
 }
 
+function splitMachinesForDisplay(machines = [], colabs = []) {
+  const all = [
+    ...(machines || []).map(item => ({ kind: 'machine', item })),
+    ...(colabs || []).map(item => ({ kind: 'colab', item })),
+  ];
+  const coreIndices = new Set();
+  for (let i = 0; i < Math.min(OPS_MACHINE_CORE_LEAD, all.length); i++) coreIndices.add(i);
+  all.forEach((entry, i) => {
+    if (/raksmart/i.test(String(entry.item?.name || ''))) coreIndices.add(i);
+  });
+  const core = [];
+  const rest = [];
+  all.forEach((entry, i) => {
+    if (coreIndices.has(i)) core.push(entry);
+    else rest.push(entry);
+  });
+  return { all, core, rest };
+}
+
+function machinesSectionHTML(machines = [], colabs = [], opts = {}) {
+  const list = Array.isArray(machines) ? machines : [];
+  const gpuList = Array.isArray(colabs) ? colabs : [];
+  const { all, core, rest } = splitMachinesForDisplay(list, gpuList);
+  const id = opts.id || 'sec-machines';
+  const title = opts.title || `机器${gpuList.length ? ' / Colab' : ''}（${all.length}）`;
+  const open = !!opts.open;
+  const showAll = !!opts.showAll;
+  const machOff = list.filter(m => m.online === false).length;
+  const onCnt = list.length - machOff;
+  const hasRaksmart = core.some(e => /raksmart/i.test(String(e.item?.name || '')));
+  const summaryParts = [
+    list.length ? (machOff ? `在线 ${onCnt}/${list.length} · ${machOff} 台离线` : `在线 ${onCnt}/${list.length}`) : '暂无机器数据',
+    gpuList.length ? `Colab ${gpuList.length} 张卡` : '',
+    all.length ? `默认收起 · 点开先显前 ${Math.min(OPS_MACHINE_CORE_LEAD, all.length)} 台${hasRaksmart ? '与 Raksmart' : ''}` : '',
+  ].filter(Boolean);
+  const visible = showAll ? all : core;
+  const cardsHtml = visible.length
+    ? `<div class="g6">${visible.map(e => e.kind === 'colab' ? colabCard(e.item) : machineCard(e.item)).join('')}</div>`
+    : '<div class="fine">暂无机器监控数据</div>';
+  const moreBtn = rest.length
+    ? `<div class="ops-mach-more"><button type="button" class="btn sm" ${opts.moreAttr || 'data-machines-more'}>${showAll ? `收起其余 ${rest.length} 台机器 ▴` : `展开其余 ${rest.length} 台机器（共 ${all.length} 台） ▾`}</button><span>${showAll ? `已展示全部 ${all.length} 台` : `当前仅展示前 ${Math.min(OPS_MACHINE_CORE_LEAD, all.length)} 台${hasRaksmart ? '和 Raksmart' : ''}`}</span></div>`
+    : '';
+  const toggleAttr = opts.toggleAttr ? ` ${opts.toggleAttr}` : '';
+  return `<details class="panel sys-ops-det ops-machines-det${machOff ? ' has-alert' : ''}" id="${esc(id)}"${toggleAttr}${open ? ' open' : ''}><summary><b>${esc(title)}</b><span>${esc(summaryParts.join(' · '))}</span></summary><div class="sys-ops-body">${cardsHtml}${moreBtn}</div></details>`;
+}
+
 function quotaCards(S, G, rs) {
   const colab = !S || S.error ? [] : (S.colab || []).map(c => {
     if (c.error) return opsBarOff('Colab ' + c.label, c.error, c.error);
@@ -117,21 +174,34 @@ function quotaCards(S, G, rs) {
   const cloud = `<div class="panel mc q"><div class="nm"><b>云端花费</b><small>${S?.at ? `${ago(S.at)}读的 · 一小时一读` : ''}</small></div>
     ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="qbars">${colab.join('')}${flowBars.join('')}${apiBar}</div>
     ${ftParts.length ? `<div class="qft">${ftParts.join(' · ')}</div>` : ''}</div>`;
-  const ai = (rs || []).flatMap(r => r.windows.length ? r.windows.map(w => opsLeftRing(w.left, `${esc(r.display)} ${esc(w.label)}`, w.resetIn ? `${dur(w.resetIn)}后满` : '', `${r.display} ${w.label} 剩 ${w.left}%${r.quotaStale && r.quotaCachedAt ? '（沿用 ' + ago(r.quotaCachedAt) + ' 查到的值）' : ''}`))
-    : r.exhausted ? [opsLeftRing(0, esc(r.display), r.cooling ? `${esc(when(r.cooling))} 恢复` : '用完', `${r.display} 额度用完${r.cooling ? '，冷却到 ' + when(r.cooling) : ''}`)] : []);
-  const errRoles = (rs || []).filter(r => !r.windows.length && r.quotaStatus === 'error');
-  const waitRoles = (rs || []).filter(r => !r.windows.length && (r.quotaStatus === 'pending' || r.quotaStatus === 'retrying'));
-  const mute = (rs || []).filter(r => !r.windows.length && !r.exhausted && !['error', 'pending', 'retrying'].includes(r.quotaStatus)).map(r => r.display);
-  const staleCount = (rs || []).filter(r => r.windows.length && r.quotaStale).length;
+
+  const roleList = Array.isArray(rs) ? rs : [];
+  const meteredRoles = roleList.filter(r => r.windows?.length || r.cooling || r.exhausted);
+  const errRoles = roleList.filter(r => !r.windows?.length && !r.cooling && !r.exhausted && r.quotaStatus === 'error');
+  const waitRoles = roleList.filter(r => !r.windows?.length && !r.cooling && !r.exhausted && (r.quotaStatus === 'pending' || r.quotaStatus === 'retrying'));
+  const muteRoles = roleList.filter(r => !r.windows?.length && !r.cooling && !r.exhausted && !['error', 'pending', 'retrying'].includes(r.quotaStatus));
+  const staleCount = meteredRoles.filter(r => r.windows?.length && r.quotaStale).length;
+  const busyCount = roleList.filter(r => r.busy).length;
+  const rolePill = (r, extraCls = '', titleExtra = '') => {
+    const st = roleStatusTuple(r);
+    const badge = !r.online ? '离线' : r.paused ? '暂停' : r.busy ? '在忙' : '';
+    const tip = [r.model, r.busy && r.task ? r.task : '', titleExtra].filter(Boolean).join(' · ');
+    return `<span class="ai-role-pill${extraCls ? ' ' + extraCls : ''}"${tip ? ` title="${esc(tip)}"` : ''}><i class="dot ${st[0]}"></i><b>${esc(r.display)}</b>${badge ? `<em class="${st[0]}">${badge}</em>` : ''}</span>`;
+  };
+  const meteredHtml = meteredRoles.length ? `<div class="ai-roles">${meteredRoles.map(aiRoleRow).join('')}</div>` : '';
+  const mutePillsHtml = muteRoles.length
+    ? `<div class="ai-role-muted"><div class="ai-role-pills">${muteRoles.map(r => rolePill(r)).join('')}</div><div class="qnote">${esc(muteRoles.map(r => r.display).join('、'))} 的接口不报剩余额度</div></div>`
+    : '';
   const subNotes = [
-    errRoles.length ? `<div class="qnote red" title="${esc(errRoles.map(r => `${r.display}: ${r.quotaError}`).join('；'))}">${esc(errRoles.map(r => r.display).join('、'))} 查额度持续失败</div>` : '',
+    errRoles.length ? `<div class="ai-role-muted"><div class="ai-role-pills">${errRoles.map(r => rolePill(r, 'is-err', r.quotaError || '')).join('')}</div><div class="qnote red" title="${esc(errRoles.map(r => `${r.display}: ${r.quotaError}`).join('；'))}">${esc(errRoles.map(r => r.display).join('、'))} 查额度持续失败</div></div>` : '',
     waitRoles.length ? `<div class="qnote">${esc(waitRoles.map(r => r.display).join('、'))} 正在查额度…</div>` : '',
     staleCount ? `<div class="qnote">${staleCount} 个角色暂时查不到，沿用上次查到的额度</div>` : '',
-    mute.length ? `<div class="${ai.length ? 'qft' : 'qnote'}" title="${esc(mute.join('、'))} 的接口不报剩余额度">${esc(mute.join('、'))} 的接口不报剩余额度</div>` : '',
+    mutePillsHtml,
   ].filter(Boolean).join('');
-  const sub = `<div class="panel mc q"><div class="nm"><b>AI 订阅额度</b><small>各角色</small></div>
-    ${ai.length ? `<div class="rgs" style="--n:3">${ai.join('')}</div>` : ''}
-    ${subNotes}</div>`;
+  const subMeta = roleList.length ? `${roleList.length} 个角色${busyCount ? ` · ${busyCount} 在忙` : ''}` : '各角色';
+  const sub = `<div class="panel mc q ai-quota-card"><div class="nm"><b>AI 订阅额度</b><small>${esc(subMeta)}</small></div>
+    ${meteredHtml}${subNotes || (!meteredHtml ? '<div class="qnote">暂无角色额度数据</div>' : '')}</div>`;
+
   const sv = (G?.servers || []).filter(m => m.traffic && m.traffic.total);
   const next = sv.map(m => m.traffic.resetAt).filter(Boolean).sort()[0];
   const traf = `<div class="panel mc q"><div class="nm"><b>服务器流量</b><small>本月</small></div>

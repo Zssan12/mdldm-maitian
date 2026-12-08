@@ -82,7 +82,7 @@
 
   function updateActiveHomeSection() {
     if (!homeStickyEl) return;
-    const ids = ['sec-todo', 'sec-board', 'sec-muse'];
+    const ids = ['sec-todo', 'sec-board', 'sec-muse', 'sec-newapi', 'sec-quota', 'sec-machines'];
     const offset = window.innerWidth <= 1100 ? 124 : 96; // 来源：吸顶栏高度+上下留白偏移，匹配视觉进入点
     let cur = ids[0];
     for (const id of ids) {
@@ -483,6 +483,9 @@
       ['sec-todo', '要你动手', meta.todoCount || 0],
       ['sec-board', '账号与粉丝', 0],
       ['sec-muse', 'Muse', meta.museRunning || 0],
+      ['sec-newapi', '中转站', meta.newapiAlerts || 0],
+      ['sec-quota', 'AI 额度', 0],
+      ['sec-machines', '机器', 0],
     ];
 
     const isRefreshing = !!meta.refreshing;

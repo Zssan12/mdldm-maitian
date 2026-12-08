@@ -16,7 +16,7 @@
 .gw-head{display:flex;align-items:center;gap:12px 16px;flex-wrap:wrap;margin:0 2px 16px}.gw-head .h1{margin:0}.gw-head time{font-size:12px;color:var(--t3)}
 .gw-head .btns{margin-left:auto}
 .kb-line{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 2px 14px;padding:10px 15px;border-radius:14px;background:var(--card);box-shadow:var(--shadow);font-size:13px;color:var(--t2);text-decoration:none}.kb-line b{color:var(--t1);font:700 15px var(--num)}.kb-line em{font-style:normal;margin-left:auto;color:var(--accent);font-size:12.5px;font-weight:500}.kb-line.bad{box-shadow:var(--shadow),inset 0 0 0 1px var(--crit-line)}.kb-line.bad b:last-of-type{color:var(--crit)}
-.gw-sec{display:flex;align-items:baseline;gap:10px;margin:24px 2px 12px;scroll-margin-top:70px}.gw-sec h2{flex:none;white-space:nowrap;margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.gw-sec>span{font-size:12px;color:var(--t3)}.gw-sec>a{margin-left:auto;font-size:12.5px;color:var(--accent)}
+.gw-sec{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;margin:24px 2px 12px;scroll-margin-top:70px}.gw-sec h2{flex:none;white-space:nowrap;margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}.gw-sec>span{font-size:12px;color:var(--t3)}.gw-sec>a{margin-left:auto;font-size:12.5px;color:var(--accent)}
 .kpi{position:relative;display:flex;flex-direction:column;gap:2px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);overflow:hidden;min-width:0;transition:box-shadow .2s,transform .2s}
 .kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
 .kpi>span:first-child{font-size:12.5px;color:var(--t2);font-weight:500}
@@ -394,6 +394,9 @@ function progressCard(P, G, K) {
 let O = null, G = null, K = null, homeHydrated = false;
 let refreshState = { busy: false, lastOkAt: '', error: '' };
 let loadSeq = 0;
+let homeMachinesOpen = false, homeMachinesShowAll = false;
+let homeProfitWin = 'today', homeProfitByWin = { today: null, '24h': null }, homeProfitFetchedAt = { today: 0, '24h': 0 }, homeProfitBusy = false, homeProfitErr = '', homeProfitSeq = 0;
+const HOME_PROFIT_CACHE_TTL_MS = 28000; // 来源：沿用 gateway.mjs 既有 28 秒盈利接口短缓存 TTL
 const REFRESH_SVG = '<span class="gw-refresh-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span>';
 const refreshBtnHtml = (extraCls = '') => `<button type="button" class="btn${extraCls ? ' ' + extraCls : ''} gw-refresh-btn${refreshState.busy ? ' is-loading' : ''}" data-home-refresh${refreshState.busy ? ' disabled aria-busy="true"' : ''} title="绕过短缓存强制拉取最新总览数据">${REFRESH_SVG}<span>${refreshState.busy ? '刷新中…' : '刷新'}</span></button>`;
 const kanbanLine = () => K ? `<a class="kb-line${K.stuck ? ' bad' : ''}" href="/kanban">今日 待办 <b>${K.todo}</b> · 完成 <b>${K.done}</b> · 卡住 <b>${K.stuck}</b><em>看板 ›</em></a>` : '';
@@ -486,7 +489,7 @@ function render() {
     ${m ? kpi('#sec-muse', 'Muse 出视频', mOk ? m.running.length : '–', '条在生成', mOk ? `排队 ${m.queued.length} · 今日出片 ${m.today.videos}` : '任务记录读不到', mOk && m.running.length ? 'live' : '') : ''}
     ${kpi('#sec-board', '全平台粉丝', kfmt(fansTotal), '粉', g7Sum != null ? `近 7 天 ${sgn(g7Sum)}` : `${FANP.length} 个启用平台`, g7Sum > 0 ? 'good' : '')}
     ${taSum?.videoCount ? kpi('/p#/traffic', '在架作品', fmt(taSum.videoCount), '条', `${fmt(taSum.accountCount)} 账号 · 累计 ${kfmt(taSum.viewsTotal)} 播`, '') : kpi('/p#/remake', '复刻与排期', fmt((O?.episodes || []).length), '期', '点进复刻或发布记录', '')}
-    ${kpi('/p#/system', '运维与额度', faults.length ? faults.length : '正常', faults.length ? '项告警' : '', faults.length ? `机器${machOff ? `离线${machOff}` : '正常'} · 服务${svcBad ? `错${svcBad}` : '正常'} · 点击处理 ›` : '机器、服务、中转站与钱包全收在系统页 ›', faults.length ? 'bad' : 'good')}
+    ${kpi('/p#/system', '运维与额度', faults.length ? faults.length : '正常', faults.length ? '项告警' : '', faults.length ? `机器${machOff ? `离线${machOff}` : '正常'} · 服务${svcBad ? `错${svcBad}` : '正常'} · 点击处理 ›` : '服务、中转站、AI 额度与机器状态 ›', faults.length ? 'bad' : 'good')}
   </div>`;
 
   const eps = O?.episodes || [];
@@ -534,10 +537,17 @@ function render() {
     ${O?.siteOn ? `<a class="panel strip" href="/p#/convert"><h3>${esc(PN.zsz)}</h3><span>已接入站点转化与销售</span><span class="go">详情 ›</span></a>` : ''}
   </div>`;
 
+  const newapiHtml = G.newapi ? `<section class="ops-scope" id="sec-newapi-wrap">${newapiSection(G.newapi, { profitWindow: homeProfitWin, profitByWindow: homeProfitByWin, profitSwitchBusy: homeProfitBusy, profitSwitchError: homeProfitErr, refreshBtnHtml })}</section>` : '';
+  const quotaHtml = `<div class="gw-sec" id="sec-quota"><h2>额度与 AI 订阅</h2><span>AI 角色状态与 5h / 周额度横条 · 云端积分 · 服务器流量</span></div><div class="g6 ops-scope">${quotaCards(G.spend, G, G.roles || [])}</div>`;
+  const machinesHtml = machinesSectionHTML(machines, G.colab || [], { id: 'sec-machines', open: homeMachinesOpen || location.hash === '#sec-machines', showAll: homeMachinesShowAll, toggleAttr: 'data-home-mach-toggle', moreAttr: 'data-home-mach-more' });
+
   app.innerHTML = (O ? topbar(O, 'home') : '') + kanbanLine() + head + opsAlertBar + kpis +
     `<div class="g6" style="margin-top:var(--gap)">${todoCard(G.todo, G, O)}${progressCard(G.progress, G, K)}</div>` +
     boardSection +
-    `<div class="g6" style="margin-top:var(--gap)">${museCards(m, G.museQuota)}</div>`;
+    `<div class="g6" style="margin-top:var(--gap)">${museCards(m, G.museQuota)}</div>` +
+    newapiHtml +
+    quotaHtml +
+    machinesHtml;
 
   const fansEl = $('#c-fans');
   if (fansEl) drawFans(fansEl, daysBack(30), Object.fromEntries(eps.filter(e => e.schedule).map(e => [e.schedule.slice(0, 10), e.nick])));
@@ -548,19 +558,69 @@ function render() {
   globalThis.zjMotion?.syncHomeSticky({ bothouseUrl: G.bothouseUrl, inspirationUrl: G.inspirationUrl, nezhaUrl: G.nezhaUrl, newapiUrl: G.newapiUrl, todoCount: tn, museRunning: mOk ? m.running.length : 0, svcBad, newapiAlerts: G.newapi?.alerts?.length || 0, refreshing: refreshState.busy });
 }
 
+async function switchHomeProfitWindow(win) {
+  const target = win === '24h' ? '24h' : 'today';
+  if (target === homeProfitWin && !homeProfitErr) return;
+  homeProfitWin = target;
+  homeProfitErr = '';
+  const hasFresh24h = target === '24h' && homeProfitByWin['24h'] && (Date.now() - homeProfitFetchedAt['24h'] < HOME_PROFIT_CACHE_TTL_MS);
+  if (target === 'today' || hasFresh24h) {
+    homeProfitBusy = false;
+    if (O && G) render();
+    return;
+  }
+  const seq = ++homeProfitSeq;
+  homeProfitBusy = true;
+  if (O && G) render();
+  try {
+    const res = await api('/api/newapi/profit?window=24h');
+    if (seq !== homeProfitSeq) return;
+    if (res?.profit && !res.profit.error) {
+      homeProfitByWin['24h'] = res.profit;
+      homeProfitFetchedAt['24h'] = Date.now();
+      homeProfitErr = '';
+    } else {
+      homeProfitErr = res?.error || res?.profit?.error || '近 24 小时盈利读不到';
+    }
+  } catch (err) {
+    if (seq !== homeProfitSeq) return;
+    homeProfitErr = err?.message || '近 24 小时盈利拉取失败';
+  } finally {
+    if (seq === homeProfitSeq) {
+      homeProfitBusy = false;
+      if (O && G) render();
+    }
+  }
+}
+
 async function load(opts = {}) {
   const force = !!(opts && opts.force);
   if (!force && refreshState.busy) return false;
   const seq = ++loadSeq;
   try {
     const gwUrl = force ? '/api/gateway?refresh=1' : '/api/gateway';
-    const [o, g, k] = await Promise.all([
+    const p24Url = homeProfitWin === '24h' ? (force ? '/api/newapi/profit?window=24h&refresh=1' : '/api/newapi/profit?window=24h') : '';
+    const [o, g, k, p24] = await Promise.all([
       api('/api/overview').catch(() => O),
       api(gwUrl),
       api('/api/kanban/summary').catch(() => null),
+      p24Url ? api(p24Url).catch((err) => ({ ok: false, error: err?.message || '近 24 小时盈利读不到' })) : Promise.resolve(null),
     ]);
     if (seq !== loadSeq) return false;
     O = o; G = g; K = k;
+    if (g?.newapi?.profit) {
+      homeProfitByWin.today = g.newapi.profit;
+      homeProfitFetchedAt.today = Date.now();
+    }
+    if (p24) {
+      if (p24.profit && !p24.profit.error) {
+        homeProfitByWin['24h'] = p24.profit;
+        homeProfitFetchedAt['24h'] = Date.now();
+        homeProfitErr = '';
+      } else {
+        homeProfitErr = p24.error || p24.profit?.error || '近 24 小时盈利读不到';
+      }
+    }
     if (force) {
       refreshState.busy = false;
       refreshState.lastOkAt = g?.at || new Date().toISOString();
@@ -591,7 +651,15 @@ async function manualRefresh() {
     syncRefreshButtons();
   }
 }
+document.addEventListener('toggle', (e) => {
+  const det = e.target;
+  if (det?.hasAttribute?.('data-home-mach-toggle')) homeMachinesOpen = !!det.open;
+}, true);
 document.addEventListener('click', async (e) => {
+  const profitTab = e.target.closest('[data-profit-window]');
+  if (profitTab) { await switchHomeProfitWindow(profitTab.dataset.profitWindow); return; }
+  const machMore = e.target.closest('[data-home-mach-more]');
+  if (machMore) { homeMachinesShowAll = !homeMachinesShowAll; if (O && G) render(); return; }
   const gf = e.target.closest('[data-group-filter]');
   if (gf) { ACTIVE_GROUP = gf.dataset.groupFilter; globalThis.zjMotion?.resetRail?.('board-cards'); render(); return; }
   const cs = e.target.closest('[data-card-sort]');

@@ -235,7 +235,7 @@ test('resolveRoleQuotas 正常查询 -> 暂时查不到沿用上次值 -> 一直
   fs.unlinkSync(tmpCfg);
 });
 
-test('home.html 角色卡与 AI 订阅额度卡正确展示正常额度、沿用缓存、持续报错与不报接口', () => {
+test('home.html AI 订阅额度整合角色并改用 5h/周双横条（无圆圈），机器默认收起且先显前 3 台与 Raksmart', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const html = fs.readFileSync(path.join(root, 'src/web/home.html'), 'utf8');
   const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
@@ -262,33 +262,51 @@ test('home.html 角色卡与 AI 订阅额度卡正确展示正常额度、沿用
   const cachedIso = new Date(Date.now() - 120_000).toISOString();
   const rs = [
     { name: 'cjiang', display: 'C酱', model: 'claude-opus-5-5', online: true, busy: false, paused: false, task: '', windows: [{ label: '5h', left: 98, resetIn: 3600 }, { label: '周', left: 76, resetIn: 86400 }], quotaStatus: 'ok', quotaCachedAt: nowIso, quotaStale: false, quotaError: '', cooling: '', exhausted: false, lastAt: nowIso },
-    { name: 'gjiang', display: '大豆包', model: 'gemini-4-neon-high', online: true, busy: true, paused: false, task: '改代码', windows: [{ label: '5h', left: 82, resetIn: 7200 }], quotaStatus: 'cached', quotaCachedAt: cachedIso, quotaStale: true, quotaError: '', cooling: '', exhausted: false, lastAt: nowIso },
+    { name: 'gjiang', display: '大豆包', model: 'gemini-4-hydrogen-high', online: true, busy: true, paused: false, task: '改代码', windows: [{ label: '5h', left: 82, resetIn: 7200 }, { label: '周', left: 61, resetIn: 172800 }], quotaStatus: 'cached', quotaCachedAt: cachedIso, quotaStale: true, quotaError: '', cooling: '', exhausted: false, lastAt: nowIso },
     { name: 'cursor', display: 'Cursor', model: 'grok-4.7', online: true, busy: false, paused: false, task: '', windows: [], quotaStatus: 'error', quotaCachedAt: '', quotaStale: false, quotaError: '接口连续 3 次超时', cooling: '', exhausted: false, lastAt: nowIso },
-    { name: 'gge', display: 'G哥', model: 'xiao/gpt-6.1-sol', online: true, busy: false, paused: false, task: '', windows: [], quotaStatus: 'unsupported', quotaCachedAt: '', quotaStale: false, quotaError: '', cooling: '', exhausted: false, lastAt: nowIso },
+    { name: 'gge', display: 'G哥', model: 'xiao/gpt-6.1-sol', online: true, busy: true, paused: false, task: '看问题', windows: [], quotaStatus: 'unsupported', quotaCachedAt: '', quotaStale: false, quotaError: '', cooling: '', exhausted: false, lastAt: nowIso },
   ];
 
-  const cCard = ctx.roleCard(rs[0]);
-  assert.match(cCard, /5h/);
-  assert.match(cCard, /98%/);
-  assert.doesNotMatch(cCard, /不报剩余额度/);
-
-  const gCard = ctx.roleCard(rs[1]);
-  assert.match(gCard, /82%/);
-  assert.match(gCard, /暂时查不到，沿用/);
-
-  const curCard = ctx.roleCard(rs[2]);
-  assert.match(curCard, /panel rc s1 red/);
-  assert.match(curCard, /查额度失败：接口连续 3 次超时/);
-  assert.doesNotMatch(curCard, /不报剩余额度/);
-
-  const ggeCard = ctx.roleCard(rs[3]);
-  assert.match(ggeCard, /这个角色的接口不报剩余额度/);
-
   const cardsHtml = ctx.quotaCards({ at: nowIso, colab: [], api: { usedUsd: 1 }, flow: null }, { servers: [] }, rs);
-  assert.match(cardsHtml, /C酱 5h/);
-  assert.match(cardsHtml, /大豆包 5h/);
-  assert.match(cardsHtml, /1 个角色暂时查不到，沿用上次查到的额度/);
-  assert.match(cardsHtml, /Cursor 查额度持续失败/);
-  assert.match(cardsHtml, /G哥 的接口不报剩余额度/);
+  const aiStart = cardsHtml.indexOf('AI 订阅额度');
+  const aiEnd = cardsHtml.indexOf('服务器流量');
+  const aiHtml = cardsHtml.slice(aiStart, aiEnd);
+  assert.doesNotMatch(aiHtml, /class="ring|<svg/);
+  assert.match(aiHtml, /C酱/);
+  assert.match(aiHtml, /大豆包/);
+  assert.match(aiHtml, /5h 额度/);
+  assert.match(aiHtml, /周额度/);
+  assert.match(aiHtml, /98%/);
+  assert.match(aiHtml, /76%/);
+  assert.match(aiHtml, /82%/);
+  assert.match(aiHtml, /61%/);
+  assert.match(aiHtml, /在忙/);
+  assert.match(aiHtml, /1 个角色暂时查不到，沿用上次查到的额度/);
+  assert.match(aiHtml, /Cursor 查额度持续失败/);
+  assert.match(aiHtml, /G哥 的接口不报剩余额度/);
+
+  const machines = [
+    { name: 'Mac mini', kind: 'mac', online: true, cpu: 20, memUsed: 8e9, memTotal: 24e9, diskUsed: 100e9, diskTotal: 500e9 },
+    { name: 'MacBook Pro', kind: 'mac', online: false, note: '睡了' },
+    { name: '澳洲 Mac mini', kind: 'mac', online: true, cpu: 3, memUsed: 4e9, memTotal: 16e9, diskUsed: 50e9, diskTotal: 250e9 },
+    { name: 'Win3060 笔记本', kind: 'win', online: true, memUsed: 12e9, memTotal: 32e9, diskUsed: 400e9, diskTotal: 900e9 },
+    { name: 'Raksmart', kind: 'server', online: true, cpu: 5, memUsed: 1e9, memTotal: 4e9, diskUsed: 10e9, diskTotal: 50e9 },
+    { name: 'Oracle 2核12G', kind: 'server', online: true, cpu: 1, memUsed: 1e9, memTotal: 12e9, diskUsed: 10e9, diskTotal: 50e9 },
+  ];
+  const collapsedHtml = ctx.machinesSectionHTML(machines, [], { id: 'sec-machines', open: false, showAll: false });
+  assert.doesNotMatch(collapsedHtml, /<details[^>]*\bopen\b/);
+  assert.match(collapsedHtml, /Mac mini/);
+  assert.match(collapsedHtml, /MacBook Pro/);
+  assert.match(collapsedHtml, /澳洲 Mac mini/);
+  assert.match(collapsedHtml, /Raksmart/);
+  assert.doesNotMatch(collapsedHtml, /Win3060 笔记本/);
+  assert.doesNotMatch(collapsedHtml, /Oracle 2核12G/);
+  assert.match(collapsedHtml, /展开其余 2 台机器/);
+
+  const expandedAllHtml = ctx.machinesSectionHTML(machines, [], { id: 'sec-machines', open: true, showAll: true });
+  assert.match(expandedAllHtml, /<details[^>]*\bopen\b/);
+  assert.match(expandedAllHtml, /Win3060 笔记本/);
+  assert.match(expandedAllHtml, /Oracle 2核12G/);
+  assert.match(expandedAllHtml, /收起其余 2 台机器/);
 });
 

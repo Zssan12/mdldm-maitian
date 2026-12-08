@@ -181,11 +181,32 @@ test('pages.html system ops collapse when healthy, auto-open on alert, and remak
   currentGw = {
     ...gwHealthy,
     services: [{ id: 'daemon', name: '守护进程', state: 'bad', error: '进程已退出' }],
+    machines: [
+      { id: 'mac', name: 'Mac Mini', kind: 'mac', online: true, cpu: 12, memUsed: 8e9, memTotal: 24e9, diskUsed: 100e9, diskTotal: 500e9 },
+      { id: 'mbp', name: 'MacBook Pro', kind: 'mac', online: false, note: '机器睡了' },
+      { id: 'au', name: '澳洲 Mac mini', kind: 'mac', online: true, cpu: 3, memUsed: 4e9, memTotal: 16e9, diskUsed: 50e9, diskTotal: 250e9 },
+      { id: 'win', name: 'Win3060 笔记本', kind: 'win', online: true, memUsed: 12e9, memTotal: 32e9, diskUsed: 400e9, diskTotal: 900e9 },
+    ],
+    servers: [{ id: 'rak', name: 'Raksmart', kind: 'server', online: true, cpu: 2, memUsed: 1e9, memTotal: 4e9, diskUsed: 10e9, diskTotal: 50e9 }],
+    roles: [
+      { name: 'cjiang', display: 'C酱', model: 'claude-opus-5-5', online: true, busy: false, windows: [{ label: '5h', left: 88, resetIn: 3600 }, { label: '周', left: 72, resetIn: 86400 }], quotaStatus: 'ok' },
+      { name: 'gge', display: 'G哥', model: 'gpt-6.1', online: true, busy: true, windows: [], quotaStatus: 'unsupported' },
+    ],
     newapi: { configured: true, alert: true, alerts: ['主站余额不足'] },
   };
   await vm.runInContext('render()', ctx);
   assert.match(appEl.innerHTML, /sys-ops-det has-alert" id="sys-services" open/);
   assert.match(appEl.innerHTML, /sys-ops-det has-alert" id="sys-newapi" open/);
+  assert.doesNotMatch(appEl.innerHTML, /id="sys-machines"[^>]*\bopen\b/);
+  const sysHtml = appEl.innerHTML;
+  assert.ok(sysHtml.indexOf('id="muse-accounts"') < sysHtml.indexOf('id="sys-newapi"'));
+  assert.ok(sysHtml.indexOf('id="sys-newapi"') < sysHtml.indexOf('id="sys-quota"'));
+  assert.ok(sysHtml.indexOf('id="sys-quota"') < sysHtml.indexOf('id="sys-services"'));
+  assert.ok(sysHtml.indexOf('最近动态') < sysHtml.indexOf('id="sys-machines"'));
+  assert.match(sysHtml, /5h 额度/);
+  assert.match(sysHtml, /周额度/);
+  assert.match(sysHtml, /Raksmart/);
+  assert.doesNotMatch(sysHtml, /Win3060 笔记本/);
 
   const brokenTask = {
     id: 22,
@@ -250,4 +271,68 @@ test('autoremake resolveFailureBanner handles both cv2 breakdown failure and zer
   assert.equal(zeroCandidatesRunning.kind, 'warning_running');
   assert.equal(zeroCandidatesRunning.stageName, '质检');
   assert.match(zeroCandidatesRunning.reason, /2 镜缺少可用候选/);
+});
+
+test('home.html places newapi under Muse, integrates roles into bar-only AI quota, and collapses machines at bottom', () => {
+  const mtJs = loadWeb('mt.js');
+  const opsJs = loadWeb('ops.js');
+  const homeScripts = [...loadWeb('home.html').matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+    .map(m => m[1])
+    .filter(Boolean)
+    .join('\n')
+    .replace(/^load\(\); setInterval[^\n]*/m, '');
+  const appEl = { innerHTML: '', querySelectorAll: () => [], querySelector: () => null };
+  const ctx = vm.createContext({
+    console, Date, Math, Set, Map, Object, Array, Number, String, Boolean, JSON, Intl, URLSearchParams,
+    location: { pathname: '/home', hash: '', search: '' },
+    localStorage: { getItem: () => null, setItem() {} },
+    setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {}, addEventListener() {},
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    api: async () => ({}),
+    museInviteBtn: () => '',
+    document: {
+      createElement: () => ({ className: '', innerHTML: '', addEventListener() {}, querySelector() { return { addEventListener() {} }; }, querySelectorAll() { return []; } }),
+      querySelector: s => s === '#app' ? appEl : null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+      body: { append() {} },
+    },
+  });
+  vm.runInContext(mtJs + '\n' + opsJs + '\n' + homeScripts, ctx);
+  const oData = { health: { nas: true, chrome: true, login: {}, platforms: [] }, episodes: [], followers: [], groups: [] };
+  const kData = { todo: 0, done: 10, stuck: 0, columns: { doing: [] } };
+  const gData = {
+    at: '2026-12-08T05:00:00Z',
+    services: [],
+    machines: [
+      { name: 'Mac mini', kind: 'mac', online: true, cpu: 20, memUsed: 8e9, memTotal: 24e9, diskUsed: 100e9, diskTotal: 500e9 },
+      { name: 'MacBook Pro', kind: 'mac', online: false, note: '睡了' },
+      { name: '澳洲 Mac mini', kind: 'mac', online: true, cpu: 3, memUsed: 4e9, memTotal: 16e9, diskUsed: 50e9, diskTotal: 250e9 },
+      { name: 'Win3060 笔记本', kind: 'win', online: true, memUsed: 12e9, memTotal: 32e9, diskUsed: 400e9, diskTotal: 900e9 },
+    ],
+    servers: [{ name: 'Raksmart', kind: 'server', online: true, cpu: 2, memUsed: 1e9, memTotal: 4e9, diskUsed: 10e9, diskTotal: 50e9 }],
+    colab: [],
+    museJobs: { ok: true, running: [], queued: [], today: { videos: 0, failed: 0 } },
+    museQuota: [],
+    roles: [
+      { name: 'cjiang', display: 'C酱', model: 'claude-opus-5-5', online: true, busy: true, task: '审稿', windows: [{ label: '5h', left: 90, resetIn: 3600 }, { label: '周', left: 75, resetIn: 86400 }], quotaStatus: 'ok' },
+      { name: 'gge', display: 'G哥', model: 'gpt-6.1', online: true, busy: false, windows: [], quotaStatus: 'unsupported' },
+    ],
+    spend: { at: '2026-12-08T05:00:00Z', colab: [], api: { usedUsd: 1 }, flow: null },
+    newapi: { configured: false, alert: false },
+    todo: {},
+    progress: { colabQueue: [], pending: [] },
+  };
+  vm.runInContext(`O = ${JSON.stringify(oData)}; K = ${JSON.stringify(kData)}; G = ${JSON.stringify(gData)}; render();`, ctx);
+  const h = appEl.innerHTML;
+  assert.ok(h.indexOf('id="sec-muse"') < h.indexOf('id="sec-newapi"'));
+  assert.ok(h.indexOf('id="sec-newapi"') < h.indexOf('id="sec-quota"'));
+  assert.ok(h.indexOf('id="sec-quota"') < h.indexOf('id="sec-machines"'));
+  assert.doesNotMatch(h, /id="sec-machines"[^>]*\bopen\b/);
+  assert.match(h, /Raksmart/);
+  assert.doesNotMatch(h, /Win3060 笔记本/);
+  const aiSec = h.slice(h.indexOf('<b>AI 订阅额度</b>'), h.indexOf('<b>服务器流量</b>'));
+  assert.doesNotMatch(aiSec, /class="ring|<svg/);
+  assert.match(aiSec, /5h 额度/);
+  assert.match(aiSec, /周额度/);
 });
