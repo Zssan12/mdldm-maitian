@@ -29,15 +29,15 @@
 .st-kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--gap);margin-bottom:16px}
 .st-kpi{position:relative;display:flex;flex-direction:column;gap:3px;padding:14px 16px 13px;border-radius:var(--r);background:var(--card);box-shadow:var(--shadow);cursor:pointer;transition:box-shadow .2s,transform .2s;min-width:0}
 .st-kpi:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
-.st-kpi>span{font-size:12px;color:var(--t2);font-weight:500;display:flex;align-items:center;gap:6px}
-.st-kpi>span::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--idle);flex:none}
-.st-kpi.ok>span::before{background:var(--ok)}.st-kpi.warn>span::before{background:var(--busy)}.st-kpi.bad>span::before{background:var(--bad)}.st-kpi.info>span::before{background:var(--accent)}
+.st-kpi>span:first-child{font-size:12px;color:var(--t2);font-weight:500;display:flex;align-items:center;gap:6px}
+.st-kpi>span:first-child::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--idle);flex:none}
+.st-kpi.ok>span:first-child::before{background:var(--ok)}.st-kpi.warn>span:first-child::before{background:var(--busy)}.st-kpi.bad>span:first-child::before{background:var(--bad)}.st-kpi.info>span:first-child::before{background:var(--accent)}
 .st-kpi>b{font:750 30px/1.15 var(--num);letter-spacing:-.02em;color:var(--t1);white-space:nowrap}
 .st-kpi>b u{text-decoration:none;color:var(--t3);font-weight:500;font-size:18px}
 .st-kpi>b i{font-style:normal;font-size:12px;font-weight:500;color:var(--t2);margin-left:5px}
 .st-kpi>small{font-size:11.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.st-kpi.warn{background:linear-gradient(160deg,var(--warn-bg),var(--card) 78%);box-shadow:0 0 0 1px var(--warn-line),var(--shadow)}
-.st-kpi.bad{background:linear-gradient(160deg,var(--crit-bg),var(--card) 78%);box-shadow:0 0 0 1px var(--crit-line),var(--shadow)}
+.st-kpi.warn{background:var(--card);box-shadow:var(--shadow),inset 0 0 0 1px var(--warn-line)}
+.st-kpi.bad{background:var(--card);box-shadow:var(--shadow),inset 0 0 0 1px var(--crit-line)}
 .st-kpi.hasr{padding-right:64px}
 .st-kpi>.ring{position:absolute;right:14px;top:50%;margin-top:-22px}
 
@@ -52,8 +52,7 @@
 .st-focus-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--gap);margin-bottom:18px}
 .st-focus-card{padding:16px 18px;gap:10px}
 .st-focus-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.st-focus-head h2{margin:0;font-size:15px;font-weight:700;display:flex;align-items:center;gap:7px}
-.st-focus-head h2::before{content:"";width:4px;height:14px;border-radius:2px;background:var(--accent)}
+.st-focus-head h2{margin:0;font-size:15px;font-weight:650;display:flex;align-items:center;gap:7px}
 .st-focus-link{font:inherit;font-size:12px;font-weight:600;color:var(--accent);background:none;border:0;padding:2px 4px;cursor:pointer}
 .st-focus-link:hover{text-decoration:underline}
 .st-focus-list{display:flex;flex-direction:column;gap:7px}
@@ -71,8 +70,7 @@
 .st-exam-tags{display:flex;gap:5px;flex-wrap:wrap;margin-top:2px}
 
 .st-sec{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:24px 2px 12px}
-.st-sec h2{margin:0;font-size:17px;font-weight:700;display:flex;align-items:center;gap:8px}
-.st-sec h2::before{content:"";width:4px;height:15px;border-radius:2px;background:var(--accent)}
+.st-sec h2{margin:0;font-size:17px;font-weight:650;display:flex;align-items:center;gap:8px}
 .st-sec small{font-size:12px;color:var(--t3)}
 
 .st-toolbar{display:flex;flex-direction:column;gap:10px;padding:14px 16px;margin-bottom:14px}
@@ -118,29 +116,48 @@
 .exam-kv dt{color:var(--t3);margin:0}.exam-kv dd{margin:0;color:var(--t1);word-break:break-word}
 .exam-scope{font-size:12.5px;line-height:1.55;color:var(--t2);background:var(--bg);padding:9px 11px;border-radius:10px;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow:auto}
 
-.note-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:var(--gap)}
+.note-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:var(--gap)}
 .note-card{gap:11px}
 .note-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .note-head h3{margin:2px 0 0;font-size:15px;font-weight:650;color:var(--t1);line-height:1.35}
 .note-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.note-body{background:var(--bg);border-radius:12px;padding:12px 14px;font-size:13px;line-height:1.65;color:var(--t2);word-break:break-word;max-height:280px;overflow:auto}
-.md-view h4,.md-view h5,.md-view h6{margin:10px 0 6px;color:var(--t1);font-weight:700;line-height:1.35}
-.md-view h4{font-size:15px}.md-view h5{font-size:14px}.md-view h6{font-size:13px}
+.note-stats{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;font-size:12px;color:var(--t2);padding:7px 11px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.note-toc-pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+.note-toc-pill{font:inherit;font-size:11.5px;font-weight:550;padding:4px 9px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--t2);cursor:pointer;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:border-color .15s,color .15s,background .15s}
+.note-toc-pill:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-bg)}
+.note-card details>summary b{width:auto;white-space:nowrap}
+.note-body-wrap{position:relative}
+.note-body{background:var(--bg);border-radius:12px;padding:14px 16px;font-size:13.5px;line-height:1.7;color:var(--t2);word-break:break-word;max-height:360px;overflow:auto}
+.md-view h2,.md-view h3,.md-view h4,.md-view h5,.md-view h6{margin:18px 0 8px;color:var(--t1);font-weight:700;line-height:1.35;scroll-margin-top:16px}
+.md-view h2{font-size:19px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.md-view h3{font-size:16.5px}
+.md-view h4{font-size:15px}
+.md-view h5{font-size:14px}
+.md-view h6{font-size:13px}
 .md-view>:first-child{margin-top:0}.md-view>:last-child{margin-bottom:0}
-.md-view p{margin:6px 0}
-.md-view ul,.md-view ol{margin:6px 0;padding-left:18px}
-.md-view li{margin:3px 0}
+.md-view p{margin:8px 0}
+.md-view ul,.md-view ol{margin:8px 0;padding-left:20px}
+.md-view li{margin:4px 0}
 .md-view strong{color:var(--t1);font-weight:650}
-.md-view code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;padding:1px 5px;border-radius:5px;background:var(--fill2);color:var(--t1)}
-.md-view pre{margin:8px 0;padding:10px 12px;border-radius:10px;background:var(--card2);border:1px solid var(--line);overflow:auto}
-.md-view pre code{background:none;padding:0;font-size:12px}
-.md-view blockquote{margin:8px 0;padding:6px 10px;border-left:3px solid var(--accent);background:var(--accent-bg);border-radius:0 8px 8px 0;color:var(--t1)}
-.md-view table{width:100%;border-collapse:collapse;margin:8px 0;font-size:12px}
-.md-view th,.md-view td{border:1px solid var(--line2);padding:5px 8px;text-align:left}
+.md-view code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em;padding:2px 6px;border-radius:6px;background:var(--fill2);color:var(--t1)}
+.md-view pre{margin:10px 0;padding:12px 14px;border-radius:12px;background:var(--card2);border:1px solid var(--line);overflow:auto}
+.md-view pre code{background:none;padding:0;font-size:12.5px;line-height:1.55}
+.md-view blockquote{margin:10px 0;padding:8px 12px;border-left:3px solid var(--accent);background:var(--accent-bg);border-radius:0 10px 10px 0;color:var(--t1)}
+.md-view .md-callout{margin:10px 0;padding:10px 14px;border-radius:12px;border:1px solid var(--line2);background:var(--card2);color:var(--t1)}
+.md-view .md-callout.is-warn{border-color:var(--warn-line);background:var(--warn-bg)}
+.md-view .md-callout.is-info{border-color:var(--accent-line);background:var(--accent-bg)}
+.md-view .md-table-wrap{margin:10px 0;overflow-x:auto;border:1px solid var(--line2);border-radius:12px;background:var(--card)}
+.md-view table{width:100%;border-collapse:collapse;margin:0;font-size:13px;line-height:1.55}
+.md-view th,.md-view td{border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:8px 11px;text-align:left;vertical-align:top;white-space:normal;word-break:break-word;overflow-wrap:anywhere}
+.md-view th:last-child,.md-view td:last-child{border-right:0}
+.md-view tr:last-child td{border-bottom:0}
+.md-view tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--bg) 55%,var(--card))}
 .md-view th{background:var(--card2);color:var(--t1);font-weight:650}
 .md-view a{color:var(--accent);text-decoration:underline}
-.md-view .md-math{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:var(--t1);background:var(--fill);padding:1px 4px;border-radius:4px}
-.md-view hr{border:0;border-top:1px solid var(--line);margin:10px 0}
+.md-view .md-math{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em;color:var(--t1);background:var(--fill);padding:1px 5px;border-radius:5px}
+.md-view hr{border:0;border-top:1px solid var(--line);margin:14px 0}
+.md-view mark.nr-hit{background:rgba(255,214,10,.45);color:var(--t1);padding:0 2px;border-radius:3px}
+.md-view mark.nr-hit.cur{background:#f59e0b;color:#fff;box-shadow:0 0 0 2px rgba(245,158,11,.35)}
 .mat-group{display:flex;flex-direction:column;gap:5px;margin-bottom:9px}
 .mat-group:last-child{margin-bottom:0}
 .mat-group-hd{font-size:11.5px;font-weight:700;color:var(--t2);display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0}
@@ -223,7 +240,72 @@
 .st-modal label{display:flex;flex-direction:column;gap:5px;font-size:12px;font-weight:600;color:var(--t2)}
 .st-empty{padding:26px 18px;text-align:center;color:var(--t3);font-size:13.5px;background:var(--card);border-radius:var(--r);box-shadow:var(--shadow)}
 
+/* 专注阅读笔记：大视图双栏阅读器 */
+.note-reader-backdrop{padding:14px}
+.note-reader-backdrop.is-full{padding:0}
+.note-reader{width:min(1380px,96vw);height:min(92vh,940px);background:var(--card);border-radius:22px;box-shadow:0 28px 80px rgba(0,0,0,.32);display:flex;flex-direction:column;overflow:hidden;border:1px solid var(--line);transition:width .18s ease,height .18s ease,border-radius .18s ease}
+.note-reader-backdrop.is-full .note-reader{width:100vw;height:100vh;border-radius:0;border:0}
+.nr-head{display:flex;flex-direction:column;gap:8px;padding:14px 18px 12px;border-bottom:1px solid var(--line);background:var(--card);flex:none}
+.nr-head-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.nr-title-wrap{display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.nr-title-wrap h3{margin:0;font-size:17px;font-weight:700;color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nr-meta-line{font-size:12px;color:var(--t3);white-space:nowrap}
+.nr-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nr-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.nr-courses{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.nr-course-btn{font:inherit;font-size:12px;font-weight:650;padding:4px 11px;border-radius:999px;border:1px solid var(--line2);background:var(--bg);color:var(--t2);cursor:pointer}
+.nr-course-btn:hover{color:var(--t1);border-color:var(--t3)}
+.nr-course-btn.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.nr-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.nr-search{display:inline-flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line2);border-radius:10px;padding:2px 6px}
+.nr-search input{border:0;background:transparent;color:var(--t1);font:inherit;font-size:12.5px;width:165px;outline:none;padding:3px 4px}
+.nr-search-cnt{font-size:11px;color:var(--t3);white-space:nowrap;font-variant-numeric:tabular-nums;min-width:34px;text-align:center}
+.nr-tool-btn{font:inherit;font-size:12px;font-weight:600;padding:5px 10px;border-radius:9px;border:1px solid var(--line2);background:var(--card2);color:var(--t2);cursor:pointer;white-space:nowrap}
+.nr-tool-btn:hover{color:var(--t1);border-color:var(--t3)}
+.nr-tool-btn.on{background:var(--accent-bg);border-color:var(--accent-line);color:var(--accent)}
+.nr-progress{height:3px;background:var(--fill);flex:none;position:relative}
+.nr-progress>i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--accent),#5e5ce6);transition:width .08s linear}
+.nr-main{flex:1;min-height:0;display:grid;grid-template-columns:280px minmax(0,1fr);position:relative}
+.note-reader.toc-hidden .nr-main{grid-template-columns:minmax(0,1fr)}
+.note-reader.toc-hidden .nr-toc{display:none}
+.nr-toc{border-right:1px solid var(--line);background:var(--bg);display:flex;flex-direction:column;min-height:0}
+.nr-toc-hd{padding:11px 14px 8px;font-size:12px;font-weight:700;color:var(--t2);display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}
+.nr-toc-list{flex:1;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:3px}
+.nr-toc-chap{display:flex;flex-direction:column;gap:1px}
+.nr-toc-row{display:flex;align-items:center;gap:2px}
+.nr-toc-tog{flex:none;width:22px;height:24px;border:0;border-radius:6px;background:transparent;color:var(--t3);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;font-size:12px;transition:transform .15s,background .15s,color .15s}
+.nr-toc-tog:hover{background:var(--card);color:var(--t1)}
+.nr-toc-chap.is-open .nr-toc-tog{transform:rotate(90deg);color:var(--t2)}
+.nr-toc-sub{display:none;flex-direction:column;gap:1px;padding-left:6px}
+.nr-toc-chap.is-open .nr-toc-sub{display:flex}
+.nr-toc-item{display:block;width:100%;text-align:left;font:inherit;font-size:12.5px;line-height:1.38;padding:6px 10px;border-radius:8px;border:0;background:transparent;color:var(--t2);cursor:pointer;word-break:break-word;flex:1;min-width:0}
+.nr-toc-item.lv2{font-weight:600;color:var(--t1)}
+.nr-toc-item:hover{background:var(--card);color:var(--t1)}
+.nr-toc-item.lv3{padding-left:20px;font-size:12px}
+.nr-toc-item.lv4{padding-left:30px;font-size:11.5px;color:var(--t3)}
+.nr-toc-item.on{background:var(--accent-bg);color:var(--accent);font-weight:650}
+.nr-scroll{flex:1;min-height:0;overflow:auto;padding:24px 32px 48px;background:var(--card);scroll-behavior:smooth}
+.nr-article{margin:0 auto;max-width:1020px;color:var(--t2);font-size:15.5px;line-height:1.78;word-break:break-word}
+.nr-article>*:not(.md-table-wrap):not(pre):not(.md-callout){max-width:740px;margin-left:auto;margin-right:auto}
+.nr-article>.md-table-wrap{margin-left:auto;margin-right:auto;max-width:100%}
+.nr-article.w-wide{max-width:none}
+.nr-article.w-wide>*{max-width:none}
+.nr-article.fs-sm{font-size:14px;line-height:1.7}
+.nr-article.fs-md{font-size:15.5px;line-height:1.78}
+.nr-article.fs-lg{font-size:17.5px;line-height:1.86}
+.nr-article h2{font-size:1.38em;margin:26px 0 12px}
+.nr-article h3{font-size:1.16em;margin:20px 0 9px}
+.nr-article h4{font-size:1.04em;margin:16px 0 7px}
+.nr-top-btn{position:absolute;right:22px;bottom:20px;z-index:4;padding:7px 13px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--t1);box-shadow:0 8px 24px rgba(0,0,0,.16);font:inherit;font-size:12px;font-weight:650;cursor:pointer;display:none}
+.nr-top-btn.show{display:inline-flex;align-items:center;gap:4px}
+
 @media(max-width:1280px){.st-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:960px){
+  .nr-main{grid-template-columns:minmax(0,1fr)}
+  .nr-toc{position:absolute;inset:0 auto 0 0;width:min(82vw,300px);z-index:5;box-shadow:12px 0 36px rgba(0,0,0,.2)}
+  .note-reader:not(.toc-mobile-open) .nr-toc{display:none}
+  .nr-scroll{padding:18px 16px 40px}
+}
 @media(max-width:900px){.st-focus-grid{grid-template-columns:1fr}}
 @media(max-width:720px){
   .st-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -231,9 +313,9 @@
   .st-kpi>b{font-size:24px}
   .st-kpi.hasr{padding-right:52px}
   .st-kpi>.ring{right:10px;--s:36px;margin-top:-18px}
-  .st-tabs{width:100%;justify-content:flex-start}
-  .st-tab{font-size:11.5px;padding:5px 9px;gap:4px;flex:0 0 auto;justify-content:center}
-  .st-tab-n{font-size:10px;padding:1px 4px}
+  .st-tabs{width:100%;justify-content:flex-start;flex-wrap:wrap;border-radius:16px}
+  .st-tab{font-size:12px;padding:5px 10px;gap:4px;flex:0 0 auto;justify-content:center}
+  .st-tab-n{font-size:10.5px;padding:1px 5px}
   .st-focus-card{padding:13px 14px}
   .st-sync-bar{padding:10px 12px}
   .hw-row{grid-template-columns:auto minmax(0,1fr)}
@@ -246,6 +328,18 @@
   .st-cal-today-tag,.st-cal-day-cnt,.st-cal-events{display:none}
   .st-cal-dots{display:flex}
   .st-cal-mobile-agenda{display:flex}
+  .note-reader-backdrop{padding:0}
+  .note-reader{width:100vw;height:100vh;border-radius:0;border:0}
+  .nr-search input{width:110px}
+}
+@media print{
+  body>*:not(#noteModal){display:none!important}
+  #noteModal{position:static!important;display:block!important;padding:0!important;background:#fff!important}
+  .note-reader{width:auto!important;height:auto!important;box-shadow:none!important;border:0!important}
+  .nr-head,.nr-toc,.nr-progress,.nr-top-btn{display:none!important}
+  .nr-main{display:block!important}
+  .nr-scroll{overflow:visible!important;padding:0!important}
+  .nr-article{max-width:none!important}
 }
 </style>
 </head>
@@ -268,19 +362,49 @@
   </form>
 </div>
 
-<div class="st-modal-backdrop" id="noteModal" aria-hidden="true">
-  <div class="st-modal st-modal-wide" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle">
-    <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px">
-      <div>
-        <span class="hw-code" id="noteModalCode"></span>
-        <h3 id="noteModalTitle" style="margin-top:6px">中文学习笔记</h3>
+<div class="st-modal-backdrop note-reader-backdrop" id="noteModal" aria-hidden="true">
+  <div class="note-reader" id="noteReaderBox" role="dialog" aria-modal="true" aria-labelledby="noteModalTitle">
+    <div class="nr-head">
+      <div class="nr-head-top">
+        <div class="nr-title-wrap">
+          <span class="hw-code" id="noteModalCode"></span>
+          <h3 id="noteModalTitle">中文学习笔记</h3>
+          <span class="nr-meta-line" id="noteModalMeta"></span>
+        </div>
+        <div class="nr-actions">
+          <a class="btn pri" id="noteModalNlm" href="#" target="_blank" rel="noopener" style="display:none">NotebookLM ↗</a>
+          <button type="button" class="btn" id="nrFullscreenBtn" title="切换全屏阅读">⤢ 全屏</button>
+          <button type="button" class="btn" id="noteModalClose">关闭</button>
+        </div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center">
-        <a class="btn pri" id="noteModalNlm" href="#" target="_blank" rel="noopener" style="display:none">打开 NotebookLM ↗</a>
-        <button type="button" class="btn" id="noteModalClose">关闭</button>
+      <div class="nr-bar">
+        <div class="nr-courses" id="nrCourseTabs"></div>
+        <div class="nr-tools">
+          <button type="button" class="nr-tool-btn on" id="nrTocToggle">目录</button>
+          <div class="nr-search">
+            <input type="search" id="nrSearchInput" placeholder="搜笔记关键词…" aria-label="搜笔记关键词">
+            <span class="nr-search-cnt" id="nrSearchCount"></span>
+            <button type="button" class="hw-mini" id="nrSearchPrev" title="上一个">↑</button>
+            <button type="button" class="hw-mini" id="nrSearchNext" title="下一个">↓</button>
+          </div>
+          <button type="button" class="nr-tool-btn" id="nrFontBtn" title="切换字号">字号 中</button>
+          <button type="button" class="nr-tool-btn" id="nrWidthBtn" title="切换版心宽度">宽屏</button>
+          <button type="button" class="nr-tool-btn" id="nrCopyBtn" title="复制整理后的笔记文本">复制</button>
+          <button type="button" class="nr-tool-btn" id="nrPrintBtn" title="打印或导出 PDF">打印/PDF</button>
+        </div>
       </div>
     </div>
-    <div class="note-body md-view st-modal-scroll" id="noteModalBody"></div>
+    <div class="nr-progress"><i id="nrProgressBar"></i></div>
+    <div class="nr-main">
+      <aside class="nr-toc" aria-label="笔记目录">
+        <div class="nr-toc-hd"><span>章节目录</span><span id="nrTocCount">0 节</span></div>
+        <div class="nr-toc-list" id="nrTocList"></div>
+      </aside>
+      <div class="nr-scroll" id="nrScroll">
+        <article class="nr-article md-view fs-md" id="noteModalBody"></article>
+      </div>
+      <button type="button" class="nr-top-btn" id="nrBackTop">↑ 回到顶部</button>
+    </div>
   </div>
 </div>
 
@@ -333,6 +457,167 @@ const MODULE_LABELS = {
   announcements_files: '公告附件',
 };
 
+const NOTE_DOC_CACHE = new Map();
+const NOTE_READ_CHARS_PER_MIN = 450; // 来源：中文技术/公式密集复习笔记阅读速率按每分钟约 450 字估算
+const NOTE_MAX_FRAG_LEN = 18; // 来源：实测 NotebookLM KaTeX 断行下标/公式碎片长度均在 18 字符内
+const NOTE_MAX_HEADING_LEN = 85; // 来源：实测 CSC5001/CSC5036/DDA5001 章节标题均不超过 85 字符
+
+function normalizeStudyNoteContent(raw) {
+  let s = String(raw || '')
+    .replace(/\r\n/g, '\n')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\ue020\s*\n?\s*=/g, '≠')
+    .replace(/\ue020/g, '');
+
+  // 1. 清理 NotebookLM 复制带出的 citation 角标与 more_horiz 按钮残片
+  s = s.replace(/\n\d{1,3}\nmore_horiz\n([。，；：、）】])/g, '$1');
+  s = s.replace(/\n\d{1,3}\nmore_horiz(?=\n|$)/g, '');
+  s = s.replace(/\nmore_horiz\n([。，；：、）】])/g, '$1');
+  s = s.replace(/\nmore_horiz(?=\n|$)/g, '');
+  s = s.replace(/([\u4e00-\u9fff%”）\)])\n\d{1,3}\n([。，；：、）】])/g, '$1$2');
+
+  // 2. 重建 KaTeX 分数 (op \n den \n num \n \t\u200b) 并合并断行公式标记，保留下标及表格分隔符
+  s = s.replace(/([=≈≤≥<>+\-×÷(]|(?:在|为)\s?)\n([^\n\t\u4e00-\u9fff]{1,28})\n([^\n\t\u4e00-\u9fff]{1,28})\n\t\u200b\n?/g, (full, op, den, num) => {
+    const n = num.trim(), d = den.trim();
+    if (!n || !d || /[≤<>]|^[∑∏]|^(?:min|max|arg|sup|inf)$/.test(n) || /[≤<>]|^[∂d][A-Za-z]/.test(d)) return full;
+    const pn = /[+\-\s]/.test(n) ? `(${n})` : n;
+    const pd = /[+\-\s]/.test(d) ? `(${d})` : d;
+    return `${op}${pn} / ${pd}`;
+  });
+  s = s.replace(/\n([^\n\t]{1,32})\n\t\u200b\n{1,2}/g, '$1');
+  s = s.replace(/\n\t\u200b\n{1,2}/g, '');
+  s = s.replace(/\u200b/g, '');
+
+  // 3. 把单行公式/上下标碎片拼回原句或表格单元格中，不破坏纯 '\t' 表格分隔符
+  const isStructLine = (l) => /^(#{1,6}\s|[-*]\s|\d+\.\s|>\s|---+$|```|\|)/.test(l)
+    || /^(?:[一二三四五六七八九十]+、|模块\s*\d+|例题\s*\d+)/.test(l);
+  const isMathFrag = (l) => !!l
+    && l !== '\t'
+    && l.length <= NOTE_MAX_FRAG_LEN
+    && !isStructLine(l)
+    && (
+      /^[A-Za-z0-9′″⊤⊥∞+\-−×·⋅/=<>≤≥≠∈∉⊂⊆∪∩∀∃→←⟺θλμσφπΣΩΘΔαβγδεζηκνξρτυχω\(\)\[\]\{\},.\s]+[，。；：、）\)\]]*$/.test(l)
+      || /^[，。；：、）\)\]][\s]*$/.test(l)
+    )
+    && !/^(Week|Step|Case|Part|Lecture|Theorem|Lemma|Definition|Example|Input|Output)\b/i.test(l);
+
+  const rawLines = s.split('\n');
+  const merged = [];
+  for (let i = 0; i < rawLines.length; i += 1) {
+    let cur = rawLines[i];
+    if (cur === '' || cur === '\t' || isStructLine(cur)) {
+      merged.push(cur);
+      continue;
+    }
+    while (i + 1 < rawLines.length) {
+      const nxt = rawLines[i + 1];
+      if (nxt === '' || nxt === '\t' || isStructLine(nxt)) break;
+      const endsSentence = /[。！？：；，]$/.test(cur);
+      const insideTableCell = rawLines[i + 2] === '\t' && !endsSentence && nxt.length <= 28;
+      if (!insideTableCell && (endsSentence || !isMathFrag(nxt))) break;
+      cur += nxt;
+      i += 1;
+      if (i + 1 < rawLines.length) {
+        const cont = rawLines[i + 1];
+        if (cont !== '' && cont !== '\t' && !isStructLine(cont)
+          && (/^[，。；：、）】\s=<>≤≥≠+\-×/,\)\]]/.test(cont) || cont.length <= NOTE_MAX_FRAG_LEN)) {
+          cur += cont;
+          i += 1;
+        }
+      }
+    }
+    merged.push(cur);
+  }
+
+  // 4. 重建 NotebookLM tab 分隔表格为标准 Markdown 表格
+  const out = [];
+  for (let i = 0; i < merged.length;) {
+    if (merged[i] !== '' && merged[i] !== '\t' && i + 1 < merged.length && merged[i + 1] === '\t') {
+      const rows = [];
+      let cursor = i;
+      while (cursor < merged.length) {
+        if (merged[cursor] !== '' && merged[cursor] !== '\t' && cursor + 1 < merged.length && merged[cursor + 1] === '\t') {
+          const cells = [merged[cursor].trim()];
+          cursor += 1;
+          while (cursor < merged.length && merged[cursor] === '\t') {
+            cursor += 1;
+            if (cursor < merged.length && merged[cursor] !== '' && merged[cursor] !== '\t') {
+              cells.push(merged[cursor].trim());
+              cursor += 1;
+            } else {
+              cells.push('');
+            }
+          }
+          rows.push(cells);
+          let k = cursor;
+          while (k < merged.length && merged[k] === '') k += 1;
+          if (k + 1 < merged.length && merged[k] !== '' && merged[k] !== '\t' && merged[k + 1] === '\t') {
+            cursor = k;
+            continue;
+          }
+          break;
+        }
+        break;
+      }
+      if (rows.length >= 2) {
+        const cols = Math.max(...rows.map((r) => r.length));
+        const normCell = (c) => String(c || '').replace(/\|/g, '\\|');
+        const padRow = (r) => Array.from({ length: cols }, (_, idx) => normCell(r[idx] || ''));
+        out.push(`| ${padRow(rows[0]).join(' | ')} |`);
+        out.push(`|${Array.from({ length: cols }, () => '---').join('|')}|`);
+        for (const r of rows.slice(1)) out.push(`| ${padRow(r).join(' | ')} |`);
+        out.push('');
+        i = cursor;
+        continue;
+      }
+    }
+    out.push(merged[i]);
+    i += 1;
+  }
+
+  // 5. 自动识别 NotebookLM 章节/模块/例题标题为 Markdown 标题，便于目录导航与层级排版
+  const finalLines = [];
+  let inCode = false;
+  for (const line of out) {
+    const t = line.trim();
+    if (t.startsWith('```')) {
+      inCode = !inCode;
+      finalLines.push(line);
+      continue;
+    }
+    if (inCode || !t || /^[#|\-*> ]/.test(t) && /^([#|\->]|```)/.test(t)) {
+      finalLines.push(line);
+      continue;
+    }
+    if (t.length <= NOTE_MAX_HEADING_LEN && !/[。；]$/.test(t)) {
+      if (/^[一二三四五六七八九十]+、\s*\S+/.test(t) || /^模块\s*\d+[：:]\s*\S+/.test(t) || /^考情概览/.test(t)) {
+        finalLines.push(`## ${t}`);
+        continue;
+      }
+      if (/^\d{1,2}\.\d{1,2}(?:\.\d{1,2})?\s+\S+/.test(t)) {
+        finalLines.push(`### ${t}`);
+        continue;
+      }
+      if (/^例题\s*\d+(?:\.\d+)?[：:]\s*\S+/.test(t)) {
+        finalLines.push(`#### ${t}`);
+        continue;
+      }
+      if (/^\d{1,2}\.\s+(?!.*：.*。)\S+/.test(t) && t.length <= 64) {
+        if (/^\d{1,2}\.\s+(?:核心直觉|典型例题|高频考点|易错)/.test(t)) {
+          finalLines.push(`### ${t}`);
+          continue;
+        }
+        if (!/[，。]/.test(t)) {
+          finalLines.push(`## ${t}`);
+          continue;
+        }
+      }
+    }
+    finalLines.push(line);
+  }
+  return finalLines.join('\n');
+}
+
 function formatPlainMd(text) {
   let out = esc(text);
   out = out.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
@@ -359,9 +644,12 @@ function renderInlineMd(raw) {
   }).join('');
 }
 
-function renderMarkdown(mdText) {
-  const lines = String(mdText || '').replace(/\r\n/g, '\n').split('\n');
+function renderStudyNoteDoc(mdText, idPrefix = 'note-sec') {
+  const normalized = normalizeStudyNoteContent(mdText);
+  const lines = normalized.split('\n');
   const html = [];
+  const headings = [];
+  let secSeq = 0;
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
@@ -380,8 +668,12 @@ function renderMarkdown(mdText) {
     if (/^---+$/.test(line.trim())) { html.push('<hr>'); i += 1; continue; }
     const hd = line.match(/^(#{1,4})\s+(.+)$/);
     if (hd) {
-      const tag = `h${Math.min(6, hd[1].length + 3)}`;
-      html.push(`<${tag}>${renderInlineMd(hd[2].trim())}</${tag}>`);
+      const level = hd[1].length;
+      const tag = `h${Math.min(6, level + 1)}`;
+      const text = hd[2].trim();
+      const id = `${idPrefix}-${++secSeq}`;
+      headings.push({ id, level, text });
+      html.push(`<${tag} id="${esc(id)}">${renderInlineMd(text)}</${tag}>`);
       i += 1;
       continue;
     }
@@ -394,7 +686,7 @@ function renderMarkdown(mdText) {
         bodyRows.push(parseCells(lines[i]));
         i += 1;
       }
-      html.push(`<table><thead><tr>${headers.map((h) => `<th>${renderInlineMd(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${headers.map((_, idx) => `<td>${renderInlineMd(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table>`);
+      html.push(`<div class="md-table-wrap"><table><thead><tr>${headers.map((h) => `<th>${renderInlineMd(h)}</th>`).join('')}</tr></thead><tbody>${bodyRows.map((r) => `<tr>${headers.map((_, idx) => `<td>${renderInlineMd(r[idx] || '')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`);
       continue;
     }
     if (/^\s*>\s?/.test(line)) {
@@ -425,13 +717,47 @@ function renderMarkdown(mdText) {
       continue;
     }
     const pLines = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s+|```|---+$|\s*>\s?|\s*[-*]\s+|\s*\d+\.\s+)/.test(lines[i])) {
+    while (
+      i < lines.length
+      && lines[i].trim()
+      && !/^(#{1,4}\s+|```|---+$|\s*>\s?|\s*[-*]\s+|\s*\d+\.\s+)/.test(lines[i])
+      && !(lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\s*\|?[\s:|-]+\|/.test(lines[i + 1]))
+    ) {
       pLines.push(lines[i]);
       i += 1;
     }
-    html.push(`<p>${pLines.map((l) => renderInlineMd(l)).join('<br>')}</p>`);
+    const pRaw = pLines.join('\n');
+    const pHtml = pLines.map((l) => renderInlineMd(l)).join('<br>');
+    if (/^(?:易错点|避坑|考场硬性规定|注意[：:])/.test(pRaw.trim())) {
+      html.push(`<div class="md-callout is-warn">${pHtml}</div>`);
+    } else if (/^(?:大白话直觉|核心直觉|黄金(?:三段式|法则)|一句话总结)/.test(pRaw.trim())) {
+      html.push(`<div class="md-callout is-info">${pHtml}</div>`);
+    } else {
+      html.push(`<p>${pHtml}</p>`);
+    }
   }
-  return html.join('');
+  const plainChars = normalized.replace(/\s+/g, '').length;
+  return {
+    html: html.join(''),
+    headings,
+    normalized,
+    charCount: plainChars,
+    readMins: Math.max(1, Math.round(plainChars / NOTE_READ_CHARS_PER_MIN)),
+  };
+}
+
+function getStudyNoteDoc(course) {
+  const code = course?.code || 'course';
+  const raw = course?.notebook?.noteContent || '';
+  const hit = NOTE_DOC_CACHE.get(code);
+  if (hit && hit.raw === raw) return hit.doc;
+  const doc = renderStudyNoteDoc(raw, `ns-${code}`);
+  NOTE_DOC_CACHE.set(code, { raw, doc });
+  return doc;
+}
+
+function renderMarkdown(mdText) {
+  return renderStudyNoteDoc(mdText, 'md').html;
 }
 
 function fallbackTopbar() {
@@ -464,6 +790,10 @@ function submitChip(a) {
   if (a.submitted === true) return `<span class="st-tag ok">已提交${a.grade ? ` · ${esc(a.grade)}` : ''}</span>`;
   if (a.submitted === false) return '<span class="st-tag warn">未提交</span>';
   return '<span class="st-tag">提交状态待同步</span>';
+}
+
+function isExamCourse(c) {
+  return c?.exam?.hasExam !== false && c?.exam?.status !== 'no_exam';
 }
 
 function sortExamsList(courses) {
@@ -552,7 +882,7 @@ function renderFocusBanner(data) {
     .slice(0, 5);
 
   const upcomingExams = sortExamsList(data.courses || [])
-    .filter((c) => c.exam?.status === 'published')
+    .filter((c) => isExamCourse(c) && c.exam?.status === 'published')
     .slice(0, 4);
 
   const todoHtml = urgentTodos.length ? urgentTodos.map((a) => {
@@ -616,12 +946,12 @@ function renderKpis(sum) {
       <small>${sum.overdueCount ? `近期逾期 ${sum.overdueCount} 项` : '近期无紧急逾期'}</small>
     </div>
     <div class="st-kpi info" data-jump="exams">
-      <span>考试 / 考核安排</span><b>${sum.examsPublishedCount}<u>/${sum.coursesTotal}</u></b>
-      <small>已识别考试与论文节点</small>
+      <span>期末考试课程</span><b>${sum.examsPublishedCount}<u>/${sum.examCoursesTotal ?? sum.coursesTotal}</u></b>
+      <small>仅含需期末考试课程</small>
     </div>
     <div class="st-kpi info" data-jump="notes">
-      <span>NotebookLM 笔记</span><b>${sum.notebooksReadyCount}<u>/${sum.coursesTotal}</u></b>
-      <small>中文学习笔记与笔记本</small>
+      <span>NotebookLM 笔记</span><b>${sum.notebooksReadyCount}<u>/${sum.examCoursesTotal ?? sum.coursesTotal}</u></b>
+      <small>仅整理要考课程复习笔记</small>
     </div>
     <div class="st-kpi" data-jump="notes">
       <span>本地课件资料</span><b>${sum.materialsTotal}<i>份</i></b>
@@ -726,7 +1056,9 @@ function renderAssignmentsSection(data) {
 }
 
 function renderExamsSection(data) {
-  const courses = sortExamsList(data.courses || []);
+  const allCourses = data.courses || [];
+  const courses = sortExamsList(allCourses.filter(isExamCourse));
+  const noExamCodes = allCourses.filter((c) => !isExamCourse(c)).map((c) => c.code);
   const cards = courses.length ? courses.map((c) => {
     const ex = c.exam || {};
     const statusBadge = ex.status === 'published'
@@ -757,14 +1089,14 @@ function renderExamsSection(data) {
   }).join('') : '<div class="st-empty">尚未同步课程考试信息</div>';
 
   return `<section id="sec-exams">
-    <div class="st-sec"><h2>考试时间与考试范围</h2><small>按考核时间由近到远排序，已确定安排排在「待公布」前面</small></div>
+    <div class="st-sec"><h2>考试时间与考试范围</h2><small>${noExamCodes.length ? `仅展示要考的 ${courses.length} 门课（已排除 ${esc(noExamCodes.join('、'))} 等 ${noExamCodes.length} 门无期末考试课程）` : '按考核时间由近到远排序，已确定安排排在「待公布」前面'}</small></div>
     <div class="exam-grid">${cards}</div>
   </section>`;
 }
 
 function renderGroupedMaterials(courseCode, mats) {
   if (!mats.length) {
-    return '<div style="font-size:12.5px;color:var(--t3)">暂无本地已下载课件（待 #1768 落盘后点「同步 #1768 数据」）</div>';
+    return '<div style="font-size:12.5px;color:var(--t3)">暂无本地已下载课件（待同步本地课件目录）</div>';
   }
   const expanded = EXPANDED_MATS.has(courseCode);
   const visible = expanded ? mats : mats.slice(0, 8);
@@ -791,14 +1123,18 @@ function renderGroupedMaterials(courseCode, mats) {
 }
 
 function renderNotesSection(data) {
-  const courses = data.courses || [];
+  const allCourses = data.courses || [];
+  const courses = allCourses.filter(isExamCourse);
+  const noExamCount = allCourses.length - courses.length;
   const cards = courses.length ? courses.map((c) => {
     const nb = c.notebook || {};
     const mats = c.materials || [];
     const nbUrl = safeUrl(nb.url);
     const nbTag = nbUrl || nb.noteContent
       ? `<span class="st-tag ok">已就绪${nb.sourceCount != null ? ` · ${nb.sourceCount} 份来源` : ''}</span>`
-      : '<span class="st-tag">待 #1768 写入 NotebookLM</span>';
+      : '<span class="st-tag">待整理笔记</span>';
+    const doc = nb.noteContent ? getStudyNoteDoc(c) : null;
+    const topSections = doc ? doc.headings.filter((h) => h.level <= 2).slice(0, 8) : [];
 
     return `<div class="panel note-card">
       <div class="note-head">
@@ -809,14 +1145,20 @@ function renderNotesSection(data) {
         ${nbTag}
       </div>
       <div class="note-actions">
-        ${nbUrl ? `<a class="btn pri" href="${nbUrl}" target="_blank" rel="noopener">${esc(nb.name || '打开 NotebookLM 笔记本')} ↗</a>` : '<span class="st-tag">NotebookLM 链接待同步</span>'}
-        ${nb.noteContent ? `<button type="button" class="btn" data-read-note="${esc(c.code)}">专注阅读笔记</button>` : ''}
+        ${nb.noteContent ? `<button type="button" class="btn pri" data-read-note="${esc(c.code)}">专注大视图阅读 ⤢</button>` : ''}
+        ${nbUrl ? `<a class="btn" href="${nbUrl}" target="_blank" rel="noopener">${esc(nb.name || '打开 NotebookLM')} ↗</a>` : '<span class="st-tag">NotebookLM 链接待同步</span>'}
         ${safeUrl(c.blackboardUrl) ? `<a class="btn" href="${safeUrl(c.blackboardUrl)}" target="_blank" rel="noopener">Blackboard ↗</a>` : ''}
       </div>
-      ${nb.noteContent
-        ? `<details open><summary><b>中文笔记</b><span>${esc(nb.noteTitle || '核心概念与考点梳理')}</span></summary><div class="note-body md-view">${renderMarkdown(nb.noteContent)}</div></details>`
-        : '<div style="font-size:12.5px;color:var(--t3);background:var(--bg);padding:9px 11px;border-radius:10px">暂无中文学习笔记，待 #1768 生成后自动展示</div>'}
-      <details${mats.length ? ' open' : ''}>
+      ${doc ? `<div class="note-stats">
+        <span>约 <b>${doc.charCount.toLocaleString('en-US')}</b> 字</span>
+        <span>预计精读 <b>${doc.readMins}</b> 分钟</span>
+        <span>共 <b>${doc.headings.length}</b> 个章节目录</span>
+      </div>` : ''}
+      ${topSections.length ? `<div class="note-toc-pills">${topSections.map((h) => `<button type="button" class="note-toc-pill" data-read-note="${esc(c.code)}" data-note-sec="${esc(h.id)}" title="${esc(h.text)}">${esc(h.text)}</button>`).join('')}</div>` : ''}
+      ${doc
+        ? `<details><summary><b>中文笔记预览</b><span>${esc(nb.noteTitle || '核心概念与考点梳理')} · 点上方「专注大视图阅读」看全屏目录</span></summary><div class="note-body-wrap"><div class="note-body md-view">${doc.html}</div></div></details>`
+        : '<div style="font-size:12.5px;color:var(--t3);background:var(--bg);padding:9px 11px;border-radius:10px">暂无中文学习笔记，整理完成后将自动展示</div>'}
+      <details>
         <summary><b>本地课件</b><span>共 ${mats.length} 份资料</span></summary>
         <div style="margin-top:8px">${renderGroupedMaterials(c.code, mats)}</div>
       </details>
@@ -824,7 +1166,7 @@ function renderNotesSection(data) {
   }).join('') : '<div class="st-empty">尚未同步课程笔记本与课件目录</div>';
 
   return `<section id="sec-notes">
-    <div class="st-sec"><h2>学习笔记与课件资料</h2><small>支持 Markdown 排版阅读、专注弹窗与按模块分组预览课件</small></div>
+    <div class="st-sec"><h2>学习笔记与课件资料</h2><small>${noExamCount ? `仅展示需期末考试的 ${courses.length} 门课（其余 ${noExamCount} 门无考试课仅保留作业追踪）` : '支持大视图双栏目录、公式/表格整理与按模块直达'}</small></div>
     <div class="note-grid">${cards}</div>
   </section>`;
 }
@@ -998,6 +1340,7 @@ function buildCalendarData(data, nowMs = Date.now()) {
   }
 
   for (const c of courses) {
+    if (!isExamCourse(c)) continue;
     if (COURSE_FILTER !== 'all' && c.code !== COURSE_FILTER) continue;
     const ex = c.exam || {};
     if (ex.status === 'published') {
@@ -1204,7 +1547,7 @@ function render() {
     ['cal', '日历图', calMonthCount],
     ['hw', '作业追踪', sum.unsubmittedCount || 0],
     ['exams', '考试时间', sum.examsPublishedCount || 0],
-    ['notes', '笔记与课件', sum.materialsTotal || 0],
+    ['notes', '笔记与课件', (sum.examMaterialsTotal ?? sum.materialsTotal) || 0],
   ];
 
   const topHtml = O ? topbar(O, 'study') : fallbackTopbar();
@@ -1214,17 +1557,18 @@ function render() {
       <p class="lead">CUHKSZ Blackboard 作业完成与提交追踪 · 考试时间与范围 · NotebookLM 中文笔记</p>
     </div>
     <div class="st-ops">
-      <button type="button" class="btn pri" id="btnSyncSource"${SYNCING ? ' disabled' : ''}>${SYNCING ? '同步中…' : '同步 #1768 数据'}</button>
+      <button type="button" class="btn pri" id="btnSyncSource"${SYNCING ? ' disabled' : ''}>${SYNCING ? '同步中…' : '同步本地数据'}</button>
       <button type="button" class="btn" id="btnSyncBB"${SYNCING ? ' disabled' : ''} title="通过 web-auto 隔离浏览器 http://127.0.0.1:9335 刷新最新 Blackboard 状态">刷新 Blackboard</button>
       <button type="button" class="btn" id="btnOpenAdd">+ 新增作业</button>
     </div>
   </div>`;
 
+  const foundFiles = st.sourcesFound || [];
+  const cleanSyncMsg = String(st.message || '已就绪').replace(/#\d+\s*/g, '').replace(/\s+/g, ' ').trim();
   const syncBar = `<div class="st-sync-bar">
-    <div><b>同步状态：</b>${esc(st.message || '已就绪')}${S.lastSyncAt ? ` · 更新于 ${esc(when(S.lastSyncAt))}` : ''}</div>
+    <div><b>同步状态：</b>${esc(cleanSyncMsg)}${S.lastSyncAt ? ` · 更新于 ${esc(when(S.lastSyncAt))}` : ''}</div>
     <div class="st-sync-tags">
-      <span class="st-tag ${st.sourceExists ? 'ok' : 'warn'}">${st.sourceExists ? '数据目录已连接' : '等待数据目录'}</span>
-      ${(st.sourcesFound || []).map((f) => `<span class="st-tag info">${esc(f)}</span>`).join('')}
+      <span class="st-tag ${st.sourceExists ? 'ok' : 'warn'}" title="${esc(foundFiles.join('、'))}">${st.sourceExists ? `数据目录已连接${foundFiles.length ? ` · ${foundFiles.length} 份源数据` : ''}` : '等待数据目录'}</span>
     </div>
   </div>`;
 
@@ -1281,7 +1625,7 @@ async function triggerSync(mode) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || r.status);
     S = j;
-    toast(mode === 'blackboard' ? '已从隔离浏览器刷新 Blackboard 数据' : '已同步 #1768 最新数据');
+    toast(mode === 'blackboard' ? '已从隔离浏览器刷新 Blackboard 数据' : '已同步最新本地数据');
   } catch (e) {
     toast(e.message || '同步失败', 4000);
   } finally {
@@ -1354,12 +1698,193 @@ async function toggleArchiveHomework(id, archive) {
   }
 }
 
-function openNoteModal(courseCode) {
-  const course = (S?.courses || []).find((c) => c.code === courseCode);
+const NOTE_READER_STATE = {
+  code: '',
+  fontIdx: 1, // 来源：0=小(14px), 1=中(15.5px 默认), 2=大(17.5px)
+  wide: false,
+  full: false,
+  tocHidden: false,
+  hits: [],
+  hitIdx: -1,
+  doc: null,
+};
+const NR_FONT_CLASSES = ['fs-sm', 'fs-md', 'fs-lg'];
+const NR_FONT_LABELS = ['小', '中', '大'];
+
+function syncReaderToolbar() {
+  const box = $('#noteReaderBox');
+  const backdrop = $('#noteModal');
+  const body = $('#noteModalBody');
+  if (!box || !backdrop || !body) return;
+  backdrop.classList.toggle('is-full', NOTE_READER_STATE.full);
+  box.classList.toggle('toc-hidden', NOTE_READER_STATE.tocHidden);
+  body.classList.remove(...NR_FONT_CLASSES);
+  body.classList.add(NR_FONT_CLASSES[NOTE_READER_STATE.fontIdx] || 'fs-md');
+  body.classList.toggle('w-wide', NOTE_READER_STATE.wide);
+  $('#nrFontBtn').textContent = `字号 ${NR_FONT_LABELS[NOTE_READER_STATE.fontIdx] || '中'}`;
+  $('#nrWidthBtn').classList.toggle('on', NOTE_READER_STATE.wide);
+  $('#nrWidthBtn').textContent = NOTE_READER_STATE.wide ? '适中版心' : '宽屏';
+  $('#nrTocToggle').classList.toggle('on', !NOTE_READER_STATE.tocHidden);
+  $('#nrFullscreenBtn').textContent = NOTE_READER_STATE.full ? '退出全屏' : '⤢ 全屏';
+}
+
+function updateReaderScrollState() {
+  const sc = $('#nrScroll');
+  if (!sc) return;
+  const max = Math.max(0, sc.scrollHeight - sc.clientHeight);
+  const pct = max > 0 ? Math.min(100, Math.max(0, (sc.scrollTop / max) * 100)) : 0;
+  const bar = $('#nrProgressBar');
+  if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+  $('#nrBackTop')?.classList.toggle('show', sc.scrollTop > 320);
+
+  const headings = NOTE_READER_STATE.doc?.headings || [];
+  if (!headings.length) return;
+  const scTop = sc.getBoundingClientRect().top;
+  let activeId = headings[0].id;
+  for (const h of headings) {
+    const el = document.getElementById(h.id);
+    if (!el) continue;
+    if (el.getBoundingClientRect().top - scTop <= 64) activeId = h.id;
+    else break;
+  }
+  let activeChap = null;
+  $('#nrTocList')?.querySelectorAll('.nr-toc-item').forEach((btn) => {
+    const on = btn.dataset.jumpSec === activeId;
+    btn.classList.toggle('on', on);
+    if (on) activeChap = btn.closest('.nr-toc-chap');
+  });
+  if (activeChap) {
+    $('#nrTocList')?.querySelectorAll('.nr-toc-chap').forEach((ch) => {
+      if (ch === activeChap) ch.classList.add('is-open');
+      else if (!ch.dataset.manualOpen) ch.classList.remove('is-open');
+    });
+  }
+}
+
+function clearReaderSearch() {
+  const body = $('#noteModalBody');
+  if (!body) return;
+  body.querySelectorAll('mark.nr-hit').forEach((mk) => {
+    const txt = document.createTextNode(mk.textContent || '');
+    mk.parentNode?.replaceChild(txt, mk);
+  });
+  body.normalize();
+  NOTE_READER_STATE.hits = [];
+  NOTE_READER_STATE.hitIdx = -1;
+  const cnt = $('#nrSearchCount');
+  if (cnt) cnt.textContent = '';
+}
+
+function runReaderSearch(query) {
+  const body = $('#noteModalBody');
+  if (!body) return;
+  clearReaderSearch();
+  const q = String(query || '').trim();
+  if (!q) return;
+  const needle = q.toLowerCase();
+  const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+      const p = node.parentElement;
+      if (p && (p.tagName === 'SCRIPT' || p.tagName === 'STYLE')) return NodeFilter.FILTER_REJECT;
+      return node.nodeValue.toLowerCase().includes(needle) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    },
+  });
+  const nodes = [];
+  let cur;
+  while ((cur = walker.nextNode())) nodes.push(cur);
+  const hits = [];
+  for (const textNode of nodes) {
+    const raw = textNode.nodeValue;
+    const lower = raw.toLowerCase();
+    let idx = 0;
+    let pos;
+    const frag = document.createDocumentFragment();
+    while ((pos = lower.indexOf(needle, idx)) !== -1) {
+      if (pos > idx) frag.appendChild(document.createTextNode(raw.slice(idx, pos)));
+      const mk = document.createElement('mark');
+      mk.className = 'nr-hit';
+      mk.textContent = raw.slice(pos, pos + q.length);
+      frag.appendChild(mk);
+      hits.push(mk);
+      idx = pos + q.length;
+    }
+    if (idx < raw.length) frag.appendChild(document.createTextNode(raw.slice(idx)));
+    textNode.parentNode?.replaceChild(frag, textNode);
+  }
+  NOTE_READER_STATE.hits = hits;
+  NOTE_READER_STATE.hitIdx = hits.length ? 0 : -1;
+  jumpToSearchHit(0);
+}
+
+function jumpToSearchHit(deltaOrReset) {
+  const hits = NOTE_READER_STATE.hits;
+  const cnt = $('#nrSearchCount');
+  if (!hits.length) {
+    if (cnt) cnt.textContent = ($('#nrSearchInput')?.value || '').trim() ? '0/0' : '';
+    return;
+  }
+  hits.forEach((h) => h.classList.remove('cur'));
+  if (deltaOrReset !== 0) {
+    NOTE_READER_STATE.hitIdx = (NOTE_READER_STATE.hitIdx + deltaOrReset + hits.length) % hits.length;
+  }
+  const active = hits[NOTE_READER_STATE.hitIdx];
+  if (active) {
+    active.classList.add('cur');
+    active.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  if (cnt) cnt.textContent = `${NOTE_READER_STATE.hitIdx + 1}/${hits.length}`;
+}
+
+function openNoteModal(courseCode, targetSecId = '') {
+  const noteCourses = (S?.courses || []).filter((c) => isExamCourse(c) && c?.notebook?.noteContent);
+  const course = noteCourses.find((c) => c.code === courseCode) || (S?.courses || []).find((c) => c.code === courseCode);
   if (!course?.notebook?.noteContent) return;
+
+  NOTE_READER_STATE.code = course.code;
+  const doc = getStudyNoteDoc(course);
+  NOTE_READER_STATE.doc = doc;
+
   $('#noteModalCode').textContent = course.code;
   $('#noteModalTitle').textContent = `${course.title || course.fullTitle} · ${course.notebook.noteTitle || '中文学习笔记'}`;
-  $('#noteModalBody').innerHTML = renderMarkdown(course.notebook.noteContent);
+  $('#noteModalMeta').textContent = `${doc.charCount.toLocaleString('en-US')} 字 · 约 ${doc.readMins} 分钟`;
+  $('#noteModalBody').innerHTML = doc.html;
+
+  const tabsEl = $('#nrCourseTabs');
+  if (tabsEl) {
+    tabsEl.innerHTML = noteCourses.map((c) => `<button type="button" class="nr-course-btn${c.code === course.code ? ' on' : ''}" data-nr-course="${esc(c.code)}">${esc(c.code)}</button>`).join('');
+  }
+
+  const tocList = $('#nrTocList');
+  if (tocList) {
+    if (!doc.headings.length) {
+      tocList.innerHTML = '<div style="padding:12px;font-size:12px;color:var(--t3)">本篇笔记暂无分段目录</div>';
+    } else {
+      const chaps = [];
+      let cur = { head: null, subs: [] };
+      for (const h of doc.headings) {
+        if (h.level <= 2) {
+          if (cur.head || cur.subs.length) chaps.push(cur);
+          cur = { head: h, subs: [] };
+        } else {
+          cur.subs.push(h);
+        }
+      }
+      if (cur.head || cur.subs.length) chaps.push(cur);
+      tocList.innerHTML = chaps.map((ch, idx) => {
+        const subHtml = ch.subs.map((h) => `<button type="button" class="nr-toc-item lv${Math.min(4, h.level)}" data-jump-sec="${esc(h.id)}" title="${esc(h.text)}">${esc(h.text)}</button>`).join('');
+        if (!ch.head) return `<div class="nr-toc-chap is-open">${subHtml}</div>`;
+        const headBtn = `<button type="button" class="nr-toc-item lv2" data-jump-sec="${esc(ch.head.id)}" title="${esc(ch.head.text)}">${esc(ch.head.text)}</button>`;
+        if (!ch.subs.length) return `<div class="nr-toc-chap">${headBtn}</div>`;
+        return `<div class="nr-toc-chap${idx === 0 ? ' is-open' : ''}">
+          <div class="nr-toc-row"><button type="button" class="nr-toc-tog" data-toc-tog aria-label="展开或收起章节">›</button>${headBtn}</div>
+          <div class="nr-toc-sub">${subHtml}</div>
+        </div>`;
+      }).join('');
+    }
+  }
+  if ($('#nrTocCount')) $('#nrTocCount').textContent = `${doc.headings.length} 节`;
+
   const nlmEl = $('#noteModalNlm');
   const nbUrl = safeUrl(course.notebook.url);
   if (nbUrl) {
@@ -1368,8 +1893,30 @@ function openNoteModal(courseCode) {
   } else {
     nlmEl.style.display = 'none';
   }
+
+  const searchInp = $('#nrSearchInput');
+  if (searchInp) searchInp.value = '';
+  NOTE_READER_STATE.hits = [];
+  NOTE_READER_STATE.hitIdx = -1;
+  if ($('#nrSearchCount')) $('#nrSearchCount').textContent = '';
+
+  syncReaderToolbar();
   $('#noteModal').classList.add('open');
   $('#noteModal').setAttribute('aria-hidden', 'false');
+
+  const sc = $('#nrScroll');
+  if (sc) {
+    if (targetSecId) {
+      requestAnimationFrame(() => {
+        const el = document.getElementById(targetSecId);
+        if (el) el.scrollIntoView({ behavior: 'auto', block: 'start' });
+        updateReaderScrollState();
+      });
+    } else {
+      sc.scrollTop = 0;
+      requestAnimationFrame(updateReaderScrollState);
+    }
+  }
 }
 
 let ACTIVE_CAL_MODAL = null;
@@ -1468,6 +2015,7 @@ function refreshCalModalIfOpen() {
 }
 
 function closeNoteModal() {
+  $('#noteReaderBox')?.classList.remove('toc-mobile-open');
   $('#noteModal')?.classList.remove('open');
   $('#noteModal')?.setAttribute('aria-hidden', 'true');
 }
@@ -1525,7 +2073,49 @@ document.addEventListener('click', (e) => {
   const archBtn = e.target.closest('[data-archive-hw]');
   if (archBtn) { toggleArchiveHomework(archBtn.dataset.archiveHw, true); return; }
   const readNoteBtn = e.target.closest('[data-read-note]');
-  if (readNoteBtn) { closeCalModal(); openNoteModal(readNoteBtn.dataset.readNote); return; }
+  if (readNoteBtn) { closeCalModal(); openNoteModal(readNoteBtn.dataset.readNote, readNoteBtn.dataset.noteSec || ''); return; }
+  const nrCourseBtn = e.target.closest('[data-nr-course]');
+  if (nrCourseBtn) { openNoteModal(nrCourseBtn.dataset.nrCourse); return; }
+  const tocTogBtn = e.target.closest('[data-toc-tog]');
+  if (tocTogBtn) {
+    const chap = tocTogBtn.closest('.nr-toc-chap');
+    if (chap) {
+      const open = !chap.classList.contains('is-open');
+      chap.classList.toggle('is-open', open);
+      if (open) chap.dataset.manualOpen = '1';
+      else delete chap.dataset.manualOpen;
+    }
+    return;
+  }
+  const jumpSecBtn = e.target.closest('[data-jump-sec]');
+  if (jumpSecBtn) {
+    const chap = jumpSecBtn.closest('.nr-toc-chap');
+    if (chap) chap.classList.add('is-open');
+    const el = document.getElementById(jumpSecBtn.dataset.jumpSec);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('#noteReaderBox')?.classList.remove('toc-mobile-open');
+    requestAnimationFrame(updateReaderScrollState);
+    return;
+  }
+  if (e.target.id === 'nrTocToggle') {
+    if (window.innerWidth <= 960) $('#noteReaderBox')?.classList.toggle('toc-mobile-open');
+    else { NOTE_READER_STATE.tocHidden = !NOTE_READER_STATE.tocHidden; syncReaderToolbar(); }
+    return;
+  }
+  if (e.target.id === 'nrFontBtn') { NOTE_READER_STATE.fontIdx = (NOTE_READER_STATE.fontIdx + 1) % NR_FONT_CLASSES.length; syncReaderToolbar(); return; }
+  if (e.target.id === 'nrWidthBtn') { NOTE_READER_STATE.wide = !NOTE_READER_STATE.wide; syncReaderToolbar(); return; }
+  if (e.target.id === 'nrFullscreenBtn') { NOTE_READER_STATE.full = !NOTE_READER_STATE.full; syncReaderToolbar(); return; }
+  if (e.target.id === 'nrBackTop') { $('#nrScroll')?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (e.target.id === 'nrSearchPrev') { jumpToSearchHit(-1); return; }
+  if (e.target.id === 'nrSearchNext') { jumpToSearchHit(1); return; }
+  if (e.target.id === 'nrCopyBtn') {
+    const txt = NOTE_READER_STATE.doc?.normalized || '';
+    if (txt && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(txt).then(() => toast('已复制整理后的完整笔记')).catch(() => toast('复制失败'));
+    }
+    return;
+  }
+  if (e.target.id === 'nrPrintBtn') { window.print(); return; }
   const matToggle = e.target.closest('[data-toggle-mats]');
   if (matToggle) {
     const code = matToggle.dataset.toggleMats;
@@ -1547,7 +2137,27 @@ document.addEventListener('click', (e) => {
   if (e.target.id === 'calModal' || e.target.id === 'calModalClose') { closeCalModal(); }
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') { closeAddModal(); closeNoteModal(); closeCalModal(); }
+  if (e.key === 'Escape') {
+    if (NOTE_READER_STATE.full && $('#noteModal')?.classList.contains('open')) {
+      NOTE_READER_STATE.full = false;
+      syncReaderToolbar();
+      return;
+    }
+    closeAddModal(); closeNoteModal(); closeCalModal();
+  }
+});
+
+$('#nrScroll')?.addEventListener('scroll', () => {
+  requestAnimationFrame(updateReaderScrollState);
+}, { passive: true });
+$('#nrSearchInput')?.addEventListener('input', (e) => {
+  runReaderSearch(e.target.value);
+});
+$('#nrSearchInput')?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    jumpToSearchHit(e.shiftKey ? -1 : 1);
+  }
 });
 
 $('#addForm').addEventListener('submit', async (e) => {

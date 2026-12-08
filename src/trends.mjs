@@ -2,7 +2,7 @@
 // 按题材关键词挑出和我们沾边的，早晚各推一条 Discord；看中的收进「选题池」，写剧本时从池里挑。
 import { db, getMeta, setMeta } from './db.mjs';
 import { config } from './feishu.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyDiscordAlert } from './discord.mjs';
 import { MUSE, collectMuse, museExtra, museRanToday, markMuseTried } from './trends-muse.mjs';
 
 export const SOURCES = [
@@ -166,7 +166,7 @@ export function buildDigest({ now = Date.now(), cfg = config } = {}) {
   return { text: head + body + (more > 0 ? `\n\n还有 ${more} 条没放下，去页面看` : '') + tail, items: used, missAt: abroadMiss ? missAt : '' };
 }
 
-export async function pushDigest({ now = Date.now(), cfg = config, send = notifyDiscord } = {}) {
+export async function pushDigest({ now = Date.now(), cfg = config, send = notifyDiscordAlert } = {}) {
   const d = buildDigest({ now, cfg });
   if (!d) return { ok: true, sent: 0 };
   const r = await send(d.text, { cfg });

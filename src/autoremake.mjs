@@ -8,7 +8,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { db, getEpisode } from './db.mjs';
+import { db, getEpisode, getMeta, setMeta } from './db.mjs';
 import { config } from './feishu.mjs';
 import { review, LESSONS_PATH } from './review.mjs';
 import { activeGroups, resolveGroup, matchDefaultGroup, normalizeChannelValue, normalizeChannelKey, normalizeGroupRuleList } from './groups.mjs';
@@ -40,6 +40,31 @@ const MAX_REGULAR_CHANNEL_NAME_LEN = 16;
 const REGULAR_CHANNEL_NAME_RE = /^[\p{L}\p{N}_-]+$/u;
 // 来源：沿用 discord.mjs 发送超时 30 秒
 const DISPATCH_TIMEOUT_MS = 30 * 1000;
+// 来源：pipeline/autoremake/core.py DELIVERY_MODES（preview 初版方向预览 / final 终版精修）
+export const DELIVERY_MODES = ['preview', 'final'];
+// 来源：复刻高频改法标签（换人、换背景、节奏、配音、服装、字幕、动作、花字）
+export const CHANGE_TAG_PRESETS = ['换人', '换背景', '节奏快切', '重配音', '换服装', '去原片字幕', '保留原动作', '加花字贴纸', '整片喂Flow'];
+// 整片直接喂 Flow 复刻：负责人拿原片在 Flow 里整条做，不走「拆镜→Muse/Flow 逐镜生产」的流水线。
+// 建单时勾「整片喂Flow」标签，或负责人分工/导演备注里写明「直接把视频喂给 Flow」「走 Flow 复刻」都算。
+export const ROUTE_FLOW_WHOLE = 'flow_whole';
+const FLOW_WHOLE_RE = /(?:直接|整片|整条|原片|视频)[^。\n]{0,8}(?:喂|丢|扔|给|交)[^。\n]{0,4}flow|走\s*flow\s*复刻/i;
+export function wantsFlowWhole({ changeTags = [], texts = [] } = {}) {
+  if ((changeTags || []).some(t => String(t).replace(/\s+/g, '').toLowerCase() === '整片喂flow')) return true;
+  return (texts || []).some(t => FLOW_WHOLE_RE.test(String(t || '')));
+}
+const FLOW_WHOLE_DETAIL = '整片直接喂 Flow 复刻，由负责人在 Flow 里做，不跑分镜流水线；做完登记成片';
+const isFlowWhole = (proj) => proj?.remake_options?.route === ROUTE_FLOW_WHOLE;
+// 来源：流水线与团队成员职责分工常用角色预设
+export const OWNER_ROLE_PRESETS = ['整条跟进', '拆解与分镜', '首帧与生视频', '剪辑合片', '质检把关', '文案与发布'];
+// 来源：短链跳转与标题预抓取短超时 4.5 秒，避免阻塞页面粘贴交互
+const PARSE_TIMEOUT_MS = 4500;
+// 来源：沿用 benchmark.mjs 短链跳转上限，最多跟 5 跳
+const MAX_SHORT_REDIRECTS = 5;
+// 来源：团队最多 8 个成员协作分工的实用上限
+const MAX_ASSIGNMENTS = 8;
+// 来源：读取 board.jsonl 末尾约 128 KiB 即可拿到近期记录里的 Discord guildId
+const GUILD_SCAN_BYTES = 128 * 1024;
+const LAST_DEFAULTS_META_KEY = 'remake:lastDefaults';
 
 // 来源：本机 bothouse 已注册角色清单（/api/v1/roles 实测）；配色遵照用户 11-29 21:17 偏好（暖橙/钴蓝/青绿，不用紫色）
 export const BOT_PROFILES = {
@@ -51,8 +76,11 @@ export const BOT_PROFILES = {
   cursor: { project: 'cursor', display: 'Cursor', short: 'Cu', color: '#475569', color2: '#334155', defaultModel: 'grok-4.7' },
 };
 const BOT_ORDER = ['cjiang', 'gjiang', 'gge', 'deep', 'devin', 'cursor'];
-// 来源：本服 BotHouse 真实 Discord 频道 ID 映射（/api/v1/projects/*/sessions 实测，2026-11-30 核对）
+// 来源：本服 BotHouse 真实 Discord 频道 ID 映射（/api/v1/projects/*/sessions 与 /api/v1/setup/discord/channels 实测，2026-12-02 核对）
+export const DEFAULT_REMAKE_SESSION = 'discord:1577623734288650250';
+export const DEFAULT_REMAKE_CHANNEL = '#复刻';
 export const CHANNEL_LABELS = {
+  'discord:1577623734288650250': '#复刻',
   'discord:1571341010225729617': '#宣传',
   'discord:1575406014088347759': '#擦边',
   'discord:1576632548283514922': '#宠物',
@@ -64,7 +92,7 @@ export const CHANNEL_LABELS = {
   'discord:1576434277053239396': '#创业',
 };
 // 来源：本服实际业务与内容产线频道建议
-const SUGGESTED_CHANNELS = ['#宣传', '#擦边', '#宠物', '#带货', '#ai剧', '#社媒', '#知识'];
+const SUGGESTED_CHANNELS = ['#复刻', '#宣传', '#擦边', '#宠物', '#带货', '#ai剧', '#社媒', '#知识'];
 const SAFE_REF_ID = /^[a-zA-Z0-9._-]+$/;
 
 let bridgeChannelsCache = { at: 0, map: {} };
@@ -158,24 +186,122 @@ export function formatSourceChannel(channel = '', session = '', cfg = config) {
 }
 
 export function knownChannelsList(cfg = config) {
+  return knownChannelOptions(cfg).map(x => x.label);
+}
+
+export function resolveChannelSession(rawChannelOrSession = '', cfg = config) {
+  const raw = String(rawChannelOrSession || '').trim();
+  if (!raw) return { session: '', channel: '' };
+  const labels = channelLabelMap(cfg);
+  const resolvedSess = resolveParentSession(raw, cfg);
+  if (/^discord:\d{6,}$/i.test(resolvedSess)) {
+    const canon = `discord:${resolvedSess.replace(/^discord:/i, '')}`;
+    return { session: canon, channel: labels[canon] || formatSourceChannel(raw, canon, cfg) };
+  }
+  const bare = raw.replace(/^#/, '');
+  if (/^\d{6,}$/.test(bare)) {
+    const canon = `discord:${bare}`;
+    return { session: canon, channel: labels[canon] || formatSourceChannel(canon, canon, cfg) };
+  }
+  const norm = normalizeChannelKey(raw);
+  for (const [sess, lbl] of Object.entries(labels)) {
+    if (normalizeChannelKey(lbl) === norm) {
+      return { session: sess, channel: normalizeChannelValue(lbl) };
+    }
+  }
+  return { session: '', channel: formatSourceChannel(raw, '', cfg) };
+}
+
+export function defaultRemakeTarget(cfg = config) {
+  const rawSess = String(
+    cfg.autoremake?.defaultReportSession
+    || cfg.autoremake?.defaultSession
+    || cfg.autoremake?.reportSession
+    || cfg.autoremake?.owner?.session
+    || ''
+  ).trim();
+  const rawCh = String(
+    cfg.autoremake?.defaultReportChannel
+    || cfg.autoremake?.defaultChannel
+    || cfg.autoremake?.reportChannel
+    || cfg.autoremake?.owner?.channel
+    || ''
+  ).trim();
+  if (rawSess || rawCh) {
+    const res = resolveChannelSession(rawSess || rawCh, cfg);
+    const session = res.session || rawSess;
+    const channel = res.channel || rawCh || formatSourceChannel('', session, cfg);
+    return { session, channel, explicit: true };
+  }
+  const cfgLabels = cfg.autoremake?.channelLabels && typeof cfg.autoremake.channelLabels === 'object'
+    ? cfg.autoremake.channelLabels : null;
+  if (cfgLabels) {
+    const hit = Object.entries(cfgLabels).find(([, lbl]) => normalizeChannelKey(lbl) === normalizeChannelKey(DEFAULT_REMAKE_CHANNEL));
+    if (hit) return { session: hit[0], channel: normalizeChannelValue(hit[1]), explicit: true };
+  }
+  const fallbackSess = String(cfg.discord?.session || '').trim();
+  if (fallbackSess) {
+    const res = resolveChannelSession(fallbackSess, cfg);
+    return { session: res.session || fallbackSess, channel: res.channel || formatSourceChannel('', fallbackSess, cfg), explicit: false };
+  }
+  return { session: DEFAULT_REMAKE_SESSION, channel: DEFAULT_REMAKE_CHANNEL, explicit: false };
+}
+
+export function knownChannelOptions(cfg = config) {
   const seen = new Set();
   const out = [];
-  const push = (val) => {
-    const clean = formatSourceChannel(val, '', cfg);
-    if (!clean) return;
-    const k = normalizeChannelKey(clean);
-    if (!k || seen.has(k)) return;
-    seen.add(k);
-    out.push(clean);
+  let groups = [];
+  try { groups = activeGroups(cfg); } catch {}
+  const matchGroupByCh = (label, sess) => {
+    const lk = normalizeChannelKey(label);
+    const sk = normalizeChannelKey(sess);
+    const hit = groups.find(g => (g.channels || []).some(c => {
+      const ck = normalizeChannelKey(c);
+      return ck && (ck === lk || (sk && ck === sk));
+    }));
+    return hit ? { id: hit.id, name: hit.name } : null;
   };
-  for (const ch of Object.values(channelLabelMap(cfg))) push(ch);
-  for (const ch of SUGGESTED_CHANNELS) push(ch);
-  try {
-    for (const g of activeGroups(cfg)) {
-      for (const ch of g.channels || []) push(ch);
+  const push = (session, label) => {
+    const cleanLabel = formatSourceChannel(label, session, cfg);
+    if (!cleanLabel) return;
+    const k = normalizeChannelKey(cleanLabel);
+    if (!k) return;
+    const cleanSession = /^discord:\d{6,}$/i.test(String(session || '').trim()) ? `discord:${String(session).trim().replace(/^discord:/i, '')}` : '';
+    const prevIdx = out.findIndex(x => normalizeChannelKey(x.label) === k);
+    if (prevIdx >= 0) {
+      if (!out[prevIdx].session && cleanSession) {
+        out[prevIdx].session = cleanSession;
+        out[prevIdx].hasRealSession = true;
+      }
+      return;
     }
-  } catch {}
-  return out;
+    seen.add(k);
+    out.push({
+      session: cleanSession,
+      label: cleanLabel,
+      hasRealSession: !!cleanSession,
+      matchedGroup: matchGroupByCh(cleanLabel, cleanSession),
+    });
+  };
+  const def = defaultRemakeTarget(cfg);
+  if (def.explicit && (def.session || def.channel)) push(def.session, def.channel);
+  const map = channelLabelMap(cfg);
+  for (const [sess, lbl] of Object.entries(map)) push(sess, lbl);
+  if (cfg.discord?.session) push(cfg.discord.session, map[cfg.discord.session] || formatSourceChannel('', cfg.discord.session, cfg));
+  for (const g of groups) {
+    for (const ch of g.channels || []) {
+      const resolved = resolveChannelSession(ch, cfg);
+      push(resolved.session, resolved.channel || ch);
+    }
+  }
+  if (!out.length) {
+    for (const ch of SUGGESTED_CHANNELS) push('', ch);
+  }
+  const defKey = normalizeChannelKey(def.channel || '');
+  return out.map(item => ({
+    ...item,
+    isDefault: Boolean(defKey && normalizeChannelKey(item.label) === defKey),
+  }));
 }
 
 function resolveTaskSource(proj = {}, cfg = config) {
@@ -252,16 +378,55 @@ function resolveOwner(row, proj, liveRoles = {}, cfg = config) {
   const raw = proj?.owner && typeof proj.owner === 'object' ? proj.owner : {};
   const d = cfg.discord || {};
   const labels = channelLabelMap(cfg);
+  const defTarget = defaultRemakeTarget(cfg);
   const project = raw.project || cfg.autoremake?.owner?.project || d.project || 'cjiang';
-  const session = raw.session || cfg.autoremake?.owner?.session || d.session || '';
-  const channel = raw.channel || cfg.autoremake?.owner?.channel || labels[session] || formatSourceChannel('', session, cfg);
+  const session = raw.session || proj?.report?.session || cfg.autoremake?.owner?.session || defTarget.session || d.session || '';
+  const channel = raw.channel || proj?.report?.channel || cfg.autoremake?.owner?.channel || labels[session] || formatSourceChannel('', session, cfg) || defTarget.channel || '';
   const prof = botProfile(project, liveRoles, { display: raw.display, model: raw.model });
   return {
     ...prof,
     session,
     channel,
+    role: String(raw.role || '').trim(),
     note: raw.note || '',
   };
+}
+
+function normalizeAssignments(rawList, primaryOwner = null, liveRoles = {}) {
+  const arr = Array.isArray(rawList) ? rawList : [];
+  const out = [];
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const project = String(item.project || item.bot || '').trim();
+    const role = String(item.role || '').trim();
+    const note = String(item.note || '').trim();
+    if (!project && !role && !note) continue;
+    const prof = project ? botProfile(project, liveRoles, item) : { project: '', display: String(item.display || '').trim() || '待定', short: '?', color: '#64748b', color2: '#475569', model: '' };
+    out.push({
+      project: prof.project,
+      display: prof.display,
+      short: prof.short,
+      color: prof.color,
+      color2: prof.color2,
+      model: prof.model,
+      role: role || '协作跟进',
+      note,
+    });
+    if (out.length >= MAX_ASSIGNMENTS) break;
+  }
+  if (!out.length && primaryOwner?.project && (primaryOwner.role || primaryOwner.note)) {
+    out.push({
+      project: primaryOwner.project,
+      display: primaryOwner.display,
+      short: primaryOwner.short,
+      color: primaryOwner.color,
+      color2: primaryOwner.color2,
+      model: primaryOwner.model,
+      role: primaryOwner.role || '整条跟进',
+      note: primaryOwner.note || '',
+    });
+  }
+  return out;
 }
 
 function resolveStageActor(key, stEntry, proj, owner) {
@@ -379,7 +544,7 @@ export function normalizeSourceGroupKey(url = '', proj = {}, fallbackId = '') {
 
 // 按 state.json 各环真实状态与退出码推导任务状态：只有全部 8 环 completed 才算 done（跑完了），
 // 若退出码 0 但全部环仍为 pending（例如假桩或空跑退出），标成 pending（未开始）而不是误报「跑完了」
-export function deriveTaskState(st = {}, exitCode = 0, { hasVideo = false, mode = 'pipeline' } = {}) {
+export function deriveTaskState(st = {}, exitCode = 0, { hasVideo = false, mode = 'pipeline', signal = null } = {}) {
   const entries = STAGES.map(([k, name]) => ({
     key: k,
     name,
@@ -389,6 +554,11 @@ export function deriveTaskState(st = {}, exitCode = 0, { hasVideo = false, mode 
   const failedStage = entries.find(s => s.status === 'failed');
   const waitingStage = entries.find(s => s.status === 'awaiting_human');
   const runningStage = entries.find(s => s.status === 'running');
+  // 被信号停掉（负责人 kill、z家 停服）时 Node 给的退出码是 null：这是主动停止，不是某一环失败
+  if ((exitCode === null || exitCode === undefined) && signal) {
+    const at = runningStage || waitingStage;
+    return { state: 'stopped', detail: `流水线被手动停止（${signal}）${at ? `：停在${at.name}` : ''}` };
+  }
   if (exitCode !== 0) {
     const [state, what] = EXIT[exitCode] || ['failed', `退出码 ${exitCode}`];
     const at = failedStage || waitingStage;
@@ -416,23 +586,420 @@ export function deriveTaskState(st = {}, exitCode = 0, { hasVideo = false, mode 
   return { state: 'pending', detail: '还没开始跑（各环仍未开始），点「继续跑」启动' };
 }
 
+const SHORT_LINK_HOSTS = new Set(['v.douyin.com', 'b23.tv', 'xhslink.com', 'youtu.be']);
+const GENERIC_TITLES = /^(抖音-记录美好生活|抖音|小红书|哔哩哔哩|bilibili|YouTube|安全验证|验证码|访问受限|登录|Just a moment)/i;
+
+export function extractVideoInput(rawInput = '') {
+  const raw = String(rawInput || '').trim();
+  const urlMatch = raw.match(/https?:\/\/[^\s，,。）】》"'<>]+/i);
+  const url = urlMatch ? urlMatch[0].replace(/[，,。！!？?）)】》"']+$/, '') : '';
+  let host = '';
+  try { host = url ? new URL(url).hostname.toLowerCase() : ''; } catch {}
+  let platform = null;
+  let postId = null;
+  if (/(?:^|\.)douyin\.com$|iesdouyin\.com$/i.test(host)) {
+    platform = 'douyin';
+    const m = url.match(/\/(?:video|note)\/(\d+)/) || url.match(/[?&](?:modal_id|aweme_id)=(\d+)/);
+    if (m) postId = m[1];
+  } else if (/(?:^|\.)bilibili\.com$|^b23\.tv$/i.test(host)) {
+    platform = 'bilibili';
+    const m = url.match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i);
+    if (m) postId = m[1];
+  } else if (/(?:^|\.)xiaohongshu\.com$|^xhslink\.com$/i.test(host)) {
+    platform = 'xhs';
+    const m = url.match(/\/(?:explore|discovery\/item)\/([0-9a-f]+)/i);
+    if (m) postId = m[1];
+  } else if (/(?:^|\.)youtube\.com$|^youtu\.be$/i.test(host)) {
+    platform = 'youtube';
+    const m = url.match(/(?:\/shorts\/|\/watch\?[^#]*v=|youtu\.be\/)([0-9A-Za-z_-]{6,})/);
+    if (m) postId = m[1];
+  }
+  let titleHint = '';
+  const bracketHit = raw.match(/看看【([^】]+)】/) || raw.match(/【([^】]+)】/);
+  if (bracketHit) {
+    titleHint = bracketHit[1].replace(/的作品$/, '').trim();
+  } else if (urlMatch && urlMatch.index > 0) {
+    const prefix = raw.slice(0, urlMatch.index)
+      .replace(/^\s*[\d.]+\s*/, '')
+      .replace(/复制打开抖音[^，,。:\n]*[，,。:\s]*/g, '')
+      .replace(/打开抖音搜索[^，,。:\n]*[，,。:\s]*/g, '')
+      .replace(/复制此链接[^，,。:\n]*[，,。:\s]*/g, '')
+      .trim();
+    if (prefix.length >= 2 && prefix.length <= 80 && !/^https?:/i.test(prefix)) titleHint = prefix;
+  }
+  return { raw, url, host, platform, postId, titleHint };
+}
+
+function canonicalizeVideoUrl(rawUrl = '') {
+  const s = String(rawUrl || '').trim();
+  if (!/^https?:\/\//i.test(s)) return s;
+  try {
+    const u = new URL(s);
+    const h = u.hostname.toLowerCase();
+    if (h.endsWith('douyin.com')) {
+      const m = u.pathname.match(/\/(?:video|note)\/(\d+)/) || s.match(/[?&](?:modal_id|aweme_id)=(\d+)/);
+      if (m) return `https://www.douyin.com/video/${m[1]}`;
+    }
+    if (h.endsWith('bilibili.com')) {
+      const m = u.pathname.match(/\/video\/(BV[0-9A-Za-z]+|av\d+)/i);
+      if (m) return `https://www.bilibili.com/video/${m[1]}`;
+    }
+    if (h === 'youtu.be') {
+      const id = u.pathname.replace(/^\/+/, '');
+      if (id) return `https://www.youtube.com/watch?v=${id}`;
+    }
+    u.hash = '';
+    const keepParams = new URLSearchParams();
+    for (const k of ['v', 'modal_id']) {
+      if (u.searchParams.has(k)) keepParams.set(k, u.searchParams.get(k));
+    }
+    const qs = keepParams.toString();
+    return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '') || '/'}${qs ? '?' + qs : ''}`;
+  } catch {
+    return s;
+  }
+}
+
+export function findDuplicateTasks({ url = '', canonicalUrl = '', platform = null, postId = null } = {}) {
+  const rows = db.prepare('SELECT id, url, title, platform, post_id, project, state, detail, created_at FROM autoremake_tasks ORDER BY id DESC').all();
+  const keys = new Set([url, canonicalUrl, normalizeSourceGroupKey(url), normalizeSourceGroupKey(canonicalUrl)].filter(Boolean));
+  const out = [];
+  for (const r of rows) {
+    const pj = projOf(r);
+    const rowCanon = canonicalizeVideoUrl(r.url || '');
+    const rowGroupKey = normalizeSourceGroupKey(r.url, pj, r.id);
+    const hitUrl = keys.has(r.url) || (rowCanon && keys.has(rowCanon)) || (rowGroupKey && keys.has(rowGroupKey));
+    const hitPost = !!(postId && r.post_id && String(r.post_id) === String(postId) && (!platform || !r.platform || r.platform === platform));
+    if (hitUrl || hitPost) {
+      out.push({
+        id: r.id,
+        title: r.title || pj.source?.title || pj.name || `复刻任务 #${r.id}`,
+        versionLabel: String(pj.version_label || pj.name || `#${r.id}`),
+        url: r.url,
+        state: r.state,
+        detail: r.detail || '',
+        created_at: r.created_at,
+      });
+    }
+  }
+  return out;
+}
+
+export async function inspectRemakeInput(rawInput = '', { cfg = config, fetchFn = fetch, resolveRedirect = true, fetchMeta = true } = {}) {
+  const parsed = extractVideoInput(rawInput);
+  if (!parsed.url) throw new Error('没找到视频链接：请粘贴抖音分享口令或视频链接');
+  let resolvedUrl = parsed.url;
+  let host = parsed.host;
+  if (resolveRedirect && SHORT_LINK_HOSTS.has(host)) {
+    let cur = resolvedUrl;
+    for (let i = 0; i < MAX_SHORT_REDIRECTS && cur; i++) {
+      try {
+        const r = await fetchFn(cur, { redirect: 'manual', signal: AbortSignal.timeout(PARSE_TIMEOUT_MS), headers: { 'user-agent': 'Mozilla/5.0' } });
+        const loc = r.headers?.get?.('location');
+        if (!loc) break;
+        cur = new URL(loc, cur).href;
+        resolvedUrl = cur;
+        try { host = new URL(cur).hostname.toLowerCase(); } catch {}
+        if (!SHORT_LINK_HOSTS.has(host)) break;
+      } catch {
+        break;
+      }
+    }
+  }
+  const reparsed = extractVideoInput(resolvedUrl);
+  // 若短链被拦截或失效重定向到平台首页（无路径/无作品 ID），保留原始短链不误改为首页 URL
+  let effectiveResolved = resolvedUrl;
+  try {
+    const ru = new URL(resolvedUrl);
+    if ((ru.pathname === '/' || !ru.pathname) && !reparsed.postId && resolvedUrl !== parsed.url) {
+      effectiveResolved = parsed.url;
+    }
+  } catch {}
+  const finalParsed = extractVideoInput(effectiveResolved);
+  const platform = finalParsed.platform || parsed.platform;
+  const postId = finalParsed.postId || parsed.postId;
+  const canonicalUrl = canonicalizeVideoUrl(effectiveResolved);
+  const duplicates = findDuplicateTasks({ url: parsed.url, canonicalUrl, platform, postId });
+
+  let title = '';
+  let author = '';
+  let metaStatus = 'pending_fetch';
+  // 先查本地对标作品与拆解库（秒级命中、零风险）
+  try {
+    const bp = (platform && postId && db.prepare('SELECT title, url FROM bench_posts WHERE platform=? AND post_id=?').get(platform, postId))
+      || db.prepare('SELECT title, url FROM bench_posts WHERE url=? OR url=?').get(parsed.url, canonicalUrl);
+    if (bp?.title) {
+      title = String(bp.title).trim();
+      metaStatus = 'resolved';
+    }
+    if (!title) {
+      const bd = db.prepare('SELECT title, owner FROM bench_breakdowns WHERE url=? OR url=?').get(parsed.url, canonicalUrl);
+      if (bd?.title) {
+        title = String(bd.title).trim();
+        author = String(bd.owner || '').trim();
+        metaStatus = 'resolved';
+      }
+    }
+  } catch {}
+
+  if (!title && fetchMeta && !SHORT_LINK_HOSTS.has(host)) {
+    try {
+      const r = await fetchFn(canonicalUrl, { signal: AbortSignal.timeout(PARSE_TIMEOUT_MS), headers: { 'user-agent': 'Mozilla/5.0' } });
+      if (r.ok) {
+        const html = (await r.text()).slice(0, 65536); // 来源：只读网页头部 <head> 内的 title/meta，64 KiB 足够且免占内存
+        const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)?.[1]
+          || html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1] || '';
+        const cleanTitle = og.replace(/\s*-\s*(抖音|小红书|哔哩哔哩|YouTube)\s*$/i, '').trim();
+        if (cleanTitle && !GENERIC_TITLES.test(cleanTitle)) {
+          title = cleanTitle;
+          metaStatus = 'resolved';
+        }
+      }
+    } catch {}
+  }
+  if (!title && parsed.titleHint) {
+    title = parsed.titleHint;
+    metaStatus = 'partial';
+  }
+  const matchedGroup = matchDefaultGroup(cfg, { title }, channelLabelMap(cfg));
+  const metaNote = metaStatus === 'resolved'
+    ? '已自动识别作品标题'
+    : metaStatus === 'partial'
+      ? '已从分享口令提取链接与标题线索，完整视频信息将在启动后由 watchvid 自动抓取'
+      : '链接已提取（抖音反爬/需专用环境抓取）；当前标为「待抓取」，启动后由 watchvid 自动下片并识别标题与作者';
+
+  return {
+    url: parsed.url,
+    resolvedUrl,
+    canonicalUrl,
+    platform,
+    postId,
+    title,
+    titleHint: parsed.titleHint,
+    author,
+    metaStatus,
+    metaNote,
+    duplicates,
+    matchedGroup: matchedGroup ? { id: matchedGroup.group.id, name: matchedGroup.group.name } : null,
+  };
+}
+
+function defaultNotesRoot(cfg = config) {
+  if (cfg.autoremake?.notesRoot) return path.resolve(cfg.autoremake.notesRoot);
+  const sibling = path.resolve(ROOT, '..', 'agents-demo', 'notes');
+  if (fs.existsSync(sibling)) return sibling;
+  return path.join(os.homedir(), 'agents-demo', 'notes');
+}
+
+export function listCharacterPresets(cfg = config) {
+  if (Array.isArray(cfg.autoremake?.characterPresets)) {
+    return cfg.autoremake.characterPresets
+      .filter(p => p && p.id && p.name)
+      .map(p => {
+        const face = p.face_ref && fs.existsSync(p.face_ref) ? p.face_ref : '';
+        const turn = p.turnaround && fs.existsSync(p.turnaround) ? p.turnaround : '';
+        return {
+          id: String(p.id),
+          name: String(p.name),
+          sourceLabel: String(p.sourceLabel || '配置预设'),
+          face_ref: face,
+          turnaround: turn,
+          face_anchor: String(p.face_anchor || ''),
+          wardrobe: String(p.wardrobe || ''),
+          hasFaceRef: !!face,
+          hasTurnaround: !!turn,
+          thumbUrl: (face || turn) ? `/api/autoremake/ip-thumb?id=${encodeURIComponent(p.id)}` : '',
+        };
+      });
+  }
+  if (process.env.MAITIAN_SKIP_DEFAULT_CHARACTERS === '1') return [];
+  const notesDir = defaultNotesRoot(cfg);
+  const candidates = [
+    {
+      id: 'blackcat-sailor',
+      name: '黑猫水手服（模板默认）',
+      sourceLabel: 'blackcat-1129 定稿',
+      face_ref: path.join(notesDir, 'blackcat-remake-1129/char/人物_无表情脸部特写_锁脸.png'),
+      turnaround: path.join(notesDir, 'blackcat-remake-1129/char/角色三视图_无表情_锁脸.png'),
+      face_anchor: '精致窄脸小V轮廓、小V尖下巴、小巧挺直的细鼻梁、柔和清纯眼唇淡妆、深棕黑长发、三七分空气刘海',
+      wardrobe: '黑色水手服上衣配白色领线、黑色百褶短裙、黑色过膝袜、黑色厚底鞋、黑色猫耳发箍、黑色项圈',
+    },
+    {
+      id: 'greyeye-fair',
+      name: '灰瞳白皮（三视图）',
+      sourceLabel: 'greyeye-turnaround-1130',
+      face_ref: path.join(notesDir, 'greyeye-turnaround-1130/脸部特写_灰瞳白皮_锁脸.png'),
+      turnaround: path.join(notesDir, 'greyeye-turnaround-1130/三视图_灰瞳白皮_全身.png'),
+      face_anchor: '灰瞳白皮、冷清精致五官、长发',
+      wardrobe: '米色罗纹针织V领短袖上衣、黑色高腰包臀短裙、赤脚',
+    },
+    {
+      id: 'xiaomao',
+      name: '小毛（整图三视图）',
+      sourceLabel: 'xiaomao-turnaround-1201',
+      face_ref: path.join(notesDir, 'xiaomao-turnaround-1201/小毛三视图_整图.png'),
+      turnaround: path.join(notesDir, 'xiaomao-turnaround-1201/小毛三视图_整图.png'),
+      face_anchor: '圆润鹅蛋脸、浅棕灰圆眸配细眼线与卧蚕、微圆鼻头、自然浅暖白皮肤、黑色长发挽脑后低丸子头配薄碎空气刘海',
+      wardrobe: '深墨绿色吊带背心（浅粉色细肩带、V领饰两层米白蕾丝花边与小粉蝴蝶结）、细银色碎钻项链、黑色直筒长裤、黑色平底单鞋',
+    },
+  ];
+  // 扫描 pipeline/projects/*.json 里已登记的真实角色设定
+  try {
+    const pdir = path.join(ROOT, 'pipeline', 'projects');
+    if (fs.existsSync(pdir)) {
+      for (const f of fs.readdirSync(pdir).sort()) {
+        if (!f.endsWith('.json')) continue;
+        const doc = readJ(path.join(pdir, f));
+        const ch = doc?.character;
+        if (!ch || typeof ch !== 'object') continue;
+        const face = ch.face_ref && fs.existsSync(ch.face_ref) ? ch.face_ref : '';
+        const turn = ch.turnaround && fs.existsSync(ch.turnaround) ? ch.turnaround : '';
+        if (!face && !turn) continue;
+        const already = candidates.some(c => (face && c.face_ref === face) || (turn && c.turnaround === turn));
+        if (already) continue;
+        const baseId = path.basename(f, '.json').replace(/[^a-z0-9_-]+/gi, '-').toLowerCase();
+        candidates.push({
+          id: baseId,
+          name: String(doc.title || doc.name || baseId),
+          sourceLabel: f,
+          face_ref: face,
+          turnaround: turn,
+          face_anchor: String(ch.face_anchor || ''),
+          wardrobe: String(ch.wardrobe || ''),
+        });
+      }
+    }
+  } catch {}
+  return candidates
+    .map(c => {
+      const face = c.face_ref && fs.existsSync(c.face_ref) ? c.face_ref : '';
+      const turn = c.turnaround && fs.existsSync(c.turnaround) ? c.turnaround : '';
+      if (!face && !turn) return null;
+      return {
+        id: c.id,
+        name: c.name,
+        sourceLabel: c.sourceLabel,
+        face_ref: face,
+        turnaround: turn,
+        face_anchor: c.face_anchor || '',
+        wardrobe: c.wardrobe || '',
+        hasFaceRef: !!face,
+        hasTurnaround: !!turn,
+        thumbUrl: `/api/autoremake/ip-thumb?id=${encodeURIComponent(c.id)}`,
+      };
+    })
+    .filter(Boolean);
+}
+
+export function characterPresetThumb(presetId, cfg = config) {
+  const id = String(presetId || '').trim();
+  if (!id) return null;
+  const hit = listCharacterPresets(cfg).find(p => p.id === id);
+  const file = hit ? (hit.face_ref || hit.turnaround) : '';
+  if (!file || !fs.existsSync(file)) return null;
+  const mime = MIME_BY_EXT[path.extname(file).toLowerCase()] || 'image/png';
+  return { file, type: mime };
+}
+
+export function readRemakeDefaults(cfg = config) {
+  const defTarget = defaultRemakeTarget(cfg);
+  let parsed = {};
+  try {
+    const raw = getMeta(LAST_DEFAULTS_META_KEY);
+    if (raw) {
+      const p = JSON.parse(raw);
+      if (p && typeof p === 'object') parsed = p;
+    }
+  } catch {}
+  if (defTarget.explicit && defTarget.session && parsed.defaultAckSession !== defTarget.session) {
+    const migrated = {
+      ...parsed,
+      reportChannel: defTarget.channel,
+      reportSession: defTarget.session,
+      defaultAckSession: defTarget.session,
+    };
+    try { setMeta(LAST_DEFAULTS_META_KEY, JSON.stringify(migrated)); } catch {}
+    return migrated;
+  }
+  return parsed;
+}
+
+function saveRemakeDefaults(patch = {}, cfg = config) {
+  const cur = readRemakeDefaults(cfg);
+  const defTarget = defaultRemakeTarget(cfg);
+  const next = { ...cur };
+  for (const [k, v] of Object.entries(patch)) {
+    if (v !== undefined && v !== null && String(v).trim() !== '') next[k] = v;
+  }
+  if (defTarget.explicit && defTarget.session) next.defaultAckSession = defTarget.session;
+  try { setMeta(LAST_DEFAULTS_META_KEY, JSON.stringify(next)); } catch {}
+  return next;
+}
+
+let cachedGuildId = '';
+export function discordGuildIdOf(cfg = config) {
+  if (cfg.autoremake?.discordGuildId) return String(cfg.autoremake.discordGuildId).trim();
+  if (cachedGuildId) return cachedGuildId;
+  try {
+    const bf = bridgeConfigOf(cfg).boardFile;
+    if (bf && fs.existsSync(bf)) {
+      const size = fs.statSync(bf).size;
+      if (!size) return '';
+      const len = Math.min(size, GUILD_SCAN_BYTES);
+      const fd = fs.openSync(bf, 'r');
+      const buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, size - len);
+      fs.closeSync(fd);
+      const m = buf.toString('utf8').match(/https:\/\/discord\.com\/channels\/(\d{6,})\/\d{6,}/);
+      if (m) {
+        cachedGuildId = m[1];
+        return cachedGuildId;
+      }
+    }
+  } catch {}
+  return '';
+}
+
+export function buildDiscordChannelUrl(session = '', explicitUrl = '', cfg = config) {
+  const ex = String(explicitUrl || '').trim();
+  if (/^https?:\/\/(?:www\.|ptb\.|canary\.)?discord(?:app)?\.com\/channels\//i.test(ex)) return ex;
+  const m = String(session || '').trim().match(/^discord:(\d{6,})$/i);
+  if (!m) return '';
+  const guildId = discordGuildIdOf(cfg);
+  return guildId ? `https://discord.com/channels/${guildId}/${m[1]}` : '';
+}
+
 // 建任务：写一份 project.json（原片换成这条作品，其余照模板），按「显式指定 → 来源频道 → 题材关键词」自动填目标分组，默认马上开跑（传 noRun: true 仅建单不启子进程）
 export function createTask({
-  url, title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null,
+  url = '', rawInput = '', title = '', platform = null, postId = null, why = '', stats = null, owner = '', lead = null,
   group = '', sourceChannel = '', source_channel = '', channel = '',
   sourceSession = '', source_session = '', session = '', topic = '', topics = null,
+  reportChannel = '', reportSession = '',
+  deliveryMode = '', delivery_mode = '',
+  characterPreset = '', character = null,
+  changeTags = null, note = '',
+  ownerRole = '', ownerNote = '', assignments = null,
+  notifyOwner = undefined, rememberDefaults = undefined,
   newVersion = false, versionLabel = '', versionNote = '',
 }, deps = {}) {
-  url = String(url || '').trim();
+  const cfg = deps.cfg || config;
+  const parsedInput = extractVideoInput(url || rawInput);
+  url = parsedInput.url;
   if (!/^https?:\/\//.test(url)) throw new Error('要一条作品链接');
+  platform = platform || parsedInput.platform || null;
+  postId = postId || parsedInput.postId || null;
+  title = String(title || '').trim() || parsedInput.titleHint || '';
+
   const allowNewVersion = deps.newVersion === true || Boolean(newVersion);
   if (!allowNewVersion) {
-    const old = db.prepare('SELECT * FROM autoremake_tasks WHERE url=? ORDER BY id DESC').get(url);
+    const old = db.prepare('SELECT * FROM autoremake_tasks WHERE url=? ORDER BY id DESC').get(url)
+      || findDuplicateTasks({ url, canonicalUrl: canonicalizeVideoUrl(url), platform, postId })[0];
     if (old) {
-      const oldPj = projOf(old);
-      const oldSrc = resolveTaskSource(oldPj, config);
+      const fullOld = old.project ? old : getRow(old.id);
+      const oldPj = projOf(fullOld);
+      const oldSrc = resolveTaskSource(oldPj, cfg);
       return {
-        ...old,
+        ...fullOld,
         group: oldPj.publish?.group || null,
         groupSource: oldPj.publish?.group_source || '',
         groupMatched: oldPj.publish?.group_matched || '',
@@ -444,10 +1011,12 @@ export function createTask({
   }
   const tpl = readJ(template());
   if (!tpl) throw new Error('读不到复刻模板项目：' + template());
-  const rawInputSession = String(sourceSession || source_session || session || (lead && typeof lead === 'object' ? lead.session : '') || '').trim();
-  const resolvedSession = resolveParentSession(rawInputSession, config);
-  const rawChannel = String(sourceChannel || source_channel || channel || (lead && typeof lead === 'object' ? lead.channel : '') || '').trim();
-  const resolvedChannel = formatSourceChannel(rawChannel, resolvedSession, config);
+  const rawInputSession = String(reportSession || sourceSession || source_session || session || (lead && typeof lead === 'object' ? lead.session : '') || '').trim();
+  const rawInputChannel = String(reportChannel || sourceChannel || source_channel || channel || (lead && typeof lead === 'object' ? lead.channel : '') || '').trim();
+  const chFromSess = resolveChannelSession(rawInputSession, cfg);
+  const chFromName = resolveChannelSession(rawInputChannel, cfg);
+  const resolvedSession = chFromSess.session || chFromName.session || resolveParentSession(rawInputSession, cfg);
+  const resolvedChannel = formatSourceChannel(rawInputChannel || chFromSess.channel, resolvedSession, cfg);
   const cleanTopics = normalizeGroupRuleList(topics ?? topic, 'topic');
   const cleanTopic = String(topic || '').trim() || cleanTopics.join('、');
 
@@ -457,19 +1026,19 @@ export function createTask({
   delete basePublish.group_matched;
   const cleanGroupSpec = String(group || '').trim();
   if (cleanGroupSpec) {
-    const g = resolveGroup(config, cleanGroupSpec);
+    const g = resolveGroup(cfg, cleanGroupSpec);
     basePublish.group = g.id;
     basePublish.group_source = 'explicit';
     basePublish.group_matched = g.name;
   } else {
-    const hit = matchDefaultGroup(config, {
+    const hit = matchDefaultGroup(cfg, {
       channel: resolvedChannel,
       session: resolvedSession,
       topic: cleanTopic,
       topics: cleanTopics,
       title,
       why,
-    }, channelLabelMap(config));
+    }, channelLabelMap(cfg));
     if (hit) {
       basePublish.group = hit.group.id;
       basePublish.group_source = hit.matchedBy === 'channel' ? 'auto_channel' : 'auto_topic';
@@ -477,57 +1046,153 @@ export function createTask({
     }
   }
 
-  const noRun = deps.noRun === true;
+  const cleanMode = String(deliveryMode || delivery_mode || '').trim();
+  const resolvedMode = DELIVERY_MODES.includes(cleanMode) ? cleanMode : (tpl.delivery_mode || 'preview');
+  const cleanTags = [...new Set((Array.isArray(changeTags) ? changeTags : []).map(x => String(x || '').trim()).filter(Boolean))];
+  const cleanNote = String(note || versionNote || '').trim();
+
+  const liveRoles = deps.liveRoles || rolesCache.map;
+  const ownerKey = typeof owner === 'string' ? owner.trim() : '';
+  const leadInput = lead || (ownerKey && (BOT_PROFILES[ownerKey] || liveRoles[ownerKey]) ? ownerKey : null);
+  const ownerCfg = leadInput && typeof leadInput === 'object'
+    ? { ...botProfile(leadInput.project || cfg.discord?.project || 'cjiang', liveRoles, leadInput), session: leadInput.session || '', channel: leadInput.channel || '' }
+    : (typeof leadInput === 'string' && leadInput.trim())
+      ? { ...botProfile(leadInput.trim(), liveRoles), session: '', channel: '' }
+      : resolveOwner(null, {}, liveRoles, cfg);
+  const cleanOwnerRole = String(ownerRole || (leadInput && typeof leadInput === 'object' ? leadInput.role : '') || '').trim();
+  const cleanOwnerNote = String(ownerNote || (leadInput && typeof leadInput === 'object' ? leadInput.note : '') || '').trim();
+  const defTarget = defaultRemakeTarget(cfg);
+  const useRemakeDefault = !resolvedSession && !resolvedChannel && defTarget.explicit && Boolean(defTarget.session || defTarget.channel);
+  const effectiveReportSession = resolvedSession || ownerCfg.session || (useRemakeDefault ? defTarget.session : '');
+  const effectiveReportChannel = resolvedChannel || ownerCfg.channel || (useRemakeDefault ? defTarget.channel : '');
+  const finalOwner = {
+    project: ownerCfg.project,
+    display: ownerCfg.display,
+    model: ownerCfg.model,
+    session: effectiveReportSession,
+    channel: effectiveReportChannel,
+    ...(cleanOwnerRole ? { role: cleanOwnerRole } : {}),
+    ...(cleanOwnerNote ? { note: cleanOwnerNote } : {}),
+  };
+  const finalAssignments = normalizeAssignments(assignments, finalOwner, liveRoles);
+
+  const presetId = String(characterPreset || '').trim();
+  const presetHit = presetId ? listCharacterPresets(cfg).find(p => p.id === presetId) : null;
+  let finalCharacter = keepCharacterOf(tpl, character, presetHit);
+
+  const reportUrl = buildDiscordChannelUrl(effectiveReportSession, '', cfg);
+  const shouldDispatch = (notifyOwner === true) || (notifyOwner !== false && Boolean(reportChannel || reportSession || useRemakeDefault || cleanTags.length || finalAssignments.length || cleanOwnerRole));
+  const reportObj = {
+    channel: effectiveReportChannel,
+    session: effectiveReportSession,
+    url: reportUrl,
+    status: shouldDispatch ? 'pending' : 'none',
+    last_at: '',
+    error: '',
+  };
+
+  const flowWhole = wantsFlowWhole({ changeTags: cleanTags, texts: [cleanNote, cleanOwnerNote, ...finalAssignments.map(a => a.note)] });
+  const noRun = deps.noRun === true || flowWhole;
   const initState = noRun ? 'pending' : 'running';
-  const initDetail = noRun ? '已建任务，点「继续跑」启动' : '建好了，准备下原片';
+  const initDetail = flowWhole ? FLOW_WHOLE_DETAIL : noRun ? '已建任务，点「继续跑」启动' : '建好了，准备下原片';
   const r = db.prepare('INSERT INTO autoremake_tasks (url, title, platform, post_id, state, detail, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
     .run(url, title, platform, postId, initState, initDetail, nowIso(), nowIso());
   const id = Number(r.lastInsertRowid), name = `remake-${id}`, dir = path.join(tasksDir(), name);
-  const keep = Object.fromEntries(Object.entries(tpl).filter(([k]) => !['name', 'workdir', 'source', 'breakdown', 'tone_override', '_tone_source', 'owner'].includes(k)));
-  const ownerCfg = lead && typeof lead === 'object'
-    ? { ...botProfile(lead.project || config.discord?.project || 'cjiang', rolesCache.map, lead), session: lead.session || '', channel: lead.channel || '' }
-    : (typeof lead === 'string' && lead.trim())
-      ? { ...botProfile(lead.trim(), rolesCache.map), session: '', channel: '' }
-      : resolveOwner(null, {}, rolesCache.map, config);
+  const keep = Object.fromEntries(Object.entries(tpl).filter(([k]) => !['name', 'workdir', 'source', 'breakdown', 'tone_override', '_tone_source', 'owner', 'character'].includes(k)));
+  const composedWhy = String(why || '').trim()
+    || [resolvedChannel ? `${resolvedChannel} 发起复刻` : 'z家 复刻页新建', cleanTags.length ? `改法：${cleanTags.join('、')}` : '', cleanNote].filter(Boolean).join(' · ');
+
   const sourceObj = {
-    url, title, platform, post_id: postId, owner, stats,
+    url, title, platform, post_id: postId, owner: leadInput ? '' : owner, stats,
     picked_by: (resolvedChannel || resolvedSession) ? 'channel' : 'zjia',
-    why: why || (resolvedChannel ? `${resolvedChannel} 发起复刻` : 'z家 对标页点了「自动复刻」'),
+    why: composedWhy,
     ...(resolvedChannel ? { channel: resolvedChannel } : {}),
     ...(resolvedSession ? { session: resolvedSession } : {}),
     ...(rawInputSession && rawInputSession !== resolvedSession ? { workspace_session: rawInputSession } : {}),
     ...(cleanTopic ? { topic: cleanTopic } : {}),
     ...(cleanTopics.length ? { topics: cleanTopics } : {}),
   };
-  const project = { ...keep, name, workdir: dir,
+  const project = {
+    ...keep,
+    name,
+    workdir: dir,
+    delivery_mode: resolvedMode,
+    ...(finalCharacter ? { character: finalCharacter } : {}),
     ...(String(versionLabel || '').trim() ? { version_label: String(versionLabel).trim() } : {}),
-    ...(String(versionNote || '').trim() ? { version_note: String(versionNote).trim() } : {}),
-    owner: {
-      project: ownerCfg.project,
-      display: ownerCfg.display,
-      model: ownerCfg.model,
-      session: resolvedSession || ownerCfg.session,
-      channel: resolvedChannel || ownerCfg.channel,
+    ...(cleanNote ? { version_note: cleanNote } : {}),
+    owner: finalOwner,
+    ...(finalAssignments.length ? { assignments: finalAssignments } : {}),
+    report: reportObj,
+    remake_options: {
+      delivery_mode: resolvedMode,
+      change_tags: cleanTags,
+      note: cleanNote,
+      ...(flowWhole ? { route: ROUTE_FLOW_WHOLE } : {}),
+      character_preset: presetHit ? presetHit.id : '',
+      character_name: presetHit ? presetHit.name : '',
     },
     source: sourceObj,
-    breakdown: {}, publish: basePublish, _template: template() };
+    breakdown: {},
+    publish: basePublish,
+    _template: template(),
+  };
   writeJ(path.join(dir, 'project.json'), project);
   setRow(id, { project: path.join(dir, 'project.json') });
+
+  if (rememberDefaults !== false && (reportObj.session || reportObj.channel || leadInput)) {
+    saveRemakeDefaults({
+      reportChannel: reportObj.channel,
+      reportSession: reportObj.session,
+      owner: finalOwner.project,
+      ownerRole: cleanOwnerRole || '整条跟进',
+      deliveryMode: resolvedMode,
+    }, cfg);
+  }
+
   let started = null;
   if (!noRun) started = start(id, [], deps);
+  let dispatchPromise = null;
+  if (shouldDispatch && process.env.MAITIAN_SKIP_BRIDGE_DISPATCH !== '1') {
+    dispatchPromise = dispatchTaskNotification(id, { kind: 'create', notifyOwner: notifyOwner !== false }, deps).catch(() => null);
+  }
   const created = getRow(id);
   return {
     ...created,
     ...(started?.job ? { job: started.job } : {}),
+    ...(dispatchPromise ? { dispatchJob: dispatchPromise } : {}),
     group: basePublish.group || null,
     groupSource: basePublish.group_source || '',
     groupMatched: basePublish.group_matched || '',
     sourceChannel: resolvedChannel,
     sourceSession: resolvedSession,
+    reportChannel: reportObj.channel,
+    reportSession: reportObj.session,
+    report: reportObj,
+    owner: finalOwner,
+    assignments: finalAssignments,
+    deliveryMode: resolvedMode,
+    characterPreset: presetHit ? presetHit.id : '',
   };
 }
 
-const VALID_TASK_STATES = new Set(['pending', 'running', 'waiting', 'done', 'failed']);
+function keepCharacterOf(tpl, customCharacter, presetHit) {
+  if (presetHit) {
+    return {
+      preset_id: presetHit.id,
+      preset_name: presetHit.name,
+      face_ref: String(presetHit.face_ref || ''),
+      turnaround: String(presetHit.turnaround || ''),
+      face_anchor: String(presetHit.face_anchor || ''),
+      wardrobe: String(presetHit.wardrobe || ''),
+    };
+  }
+  if (customCharacter && typeof customCharacter === 'object') {
+    return { ...(tpl.character || {}), ...customCharacter };
+  }
+  return tpl.character ? { ...tpl.character } : undefined;
+}
+
+const VALID_TASK_STATES = new Set(['pending', 'running', 'waiting', 'done', 'failed', 'stopped']);
 
 function applyProjectMetaPatch(pj, opts = {}, cfg = config) {
   const next = {
@@ -787,28 +1452,232 @@ export function registerRemake({
 }
 
 // 后台跑流水线（从断点续跑）；extra 例如 ['--redo','qa']
-export function start(id, extra = [], { spawnFn = spawn } = {}) {
+export function start(id, extra = [], { spawnFn = spawn, execFileFn, dispatchFn, broadcastOnExit = true } = {}) {
   const row = getRow(id);
   if (!row) throw new Error('没有这条复刻任务');
   if (jobs.has(row.id)) return row;
   const proj = projOf(row), log = path.join(proj.workdir, 'run.log');
+  if (isFlowWhole(proj)) {   // 整片喂 Flow 的单不起分镜流水线，成片由负责人做完后登记
+    setRow(row.id, { state: 'pending', detail: FLOW_WHOLE_DETAIL });
+    return getRow(row.id);
+  }
   fs.mkdirSync(proj.workdir, { recursive: true });
   const out = fs.openSync(log, 'a');
+  const modeArgs = (proj.delivery_mode && DELIVERY_MODES.includes(proj.delivery_mode) && !extra.includes('--mode'))
+    ? ['--mode', proj.delivery_mode]
+    : [];
   setRow(row.id, { state: 'running', detail: '流水线在跑' });
-  const child = spawnFn(python(), ['-m', 'autoremake', 'run', row.project, ...extra], { cwd: path.join(ROOT, 'pipeline'), stdio: ['ignore', out, out], env: { ...process.env, PYTHONUNBUFFERED: '1' } });
+  const child = spawnFn(python(), ['-m', 'autoremake', 'run', row.project, ...modeArgs, ...extra], { cwd: path.join(ROOT, 'pipeline'), stdio: ['ignore', out, out], env: { ...process.env, PYTHONUNBUFFERED: '1' } });
   fs.closeSync(out);
   children.set(row.id, child);
   const done = new Promise((ok) => {
     child.on('error', (e) => { setRow(row.id, { state: 'failed', detail: '起不来：' + e.message }); ok(); });
-    child.on('exit', (code) => {
+    child.on('exit', async (code, signal) => {
       const st = readJ(path.join(artOf(row), 'state.json'), {}).stages || {};
-      const derived = deriveTaskState(st, code);
+      const derived = deriveTaskState(st, code, { signal });
       setRow(row.id, { state: derived.state, detail: derived.detail });
+      const latestProj = projOf(row);
+      if (broadcastOnExit && latestProj?.report?.session && process.env.MAITIAN_SKIP_BRIDGE_DISPATCH !== '1') {
+        const hasRealCli = dispatchFn || execFileFn || (config.discord?.cli && fs.existsSync(config.discord.cli));
+        if (hasRealCli) {
+          await dispatchTaskNotification(row.id, { kind: 'progress', derived, notifyOwner: false }, { execFileFn, dispatchFn }).catch(() => null);
+        }
+      }
       ok();
     });
   }).finally(() => { jobs.delete(row.id); children.delete(row.id); });
   jobs.set(row.id, done);
   return { ...row, job: done };
+}
+
+function buildTaskNotificationMessage(row, proj, { kind = 'create', derived = null, cfg = config } = {}) {
+  const modeLabel = proj.delivery_mode === 'final' ? '终版精修' : '初版预览';
+  const owner = resolveOwner(row, proj, rolesCache.map, cfg);
+  const assigns = normalizeAssignments(proj.assignments, owner, rolesCache.map);
+  const opts = proj.remake_options || {};
+  const tags = Array.isArray(opts.change_tags) ? opts.change_tags : [];
+  const note = String(opts.note || proj.version_note || '').trim();
+  const title = row.title || proj.source?.title || proj.name || `复刻任务 #${row.id}`;
+  if (kind === 'progress' && derived) {
+    const icon = derived.state === 'done' ? '✅' : derived.state === 'waiting' ? '⏳' : derived.state === 'failed' ? '❌' : derived.state === 'stopped' ? '⏹️' : '🔄';
+    const lines = [
+      `${icon} z家复刻进度 · #${row.id}「${title}」（${modeLabel}）`,
+      `- 状态：${derived.detail}`,
+      `- 负责人：${owner.display}${owner.role ? `（${owner.role}）` : ''}`,
+    ];
+    if (derived.state === 'waiting') lines.push('- 请在 z家 复刻页审看粗剪/成片或点击「确认发布」');
+    return lines.join('\n');
+  }
+  const lines = [
+    `🎬 新建 z家 复刻任务 · #${row.id}「${title}」`,
+    `- 原片链接：${row.url}`,
+    `- 复刻档位：${modeLabel}${proj.character?.preset_name ? ` · IP/三视图：${proj.character.preset_name}` : ''}`,
+    `- 主负责人：${owner.display}${owner.role ? `（${owner.role}）` : ''}${owner.note ? ` — ${owner.note}` : ''}`,
+  ];
+  if (assigns.length > 1 || (assigns.length === 1 && assigns[0].project !== owner.project)) {
+    lines.push(`- 协作分工：${assigns.map(a => `${a.display}（${a.role}${a.note ? '：' + a.note : ''}）`).join('；')}`);
+  }
+  if (tags.length) lines.push(`- 改法标签：${tags.join('、')}`);
+  if (note) lines.push(`- 导演备注：${note}`);
+  lines.push(`- 项目文件：${row.project}`);
+  return lines.join('\n');
+}
+
+function buildOwnerWakePrompt(row, proj, { cfg = config } = {}) {
+  const owner = resolveOwner(row, proj, rolesCache.map, cfg);
+  const assigns = normalizeAssignments(proj.assignments, owner, rolesCache.map);
+  const opts = proj.remake_options || {};
+  const tags = Array.isArray(opts.change_tags) ? opts.change_tags : [];
+  const note = String(opts.note || proj.version_note || '').trim();
+  const modeLabel = proj.delivery_mode === 'final' ? '终版精修 (final)' : '初版方向预览 (preview)';
+  const lines = [
+    `【z家复刻任务派发 · #${row.id}】`,
+    `用户在 z家 复刻页发起并分配给你负责这条复刻任务：`,
+    `- 标题：${row.title || proj.source?.title || proj.name || `#${row.id}`}`,
+    `- 原片链接：${row.url}`,
+    `- 播报频道：${proj.report?.channel || owner.channel || ''}（${proj.report?.session || owner.session || ''}）`,
+    `- 你的分工：${owner.role || '整条跟进'}${owner.note ? `（${owner.note}）` : ''}`,
+    `- 复刻档位：${modeLabel}`,
+  ];
+  if (proj.character?.preset_name || proj.character?.turnaround || proj.character?.face_ref) {
+    lines.push(`- 关联 IP / 三视图：${proj.character.preset_name || '已配置角色'}（face_ref=${proj.character.face_ref || '无'}，turnaround=${proj.character.turnaround || '无'}）`);
+  }
+  if (tags.length) lines.push(`- 改法标签：${tags.join('、')}`);
+  if (note) lines.push(`- 备注要求：${note}`);
+  if (assigns.length) lines.push(`- 团队分工：${assigns.map(a => `${a.display}：${a.role}${a.note ? `（${a.note}）` : ''}`).join('；')}`);
+  lines.push(`- 项目配置：${row.project}`);
+  lines.push('请按守则与分工跟进，并在播报频道同步进度。');
+  return lines.join('\n');
+}
+
+export async function dispatchTaskNotification(id, { kind = 'create', derived = null, notifyOwner = true } = {}, deps = {}) {
+  const cfg = deps.cfg || config;
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  const proj = projOf(row);
+  const d = cfg.discord || {};
+  const defTarget = defaultRemakeTarget(cfg);
+  const session = proj.report?.session || proj.owner?.session || proj.source?.session || defTarget.session || d.session || '';
+  const channel = proj.report?.channel || formatSourceChannel('', session, cfg) || defTarget.channel || '';
+  const defaultUrl = buildDiscordChannelUrl(session, proj.report?.url || '', cfg);
+  if (deps.dispatchFn) {
+    const out = await deps.dispatchFn({ row, proj, kind, derived, session, channel, notifyOwner }, { cfg });
+    const nextReport = {
+      ...(proj.report || {}),
+      channel,
+      session,
+      url: buildDiscordChannelUrl(session, out?.url || out?.threadUrl || defaultUrl, cfg),
+      status: out?.status || (out?.ok === false ? 'failed' : 'dispatched'),
+      last_at: nowIso(),
+      error: out?.error || '',
+    };
+    writeJ(row.project, { ...proj, report: nextReport });
+    return nextReport;
+  }
+  const execFileFn = deps.execFileFn || execFile;
+  if (!d.cli || !session) {
+    const nextReport = {
+      ...(proj.report || {}),
+      channel,
+      session,
+      url: defaultUrl,
+      status: 'failed',
+      last_at: nowIso(),
+      error: !d.cli ? '还没配置 bothouse 桥命令（config.discord.cli）' : '未指定播报频道会话 ID',
+    };
+    writeJ(row.project, { ...proj, report: nextReport });
+    return nextReport;
+  }
+  const senderProject = d.project || proj.owner?.project || 'cjiang';
+  const baseFlag = d.dataDir ? ['--data-dir', d.dataDir] : [];
+  const msg = buildTaskNotificationMessage(row, proj, { kind, derived, cfg });
+  const sendArgs = ['send', '-p', senderProject, '-s', session, ...baseFlag, '-m', msg];
+  const rSend = await runCli(execFileFn, d.cli, sendArgs);
+  const urlFromOut = (rSend.out.match(/https:\/\/discord\.com\/channels\/\d+\/\d+(?:\/\d+)?/) || [])[0] || '';
+  let ownerWakeOk = true;
+  let ownerError = '';
+  if (notifyOwner && rSend.ok) {
+    const ownerProj = proj.owner?.project || senderProject;
+    const prompt = buildOwnerWakePrompt(row, proj, { cfg });
+    const timerArgs = [
+      'timer', 'add', '-p', ownerProj, '-s', session, ...baseFlag,
+      '--delay', '2s', '--silent', '--inject-if-busy',
+      '--desc', `z家复刻任务 #${row.id}（${proj.owner?.role || '负责人'}）`,
+      '--prompt', prompt,
+    ];
+    const rTimer = await runCli(execFileFn, d.cli, timerArgs);
+    if (!rTimer.ok) {
+      ownerWakeOk = false;
+      ownerError = rTimer.error || '唤醒负责人失败';
+    }
+  }
+  const ok = rSend.ok && ownerWakeOk;
+  const nextReport = {
+    ...(proj.report || {}),
+    channel,
+    session,
+    url: buildDiscordChannelUrl(session, urlFromOut || defaultUrl, cfg),
+    status: ok ? 'dispatched' : 'failed',
+    last_at: nowIso(),
+    error: rSend.ok ? ownerError : (rSend.error || '发送频道播报失败'),
+  };
+  writeJ(row.project, { ...proj, report: nextReport });
+  return nextReport;
+}
+
+export async function retryTask(id, { rerun = true, redispatch = true, notifyOwner = true } = {}, deps = {}) {
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  let started = null;
+  if (rerun && !jobs.has(row.id) && row.state !== 'running') {
+    started = start(row.id, [], deps);
+  }
+  let report = projOf(row).report || null;
+  if (redispatch && process.env.MAITIAN_SKIP_BRIDGE_DISPATCH !== '1') {
+    report = await dispatchTaskNotification(row.id, { kind: 'retry', notifyOwner }, deps);
+  }
+  return { ok: true, id: row.id, started: !!started, report };
+}
+
+export function assignTask({ id, owner = '', ownerRole = '', ownerNote = '', assignments = null, reportChannel = '', reportSession = '' }, deps = {}) {
+  const cfg = deps.cfg || config;
+  const liveRoles = deps.liveRoles || rolesCache.map;
+  const row = getRow(id);
+  if (!row) throw new Error('没有这条复刻任务');
+  const pj = projOf(row);
+  const next = { ...pj, source: { ...(pj.source || {}) } };
+  if (reportChannel || reportSession) {
+    const chFromSess = resolveChannelSession(reportSession, cfg);
+    const chFromName = resolveChannelSession(reportChannel, cfg);
+    const resolvedSess = chFromSess.session || chFromName.session || pj.report?.session || pj.owner?.session || '';
+    const resolvedCh = formatSourceChannel(reportChannel || chFromSess.channel, resolvedSess, cfg);
+    next.report = {
+      ...(pj.report || {}),
+      channel: resolvedCh,
+      session: resolvedSess,
+      url: buildDiscordChannelUrl(resolvedSess, '', cfg),
+    };
+    if (resolvedCh) next.source.channel = resolvedCh;
+    if (resolvedSess) next.source.session = resolvedSess;
+  }
+  const baseOwner = resolveOwner(row, next, liveRoles, cfg);
+  const nextProjId = String(owner || baseOwner.project).trim();
+  const prof = botProfile(nextProjId, liveRoles);
+  next.owner = {
+    ...(pj.owner || {}),
+    project: prof.project,
+    display: prof.display,
+    model: prof.model,
+    session: next.report?.session || baseOwner.session,
+    channel: next.report?.channel || baseOwner.channel,
+    role: ownerRole !== undefined ? String(ownerRole).trim() : (pj.owner?.role || ''),
+    note: ownerNote !== undefined ? String(ownerNote).trim() : (pj.owner?.note || ''),
+  };
+  if (Array.isArray(assignments)) {
+    next.assignments = normalizeAssignments(assignments, next.owner, liveRoles);
+  }
+  writeJ(row.project, next);
+  return { owner: next.owner, assignments: next.assignments || [], report: next.report || null };
 }
 
 // 选发到哪个分组：只写进这条任务的 project.json（publish.group），不开跑；点「确认发布」续跑时发布这一环按这个分组出发布工程（文案沿用）
@@ -1069,6 +1938,7 @@ export async function submitFeedback({ id, stage = '', shots = [], comment = '',
   const taskOwner = resolveOwner(row, proj, liveRoles, cfg);
   const targetProject = String(assignee || '').trim() || taskOwner.project;
   const targetProfile = botProfile(targetProject, liveRoles, targetProject === taskOwner.project ? { display: taskOwner.display, model: taskOwner.model } : {});
+  const defTarget = defaultRemakeTarget(cfg);
   const assigneeInfo = {
     project: targetProfile.project,
     display: targetProfile.display,
@@ -1076,8 +1946,8 @@ export async function submitFeedback({ id, stage = '', shots = [], comment = '',
     color: targetProfile.color,
     color2: targetProfile.color2,
     model: targetProfile.model,
-    session: taskOwner.session || cfg.discord?.session || '',
-    channel: taskOwner.channel || channelLabelMap(cfg)[cfg.discord?.session || ''] || '',
+    session: taskOwner.session || defTarget.session || cfg.discord?.session || '',
+    channel: taskOwner.channel || defTarget.channel || channelLabelMap(cfg)[cfg.discord?.session || ''] || '',
   };
 
   const doc = readRevisions(row);
@@ -1260,11 +2130,45 @@ function view(row, liveRoles = rolesCache.map) {
   const projectName = String(proj.name || path.basename(row.project || '', '.json') || `remake-${row.id}`);
   const versionLabel = String(proj.version_label || proj.version || projectName).trim();
   const versionNote = String(proj.version_note || '').trim();
+  const reportRaw = proj.report && typeof proj.report === 'object' ? proj.report : {};
+  const reportSession = reportRaw.session || srcInfo.sourceSession || owner.session || '';
+  const reportChannel = reportRaw.channel || srcInfo.sourceChannel || formatSourceChannel('', reportSession, config) || '';
+  const reportUrl = buildDiscordChannelUrl(reportSession, reportRaw.url || '', config);
+  const report = {
+    channel: reportChannel,
+    session: reportSession,
+    url: reportUrl,
+    status: reportRaw.status || (reportChannel ? 'ready' : 'none'),
+    last_at: reportRaw.last_at || '',
+    error: reportRaw.error || '',
+  };
+  const assignments = normalizeAssignments(proj.assignments, owner, liveRoles);
+  const deliveryMode = DELIVERY_MODES.includes(proj.delivery_mode) ? proj.delivery_mode : 'preview';
+  const optsRaw = proj.remake_options && typeof proj.remake_options === 'object' ? proj.remake_options : {};
+  const remakeOptions = {
+    deliveryMode,
+    changeTags: Array.isArray(optsRaw.change_tags) ? optsRaw.change_tags : [],
+    note: String(optsRaw.note || versionNote || '').trim(),
+    characterPreset: String(optsRaw.character_preset || proj.character?.preset_id || '').trim(),
+    characterName: String(optsRaw.character_name || proj.character?.preset_name || '').trim(),
+  };
+  const characterInfo = proj.character && typeof proj.character === 'object' ? {
+    presetId: String(proj.character.preset_id || remakeOptions.characterPreset || '').trim(),
+    name: String(proj.character.preset_name || remakeOptions.characterName || (proj.character.face_ref || proj.character.turnaround ? '已配角色三视图' : '')).trim(),
+    wardrobe: String(proj.character.wardrobe || '').trim(),
+    hasFaceRef: !!proj.character.face_ref,
+    hasTurnaround: !!proj.character.turnaround,
+  } : null;
   return { ...row, running: runningNow,
     projectName,
     versionLabel,
     versionNote,
     mode: proj.mode || 'pipeline',
+    deliveryMode,
+    remakeOptions,
+    characterInfo,
+    report,
+    assignments,
     sourceGroupKey: normalizeSourceGroupKey(row.url, proj, row.id),
     isLocalSource: !/^https?:\/\//i.test(row.url || ''),
     owner,
@@ -1294,7 +2198,16 @@ export function tasksView(liveRoles = rolesCache.map) {
     groups: details.map(({ id, name, targets }) => ({ id, name, targets })),
     groupDetails: details,
     knownChannels: knownChannelsList(config),
+    channelOptions: knownChannelOptions(config),
+    defaultChannel: defaultRemakeTarget(config),
     bots: botList(liveRoles, config),
+    characterPresets: listCharacterPresets(config).map(({ id, name, sourceLabel, wardrobe, face_anchor, hasFaceRef, hasTurnaround, thumbUrl }) => ({
+      id, name, sourceLabel, wardrobe, faceAnchor: face_anchor, hasFaceRef, hasTurnaround, thumbUrl,
+    })),
+    changeTagPresets: CHANGE_TAG_PRESETS,
+    ownerRolePresets: OWNER_ROLE_PRESETS,
+    deliveryModes: DELIVERY_MODES,
+    lastDefaults: readRemakeDefaults(config),
   };
 }
 export async function tasksViewAsync() {

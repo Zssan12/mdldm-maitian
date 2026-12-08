@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f4f3ef">
+<title>z家 · 看板</title>
+<meta name="apple-mobile-web-app-title" content="z家">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="icon" href="/static/zjia-logo.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<script src="/static/theme.js"></script>
+<link rel="stylesheet" href="/static/mt.css">
+<style>
+.kb-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin:2px 2px 14px}
+.kb-head .h1{margin:0}.kb-head time{display:block;font-size:12px;color:var(--t3);margin-top:2px}
+.kb-sum{display:flex;gap:8px;flex-wrap:wrap}
+.kb-sum span{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--t2);background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:12px;padding:6px 12px 6px 9px}
+.kb-sum span i{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;font-style:normal;font-size:12px}
+.kb-sum b{color:var(--t1);font:700 17px var(--num)}
+.kb-sum .s-todo i{background:var(--info-bg);color:var(--info)}.kb-sum .s-doing i{background:var(--warn-bg);color:var(--warn)}.kb-sum .s-done i{background:var(--good-bg);color:var(--good)}.kb-sum .s-stuck i{background:var(--crit-bg);color:var(--crit)}
+.kb-sum .s-stuck.on{box-shadow:var(--glass-shadow),inset 0 0 0 1.5px var(--crit-line)}.kb-sum .s-stuck.on b{color:var(--crit)}
+/* 成员状态条 */
+.kb-team{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:10px;margin-bottom:14px}
+.kb-mem{display:flex;gap:9px;align-items:flex-start;background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:14px;padding:9px 10px;min-width:0}
+.kb-mem.stuck{box-shadow:var(--glass-shadow),inset 0 0 0 1.5px var(--crit-line)}
+.kb-av{position:relative;flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:650 14px var(--num);box-shadow:inset 0 0 0 1px var(--line)}
+.kb-av i{position:absolute;right:-2px;bottom:-2px;width:11px;height:11px;border-radius:50%;border:2px solid var(--card);background:var(--idle)}
+.kb-av i.busy{background:var(--busy)}.kb-av i.ok{background:var(--ok)}.kb-av i.bad{background:var(--bad)}
+.kb-mem .bd{flex:1;min-width:0}
+.kb-mem .nm{display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700}
+.kb-mem .st{font-size:10.5px;font-weight:700;padding:0 6px;border-radius:6px;line-height:17px;background:var(--fill2);color:var(--t3)}
+.kb-mem .st.busy{background:var(--warn-bg);color:var(--warn)}.kb-mem .st.ok{background:var(--good-bg);color:var(--good)}.kb-mem .st.bad{background:var(--crit-bg);color:var(--crit)}
+.kb-mem .tk{font-size:11.5px;color:var(--t2);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kb-mem .tk.idle{color:var(--t3)}
+.kb-mem .qs{display:flex;flex-direction:column;gap:3px;margin-top:5px}
+.kb-q{flex:1;min-width:0;font-size:10.5px;color:var(--t3);display:flex;align-items:center;gap:4px}
+.kb-q b{font:600 10.5px var(--num);color:var(--t2)}
+.kb-q s{flex:1;height:4px;border-radius:3px;background:var(--fill2);overflow:hidden;text-decoration:none}.kb-q s i{display:block;height:100%;border-radius:3px;background:var(--g-ok)}.kb-q s i.mid{background:var(--g-mid)}.kb-q s i.low{background:var(--g-low)}
+/* 三栏 */
+.kb-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,1fr);gap:12px;align-items:start}
+.kb-col{background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:7px;min-height:150px;transition:box-shadow .15s}
+.kb-col.todo{--c:var(--info);--cb:var(--info-bg)}.kb-col.doing{--c:var(--warn);--cb:var(--warn-bg)}.kb-col.paused{--c:var(--t3);--cb:var(--fill2)}
+.kb-col.over{box-shadow:var(--glass-shadow),inset 0 0 0 2px var(--c)}
+.kb-col>h2{display:flex;align-items:center;gap:8px;margin:0 2px 2px;min-height:28px;font-size:14px;font-weight:700;color:var(--t1)}
+.kb-col>h2 .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:var(--cb);color:var(--c);font-size:13px}
+.kb-col>h2 span{font:600 11.5px var(--num);color:var(--c);background:var(--cb);border-radius:99px;padding:1px 8px}
+.kb-col>h2 .add{margin-left:auto;font:inherit;font-size:12px;font-weight:600;border:0;border-radius:8px;padding:4px 10px;background:var(--accent-bg);color:var(--accent);cursor:pointer}
+.kb-card{position:relative;background:var(--card);border-radius:11px;padding:8px 10px 8px 11px;box-shadow:var(--shadow);cursor:grab;user-select:none;transition:box-shadow .12s,transform .12s;overflow:hidden}
+.kb-card:hover{box-shadow:var(--shadow-h);transform:translateY(-1px)}
+.kb-card:active{cursor:grabbing}.kb-card.dragging{opacity:.45}
+.kb-card.stuck{box-shadow:var(--shadow),inset 3px 0 0 var(--crit);background:var(--card)}
+.kb-card.long{box-shadow:var(--shadow),inset 3px 0 0 var(--hot)}
+.kb-card .t{display:flex;gap:6px;align-items:center;min-width:0}
+.kb-card .t b{flex:1;min-width:0;font-size:13px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-card .t code{font:500 11px var(--num);color:var(--t3);flex:none}
+.kb-card .m{margin-top:3px;font-size:11.5px;color:var(--t3);display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
+.kb-card .m .meta-tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-card .m .who{color:var(--t2);font-weight:600}.kb-card .m .warn{color:var(--crit);font-weight:700}.kb-card .m .hot{color:var(--hot);font-weight:700}
+.kb-assign-sel{flex:none;font:inherit;font-size:11.5px;font-weight:600;color:var(--t2);background:var(--fill2);border:0;border-radius:6px;padding:1px 6px;cursor:pointer;max-width:104px;line-height:17px}
+.kb-assign-sel:hover{color:var(--t1);background:var(--fill)}
+.kb-dlg{border:0;border-radius:18px;padding:18px 20px;max-width:360px;width:calc(100% - 32px);background:var(--card);color:var(--t1);box-shadow:0 24px 60px rgba(0,0,0,.28)}
+.kb-dlg::backdrop{background:rgba(16,20,28,.48);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.kb-dlg h3{margin:0 0 8px;font-size:15px;font-weight:700}
+.kb-dlg p{margin:0 0 14px;font-size:13px;color:var(--t2);line-height:1.5;word-break:break-word}
+.kb-dlg .btns{display:flex;justify-content:flex-end;gap:8px}
+.kb-card .bar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--fill)}
+.kb-card .bar i{display:block;height:100%;background:var(--g-ok);border-radius:0 3px 3px 0}.kb-card .bar i.mid{background:var(--g-mid)}.kb-card .bar i.low{background:var(--g-low)}
+.kb-card .acts{display:none;gap:5px;flex-wrap:wrap;margin-top:7px}
+.kb-card:hover .acts,.kb-card.open .acts{display:flex}
+.kb-card .acts button,.kb-card .acts a{font:inherit;font-size:11.5px;padding:2px 9px;border-radius:7px;border:0;background:var(--fill2);color:var(--t2);cursor:pointer;text-decoration:none}
+.kb-card .acts button:hover{color:var(--t1)}.kb-card .acts a{background:none;color:var(--accent)}
+.kb-pri{flex:none;font-size:10.5px;font-weight:700;padding:0 5px;border-radius:5px;line-height:17px;background:var(--fill2);color:var(--t3)}.kb-pri.p高{background:var(--crit-bg);color:var(--crit)}.kb-pri.p中{background:var(--warn-bg);color:var(--warn)}
+.kb-new{display:flex;flex-direction:column;gap:6px;background:var(--card);border-radius:11px;padding:8px;box-shadow:var(--shadow)}
+.kb-new textarea,.kb-new select{font:inherit;font-size:13px;border:0;border-radius:8px;padding:6px 8px;background:var(--fill);color:var(--t1);box-shadow:inset 0 0 0 1px var(--line2)}
+.kb-new textarea{resize:vertical;min-height:52px}.kb-new .row{display:flex;gap:6px}.kb-new .row select{flex:1;min-width:0}
+.kb-new .row .btn{flex:none;padding:6px 14px}
+.kb-list{display:flex;flex-direction:column;gap:7px;min-height:0}
+.kb-drop{display:none}
+.kb-empty{flex:1;display:grid;place-items:center;align-content:center;gap:6px;font-size:12px;color:var(--t3);text-align:center;padding:16px 0;border:1.5px dashed var(--line2);border-radius:11px;background:var(--cb)}
+.kb-empty i{font-style:normal;font-size:26px;color:var(--c);opacity:.45}
+/* 下半：等你拍板 + 今日完成 | 今日动态 */
+.kb-low{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:12px;margin-top:14px;align-items:start}
+.kb-pane{background:var(--glass-bg);box-shadow:var(--glass-shadow);border-radius:16px;padding:12px 12px 10px}
+.kb-pane>h2{display:flex;align-items:center;gap:8px;margin:0 2px 8px;font-size:14px;font-weight:700}
+.kb-pane>h2 .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;font-size:13px}
+.kb-pane>h2 span{font:600 11.5px var(--num);border-radius:99px;padding:1px 8px;background:var(--fill2);color:var(--t3)}
+.kb-pane>h2 small{margin-left:auto;font-size:11.5px;font-weight:400;color:var(--t3)}
+.kb-wait>h2 .ic{background:var(--crit-bg);color:var(--crit)}.kb-wait.has{box-shadow:var(--glass-shadow),inset 0 0 0 1.5px var(--crit-line)}.kb-wait.has>h2 span{background:var(--crit);color:#fff}
+.kb-witem{display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:11px;background:var(--crit-bg);margin-bottom:6px}
+.kb-witem .bd{flex:1;min-width:0}.kb-witem b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kb-witem small{display:block;font-size:11.5px;color:var(--t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kb-witem a{flex:none;font-size:12px;font-weight:700;color:#fff;background:var(--crit);border-radius:8px;padding:5px 10px;text-decoration:none}
+.kb-wait.none{padding:10px 12px}.kb-wait.none>h2{margin:0}.kb-wait.none>h2 small{color:var(--good)}
+.kb-ok{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--t3);padding:6px 4px 4px}.kb-ok i{font-style:normal;color:var(--good);font-size:15px}
+.kb-feed>h2 .ic{background:var(--accent-bg);color:var(--accent)}
+.kb-tl{list-style:none;margin:0;padding:0 2px 0 0;max-height:360px;overflow:auto;position:relative}
+.kb-tl li{position:relative;display:grid;grid-template-columns:40px 44px minmax(0,1fr) auto;gap:8px;align-items:center;padding:5px 4px;font-size:12.5px;border-radius:8px}
+.kb-tl li:hover{background:var(--fill)}
+.kb-tl time{font:500 11.5px var(--num);color:var(--t3)}
+.kb-tl em{font-style:normal;font-size:11px;font-weight:700;text-align:center;border-radius:6px;line-height:19px;background:var(--fill2);color:var(--t2)}
+.kb-tl em.assigned{background:var(--info-bg);color:var(--info)}.kb-tl em.returned{background:var(--vio-bg);color:var(--vio)}.kb-tl em.done{background:var(--good-bg);color:var(--good)}.kb-tl em.rejected{background:var(--crit-bg);color:var(--crit)}.kb-tl em.paused{background:var(--warn-bg);color:var(--warn)}
+.kb-tl b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kb-tl b code{font:500 11px var(--num);color:var(--t3);margin-right:5px}
+.kb-tl span{font-size:11.5px;color:var(--t3);white-space:nowrap}
+.kb-done{margin-top:12px;transition:box-shadow .15s}
+.kb-done.over{box-shadow:var(--glass-shadow),inset 0 0 0 2px var(--good-line)}
+.kb-done>button{display:flex;align-items:center;gap:8px;width:100%;font:inherit;font-size:13.5px;font-weight:700;color:var(--t1);background:none;border:0;padding:0 2px;cursor:pointer;text-align:left;white-space:nowrap}
+.kb-done>button .ic{width:24px;height:24px;border-radius:8px;display:grid;place-items:center;background:var(--good-bg);color:var(--good);font-size:13px;flex:none}
+.kb-done>button b{color:var(--good);font:700 15px var(--num);flex:none}.kb-done>button i{font-style:normal;margin-left:auto;color:var(--t3);font-size:11.5px;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kb-done>button .chev{display:inline-block;transition:transform .15s;color:var(--t3)}.kb-done.open>button .chev{transform:rotate(90deg)}
+.kb-done ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:3px;max-height:300px;overflow:auto}
+.kb-done li{display:flex;gap:8px;align-items:baseline;min-width:0;font-size:12.5px;padding:5px 8px;border-radius:8px;background:var(--card)}
+.kb-done li code{font:500 11px var(--num);color:var(--t3);flex:none}.kb-done li b{flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.kb-done li span{flex:none;color:var(--t3);font-size:11.5px}
+@media(hover:none){.kb-card .acts{display:flex}}
+/* 桌面：铺满一屏——左三栏等高到底、栏内自己滚；右侧栏 等你拍板 / 动态（撑满）/ 今日完成 */
+@media(min-width:901px){
+.page.kb-page{max-width:none;height:100vh;display:flex;flex-direction:column;padding-bottom:14px;overflow:hidden}
+.kb-page .kb-team{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));flex:none}
+.kb-main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,22vw,440px);gap:12px}
+.kb-main .kb-cols{min-height:0;align-items:stretch}
+.kb-main .kb-col{min-height:0}
+.kb-main .kb-list{flex:1;overflow:auto;margin:0 -4px;padding:2px 4px 4px;scrollbar-width:thin}
+.kb-side{display:flex;flex-direction:column;gap:12px;min-height:0}
+.kb-side .kb-wait.has{max-height:40%;overflow:auto;flex:none}
+.kb-side .kb-feed{flex:1;min-height:0;display:flex;flex-direction:column}
+.kb-side .kb-tl{flex:1;min-height:0;max-height:none}
+.kb-side .kb-done{margin-top:0;flex:none}
+.kb-pane>h2,.kb-pane>h2 small{white-space:nowrap}
+.kb-drop{display:none}
+body.kb-dragging .kb-drop{flex:1;min-height:56px;display:grid;place-items:center;font-size:12px;color:var(--t2);border:1.5px dashed var(--line2);border-radius:11px;background:var(--cb);opacity:.82;margin-top:4px}
+body.kb-dragging .kb-col.over .kb-drop{opacity:1;border-color:var(--c);color:var(--c)}
+.kb-side .kb-done ul{max-height:240px}
+.kb-side .kb-tl li{grid-template-columns:38px 40px minmax(0,1fr) auto}
+}
+@media(max-width:900px){.kb-side{display:flex;flex-direction:column;gap:12px;margin-top:14px}.kb-side .kb-done{margin-top:0}.kb-cols,.kb-low{grid-template-columns:minmax(0,1fr)}.kb-col.doing{order:-1}.kb-team{display:flex;overflow-x:auto;scrollbar-width:none;margin:0 -14px 14px;padding:2px 14px 6px}.kb-mem{flex:0 0 172px}.kb-tl li{grid-template-columns:38px 40px minmax(0,1fr)}.kb-tl span{display:none}}
+</style>
+</head>
+<body>
+<div class="bgfx"><i></i><i></i><i></i></div>
+<div class="page kb-page" id="app"><div class="empty" style="height:60vh">加载看板…</div></div>
+<script src="/static/mt.js"></script>
+<script src="/static/motion.js"></script>
+<script>
+let O = null, K = null, G = null, busy = false;
+const LONG_MS = 30 * 60_000;   // 来源：主角色第三轮方案「在做超过 30 分钟变橙」
+const BAR_FULL_MS = 2 * LONG_MS;   // 来源：时长条按 30 分钟阈值的两倍画满，30 分钟正好半条
+const AV_TONES = [['var(--accent-bg)', 'var(--accent)'], ['var(--good-bg)', 'var(--good)'], ['var(--fill2)', 'var(--t1)'], ['var(--vio-bg)', 'var(--vio)'], ['var(--warn-bg)', 'var(--warn)']];
+const avStyleOf = (s) => { const [bg, fg] = AV_TONES[[...String(s)].reduce((a, c) => a + c.codePointAt(0), 0) % AV_TONES.length]; return `background:${bg};color:${fg}`; };
+// 脱敏处理原始工具调用文本，避免命令/路径直接外漏到看板卡片
+function humanizeStatus(raw) {
+  let s = String(raw || '').replace(/^在做[：:]\s*/, '').trim();
+  if (!s) return '';
+  if (/^run_command\b/i.test(s)) {
+    if (/node\s+--test|pytest|playwright/i.test(s)) return '运行验证测试';
+    if (/\bgit\s+/i.test(s)) return '查看代码改动';
+    return '执行终端命令检查';
+  }
+  if (/^read_file\b/i.test(s)) return '查阅相关文件';
+  if (/^(edit_file|write_file)\b/i.test(s)) return '编辑更新文件';
+  if (/^Invoked skill\s+/i.test(s)) return '调用技能 ' + s.replace(/^Invoked skill\s+/i, '').split(/\s+/)[0];
+  if (/^(search_web|websearch|grep|find_by_name)\b/i.test(s)) return '检索核对资料';
+  s = s.replace(/(?:\/Users|\/opt|\/tmp|\/var)\/\S+/g, '').replace(/\s+/g, ' ').trim();
+  return s || '处理中';
+}
+const COLS = [['todo', '待办', '拖进「在做」就派出去'], ['doing', '在做', ''], ['paused', '暂停', ''], ['done', '完成', '今天收口的']];
+const dur = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 60 ? `${m} 分钟` : m < 1440 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${Math.floor(m / 1440)} 天 ${Math.floor(m % 1440 / 60)} 小时`; };
+const hm = (t) => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const fallbackTop = () => `<div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>${navHTML('kanban', false)}<button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>`;
+
+let doneOpen = false, newOpen = false;
+try { doneOpen = localStorage.getItem('kbDoneOpen') === '1'; } catch {}
+const openCards = new Set();
+
+function assignSelectHTML(c) {
+  const ms = K.members || [];
+  const hit = ms.find(m => m.name === c.who || m.project === c.who);
+  const cur = hit ? hit.project : '';
+  const extra = !cur ? `<option value="" selected disabled>${esc(c.who || '未指派')}</option>` : '';
+  const opts = ms.map(m => `<option value="${esc(m.project)}"${m.project === cur ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  return `<select class="kb-assign-sel" data-assign="${c.id}" aria-label="指派负责人" title="切换指派人">${extra}${opts}</select>`;
+}
+
+function cardHTML(c, col) {
+  const now = Date.now();
+  const meta = [];
+  const el = c.startedAt ? now - c.startedAt : 0, long = col === 'doing' && !c.stuck && el > LONG_MS;
+  if (col === 'doing' && c.stuck) meta.push(`<span class="warn">卡 ${dur(now - c.lastMoveAt)}</span>`);
+  else if (col === 'doing' && c.startedAt) meta.push(long ? `<span class="hot">做了 ${dur(el)}</span>` : `做了 ${dur(el)}`);
+  const line = col === 'doing' ? c.status : (c.pauseWhy || c.status);
+  const cleanLine = humanizeStatus(line);
+  if (cleanLine) meta.push(esc(cleanLine));
+  const acts = `<div class="acts">${col !== 'doing' ? `<button data-mv="doing">开工</button>` : ''}${col !== 'todo' ? `<button data-mv="todo">回待办</button>` : ''}${col === 'doing' ? `<button data-mv="paused">暂停</button>` : ''}<button data-mv="done">完成</button>${c.href ? `<a href="${safeUrl(c.href)}" target="_blank" rel="noopener">任务帖 ›</a>` : ''}</div>`;
+  const bar = col === 'doing' && c.startedAt ? `<div class="bar"><i class="${c.stuck ? 'low' : long ? 'mid' : ''}" style="width:${Math.max(3, Math.min(100, el / BAR_FULL_MS * 100)).toFixed(1)}%"></i></div>` : '';
+  return `<div class="kb-card${c.stuck ? ' stuck' : long ? ' long' : ''}${openCards.has(String(c.id)) ? ' open' : ''}" draggable="true" data-id="${c.id}" data-col="${col}" title="${esc(c.what)}">
+    <div class="t">${c.priority ? `<span class="kb-pri p${esc(c.priority)}">${esc(c.priority)}</span>` : ''}<b>${esc(c.short || c.what)}</b><code>#${c.id}</code></div>
+    <div class="m">${assignSelectHTML(c)}${meta.length ? `<span class="meta-tx">· ${meta.join(' · ')}</span>` : ''}</div>${acts}${bar}</div>`;
+}
+
+function newForm() {
+  if (!newOpen) return '';
+  const ms = (K.members || []).map(m => `<option value="${esc(m.project)}"${m.project === 'gjiang' ? ' selected' : ''}>${esc(m.name)}</option>`).join('');
+  return `<form class="kb-new" id="newForm"><textarea id="nwWhat" placeholder="要做什么（写清楚，派活时就照这段交）" required></textarea>
+    <div class="row"><select id="nwWho" aria-label="指给谁">${ms}</select><select id="nwPri" aria-label="优先级"><option value="高">高</option><option value="中" selected>中</option><option value="低">低</option></select><button class="btn pri" type="submit">加进待办</button></div></form>`;
+}
+
+function doneHTML() {
+  const list = K.columns.done || [];
+  const rows = doneOpen ? `<ul>${list.map(c => `<li title="${esc(c.what)}"><code>#${c.id}</code><b>${esc(c.short || c.what)}</b><span>${esc(c.who || '')}${c.doneAt ? ' · ' + hm(c.doneAt) : ''}</span></li>`).join('')}</ul>` : '';
+  return `<section class="kb-pane kb-done${doneOpen ? ' open' : ''}" data-drop="done"><button type="button" id="doneToggle"><span class="ic">✓</span>今日完成 <b>${(K.summary || {}).done ?? list.length}</b><i>${doneOpen ? (list.length < ((K.summary || {}).done || 0) ? `最近 ${list.length} 条 · 收起` : '收起') : '点开看 · 可拖入'}</i><span class="chev">›</span></button>${rows}</section>`;
+}
+
+function waitHTML() {
+  const w = K.waiting || [];
+  const body = w.length ? w.map(c => `<div class="kb-witem" title="${esc(c.what)}"><div class="bd"><b>#${c.id} ${esc(c.short || c.what)}</b><small>${esc(c.who || '')}${c.pauseWhy ? ' · ' + esc(c.pauseWhy) : ''}</small></div>${c.href ? `<a href="${safeUrl(c.href)}" target="_blank" rel="noopener">去拍板 ›</a>` : ''}</div>`).join('')
+    : '';
+  if (!w.length) return `<section class="kb-pane kb-wait none"><h2><span class="ic">!</span>等你拍板<span>0</span><small>✓ 没有要你拍板或动手的</small></h2></section>`;
+  return `<section class="kb-pane kb-wait has"><h2><span class="ic">!</span>等你拍板<span>${w.length}</span><small>任务板上标「等你」的</small></h2>${body}</section>`;
+}
+
+function feedHTML() {
+  const ev = K.events || [];
+  const rows = ev.map(e => `<li title="${esc(e.title)}${e.note ? ' · ' + esc(e.note) : ''}"><time>${hm(e.at)}</time><em class="${esc(e.kind)}">${esc(e.label)}</em><b><code>#${esc(e.id)}</code>${esc(e.title)}</b><span>${esc(e.who)}</span></li>`).join('');
+  return `<section class="kb-pane kb-feed"><h2><span class="ic">↻</span>动态<span>${ev.length}</span><small>近 24 小时 · 新的在上</small></h2>${rows ? `<ul class="kb-tl">${rows}</ul>` : '<div class="kb-ok">近 24 小时没有动静</div>'}</section>`;
+}
+
+function teamHTML() {
+  const ORDER = ['cjiang', 'gge', 'gjiang', 'deep', 'cursor', 'devin'];   // 来源：沿用总览页角色卡顺序（home.html）
+  const rs = [...((G && G.roles) || [])].sort((a, b) => ((ORDER.indexOf(a.name) + 99) % 99) - ((ORDER.indexOf(b.name) + 99) % 99));
+  if (!rs.length) return '';
+  const doing = K.columns.doing || [];
+  return `<div class="kb-team">${rs.map(r => {
+    const mine = doing.filter(c => c.who === r.display), stuck = mine.find(c => c.stuck);
+    const st = !r.online ? ['bad', '离线'] : stuck ? ['bad', '卡住'] : r.paused ? ['', '暂停'] : (r.busy || mine.length) ? ['busy', '在忙'] : ['ok', '空闲'];
+    const cur = stuck || mine[0];
+    const rawTask = cur ? `#${cur.id} ${cur.short || cur.what}${mine.length > 1 ? ` 等 ${mine.length} 件` : ''}` : (r.busy && r.task && r.task !== '空闲' ? humanizeStatus(r.task) : '');
+    const task = rawTask;
+    const qs = (r.windows || []).slice(0, 2).map(w => { const l = Math.max(0, Math.min(100, Math.round(w.left))); return `<span class="kb-q" title="${esc(w.label)} 剩 ${l}%">${esc(w.label)}<s><i class="${l <= 10 ? 'low' : l <= 30 ? 'mid' : ''}" style="width:${l}%"></i></s><b>${l}%</b></span>`; }).join('');
+    return `<div class="kb-mem${stuck ? ' stuck' : ''}"><div class="kb-av" style="${avStyleOf(r.name)}">${esc([...r.display][0] || '?')}<i class="${st[0]}"></i></div>
+      <div class="bd"><div class="nm">${esc(r.display)}<span class="st ${st[0]}">${st[1]}</span></div><div class="tk${task ? '' : ' idle'}" title="${esc(task)}">${task ? esc(task) : '没在做事'}</div>${qs ? `<div class="qs">${qs}</div>` : ''}</div></div>`;
+  }).join('')}</div>`;
+}
+
+function render() {
+  const app = $('#app');
+  if (!K) return;
+  const S = K.summary || {};
+  const rel = typeof relUpdate === 'function' ? relUpdate(K.at) : `更新于 ${hm(Date.parse(K.at))}`;
+  const head = `<div class="kb-head"><div><h1 class="h1">看板</h1><time title="${esc(when(K.at))}">${esc(rel)} · 每 30 秒自动刷新 · 在做超过 ${K.stuckMinutes} 分钟没动标红</time></div>
+    <div class="kb-sum"><span class="s-todo"><i>☰</i>待办<b>${S.todo}</b></span><span class="s-doing"><i>▶</i>在做<b>${S.doing}</b></span><span class="s-done"><i>✓</i>今日完成<b>${S.done}</b></span><span class="s-stuck${S.stuck ? ' on' : ''}"><i>!</i>卡住<b>${S.stuck}</b></span><button type="button" class="btn sm" id="kbRefreshBtn">刷新</button></div></div>`;
+  const cols = COLS.filter(([k]) => k !== 'done').map(([k, name]) => {
+    const list = K.columns[k] || [];
+    const add = k === 'todo' ? `<button type="button" class="add" id="newToggle">${newOpen ? '收起' : '＋ 新建'}</button>` : '';
+    const ic = { todo: '☰', doing: '▶', paused: 'Ⅱ' }[k];
+    const empty = `<div class="kb-empty"><i>${ic}</i>${k === 'todo' ? '没有待办 · 点「＋ 新建」加一条' : k === 'doing' ? '没人在做 · 把待办拖过来' : '没有暂停的'}</div>`;
+    return `<section class="kb-col ${k}" data-drop="${k}"><h2><span class="ic">${ic}</span>${name}<span>${list.length}</span>${add}</h2>
+      <div class="kb-list">${k === 'todo' ? newForm() : ''}${list.length ? list.map(c => cardHTML(c, k)).join('') + `<div class="kb-drop">${{ todo: '拖到这里 = 挪回待办', doing: '拖到这里 = 派出去开工', paused: '拖到这里 = 暂停' }[k]}</div>` : empty}</div></section>`;
+  }).join('');
+  const keep = newOpen && $('#nwWhat') ? { what: $('#nwWhat').value, who: $('#nwWho').value, pri: $('#nwPri').value, id: document.activeElement?.closest?.('#newForm') ? document.activeElement.id : '' } : null;
+  const scr = [...document.querySelectorAll('.kb-list,.kb-tl,.kb-done ul')].map(el => [el.closest('[data-drop],.kb-feed')?.className || '', el.scrollTop]);
+  app.innerHTML = (O ? topbar(O, 'kanban') : fallbackTop()) + head + teamHTML() + `<div class="kb-main"><div class="kb-cols">${cols}</div><aside class="kb-side">${waitHTML()}${feedHTML()}${doneHTML()}</aside></div>`;
+  for (const [k, t] of scr) if (t) [...document.querySelectorAll('.kb-list,.kb-tl,.kb-done ul')].find(el => (el.closest('[data-drop],.kb-feed')?.className || '') === k)?.scrollTo(0, t);
+  if (keep) { $('#nwWhat').value = keep.what; $('#nwWho').value = keep.who; $('#nwPri').value = keep.pri; if (keep.id) document.getElementById(keep.id)?.focus(); }
+}
+
+async function load(force = false) {
+  try {
+    const [o, k, g] = await Promise.all([api('/api/overview').catch(() => O), api('/api/kanban'), api('/api/gateway').catch(() => G)]);
+    O = o; K = k; G = g;
+    const interacting = document.querySelector('dialog[open]') || document.activeElement?.closest?.('[data-assign],#newForm');
+    if (!busy && (force || !interacting)) render();
+  } catch (e) { if (!K) $('#app').innerHTML = `<div class="empty" style="height:60vh">读不到任务板（${esc(e.message)}）</div>`; }
+}
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.ok === false) throw new Error(j.error || r.status);
+  return j;
+}
+
+function askDoneConfirm(id, title) {
+  return new Promise((resolve) => {
+    const d = document.createElement('dialog');
+    d.className = 'kb-dlg';
+    d.innerHTML = `<form method="dialog"><h3>标成完成？</h3><p>#${esc(id)}「${esc(title)}」会从任务板收口，记进今日完成。</p><div class="btns"><button type="button" class="btn" value="cancel">取消</button><button type="submit" class="btn pri" value="ok">确认完成</button></div></form>`;
+    document.body.append(d);
+    let ok = false;
+    d.querySelector('[value="cancel"]').onclick = () => d.close();
+    d.querySelector('form').onsubmit = (ev) => { ev.preventDefault(); ok = true; d.close(); };
+    d.addEventListener('close', () => { d.remove(); resolve(ok); });
+    d.showModal();
+  });
+}
+
+async function move(id, from, to) {
+  if (from === to) return;
+  if (to === 'done' && from === 'done') return;
+  const c = Object.values(K.columns).flat().find(x => String(x.id) === String(id));
+  if (to === 'done' && !(await askDoneConfirm(id, c ? c.short : ''))) return;
+  busy = true;
+  toast(to === 'doing' ? `#${id} 正在交接开工…` : '处理中…', to === 'doing' ? 6000 : 1500);
+  try { const j = await post('/api/kanban/move', { id: Number(id), to }); toast(j.message || '好了', 4000); }
+  catch (e) { toast(`没成：${e.message}`, 7000); }
+  finally { busy = false; load(true); }
+}
+
+async function assign(id, who, sel) {
+  if (!who) return;
+  const label = (K.members || []).find(m => m.project === who)?.name || who;
+  busy = true;
+  if (sel) sel.disabled = true;
+  toast(`正在指派 #${id} 给 ${label}…`, 3000);
+  try { const j = await post('/api/kanban/assign', { id: Number(id), who }); toast(j.message || `已指派给 ${label}`, 4000); }
+  catch (e) { toast(`没改派成：${e.message}`, 7000); }
+  finally { busy = false; if (sel) sel.disabled = false; load(true); }
+}
+
+document.addEventListener('dragstart', (e) => {
+  if (e.target.closest?.('select,button,a')) { e.preventDefault(); return; }
+  const c = e.target.closest?.('.kb-card'); if (!c) return;
+  e.dataTransfer.setData('text/plain', `${c.dataset.id}|${c.dataset.col}`); e.dataTransfer.effectAllowed = 'move';
+  c.classList.add('dragging'); document.body.classList.add('kb-dragging'); busy = true;
+});
+document.addEventListener('dragend', (e) => { e.target.closest?.('.kb-card')?.classList.remove('dragging'); document.body.classList.remove('kb-dragging'); document.querySelectorAll('.over').forEach(x => x.classList.remove('over')); busy = false; });
+document.addEventListener('dragover', (e) => { const col = e.target.closest?.('[data-drop]'); if (!col) return; e.preventDefault(); document.querySelectorAll('.over').forEach(x => x !== col && x.classList.remove('over')); col.classList.add('over'); });
+document.addEventListener('drop', (e) => {
+  const col = e.target.closest?.('[data-drop]'); document.body.classList.remove('kb-dragging'); if (!col) return;
+  e.preventDefault(); col.classList.remove('over');
+  const [id, from] = (e.dataTransfer.getData('text/plain') || '').split('|');
+  if (id) move(id, from, col.dataset.drop);
+});
+document.addEventListener('change', (e) => {
+  const sel = e.target.closest?.('[data-assign]');
+  if (!sel) return;
+  assign(sel.dataset.assign, sel.value, sel);
+});
+document.addEventListener('click', (e) => {
+  if (e.target.closest('#kbRefreshBtn')) { load(true); toast('看板已刷新', 1500); return; }
+  if (e.target.closest('#doneToggle')) { doneOpen = !doneOpen; try { localStorage.setItem('kbDoneOpen', doneOpen ? '1' : '0'); } catch {} render(); return; }
+  if (e.target.closest('#newToggle')) { newOpen = !newOpen; render(); if (newOpen) $('#nwWhat')?.focus(); return; }
+  const b = e.target.closest('[data-mv]');
+  if (b) { const c = b.closest('.kb-card'); move(c.dataset.id, c.dataset.col, b.dataset.mv); return; }
+  const card = e.target.closest('.kb-card');
+  if (card && !e.target.closest('a,button,select')) { const id = card.dataset.id; openCards.has(id) ? openCards.delete(id) : openCards.add(id); card.classList.toggle('open'); }
+});
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'newForm') return;
+  e.preventDefault();
+  const what = $('#nwWhat').value.trim(); if (!what) return;
+  const btn = e.target.querySelector('button'); btn.disabled = true;
+  busy = true;
+  try { const j = await post('/api/kanban/todo', { what, who: $('#nwWho').value, priority: $('#nwPri').value }); toast(j.message || '已加进待办', 4000); $('#nwWhat').value = ''; newOpen = false; }
+  catch (err) { toast(`没加上：${err.message}`, 7000); }
+  finally { busy = false; btn.disabled = false; load(true); }
+});
+load(true); setInterval(() => load(false), 30000);   // 来源：沿用总览页每 30 秒刷新
+</script>
+</body>
+</html>

@@ -4,18 +4,25 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { db, getMeta, setMeta } from './db.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyDiscordAlert } from './discord.mjs';
 import { resolveMediaHubUrl } from './media-hub-proxy.mjs';
 import { accountTargets } from './account-targets.mjs';
-import { readJsonFile } from './bridge-client.mjs';
+import { bridgeConfigOf, fetchBridgeJson, readJsonFile } from './bridge-client.mjs';
 
 const HOME = os.homedir();
+const expandHome = (p) => (typeof p === 'string' && p.startsWith('~/') ? path.join(HOME, p.slice(2)) : p);
 const run = (cmd, args) => new Promise((ok) => execFile(cmd, args, { timeout: 8000 }, (e, out) => ok(e ? null : String(out))));   // 来源：沿用 gateway.mjs 本机命令 8 秒超时
 const probeValue = (probe, fallback) => probe === undefined ? fallback() : (typeof probe === 'function' ? probe() : probe);
 const isoMs = (v) => Number.isFinite(+v) && +v > 0 ? new Date(+v).toISOString() : '';
 const isoSec = (v) => Number.isFinite(+v) && +v > 0 ? new Date(+v * 1000).toISOString() : '';
 const latestIso = (list) => list.filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] || '';
 const card = (id, name, state, lastSuccessAt, detail, error = '', href = '') => ({ id, name, state, lastSuccessAt, detail, error, href });
+const rememberOk = (key, ok, now) => {
+  if (!ok) return getMeta(key) || '';
+  const iso = new Date(now).toISOString();
+  setMeta(key, iso);
+  return iso;
+};
 const hm = (iso) => { const d = new Date(iso); return Number.isNaN(+d) ? '' : `${d.getMonth() + 1}-${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 // 「该跑没跑」：上次成功离现在超过「周期 + 一个周期的宽限」就算没跑（来源：沿用 Healthchecks 的 period + grace 判定，宽限取一个周期）
 const overdue = (lastIso, periodMs, now) => !!lastIso && now - Date.parse(lastIso) > 2 * periodMs;
@@ -122,10 +129,16 @@ function museHealth(config) {
 const INSPIRATION_EVERY_MS = 60 * 60e3;   // 来源：同上，用户要求降频
 const INSPIRATION_BAD_AFTER = 2;   // 来源：同上，隔一小时复查仍不通才报
 const INSPIRATION_TIMEOUT_MS = 8000;   // 来源：沿用本文件本机命令 8 秒超时；收藏箱走 Tailscale 到笔记本，比回环慢
+async function fetchHealthJson(url) {
+  const r = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(INSPIRATION_TIMEOUT_MS) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
 async function inspirationHealth(config, probe, now = Date.now()) {
   const c = config.inspiration || {};
   const api = String(c.api || '').replace(/\/$/, '');
   const href = config.gateway?.inspirationUrl || api;
+  const fallbackApi = String(c.fallbackApi || config.gateway?.inspirationUrl || '').replace(/\/$/, '');
   const prevOk = () => getMeta('inspirationOkAt') || '';
   let st = {};
   try { st = JSON.parse(getMeta('inspirationCheck') || '{}'); } catch {}
@@ -133,9 +146,13 @@ async function inspirationHealth(config, probe, now = Date.now()) {
     const fails = st.api === api ? st.fails || 0 : 0;
     try {
       await probeValue(probe, async () => {
-        const r = await fetch(`${api}/api/health`, { signal: AbortSignal.timeout(INSPIRATION_TIMEOUT_MS) });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
+        try { return await fetchHealthJson(api); }
+        catch (err) {
+          if (fallbackApi && fallbackApi !== api && /^https?:\/\//i.test(fallbackApi)) {
+            return await fetchHealthJson(fallbackApi);
+          }
+          throw err;
+        }
       });
       setMeta('inspirationOkAt', new Date(now).toISOString());
       st = { api, at: now, fails: 0 };
@@ -150,19 +167,182 @@ async function inspirationHealth(config, probe, now = Date.now()) {
   return { ...card('inspiration', '灵感收藏箱', bad ? 'bad' : st.fails ? 'warn' : 'ok', prevOk(), detail, bad ? '收藏箱连不上：' + st.error : '', href), mention: c.mention || '' };
 }
 
+async function auExitHealth(cfg, probe, now = Date.now()) {
+  const bin = cfg.tailscaleBin || '/opt/homebrew/bin/tailscale';
+  const sock = cfg.tailscaleSocket || '/var/run/tailscaled.socket';
+  const raw = await probeValue(probe, () => run(bin, [`--socket=${sock}`, 'status', '--json']));
+  let d = null;
+  try { d = typeof raw === 'string' ? JSON.parse(raw) : raw; } catch {}
+  if (!d || d.BackendState !== 'Running' || !d.ExitNodeStatus?.Online) {
+    const last = rememberOk('auExitOkAt', false, now);
+    return card('au-exit', '澳洲出口', 'bad', last, 'Tailscale Exit Node', d ? 'Exit Node 未连接或离线' : 'Tailscale 状态读不到', '#sec-machines');
+  }
+  const last = rememberOk('auExitOkAt', true, now);
+  const ip = String((d.ExitNodeStatus.TailscaleIPs || [])[0] || '').split('/')[0] || '100.112.15.49';
+  const health = Array.isArray(d.Health) ? d.Health : [];
+  const ctrlWarn = health.some(h => /coordination server/i.test(String(h)));
+  const detail = ctrlWarn ? `出口 ${ip} 在线 · 控制面连接受限` : `出口 ${ip} 在线`;
+  return card('au-exit', '澳洲出口', ctrlWarn ? 'warn' : 'ok', last, detail, '', '#sec-machines');
+}
+
+async function egressGuardHealth(cfg, probe, now = Date.now()) {
+  const pfFile = cfg.pfConf || '/etc/pf.conf';
+  const res = await probeValue(probe, async () => {
+    const [pfOut, routesOut] = await Promise.all([
+      run('launchctl', ['print', 'system/local.tailscale-egress-guard']),
+      run('launchctl', ['print', 'system/local.ts-au-routes']),
+    ]);
+    let pfConf = '', pfErr = '';
+    try { pfConf = fs.readFileSync(pfFile, 'utf8'); }
+    catch (err) { pfErr = err?.code || err?.message || '读取失败'; }
+    return { pfOut, routesOut, pfConf, pfErr };
+  });
+  const pfErr = res?.pfErr ? String(res.pfErr) : '';
+  const pfAnchored = !pfErr && /anchor\s+"local\.tailscale-egress-guard"/.test(res?.pfConf || '');
+  const guardLoaded = !!res?.pfOut;
+  const routesLoaded = !!res?.routesOut && /last exit code\s*=\s*0/.test(res.routesOut);
+  const ok = pfAnchored && guardLoaded && routesLoaded;
+  const last = rememberOk('egressGuardOkAt', ok, now);
+  const errs = [];
+  if (pfErr) errs.push(`无法读取 ${pfFile}（${pfErr}，需检查 0644 权限）`);
+  else if (!pfAnchored) errs.push('PF 锚点未挂载');
+  if (!guardLoaded) errs.push('PF 守卫未加载');
+  if (!routesLoaded) errs.push('出口路由守护异常');
+  return card('egress-guard', '防漏流守卫', ok ? 'ok' : 'bad', last, 'PF 锚点与路由守护', errs.join('；'), '#sec-machines');
+}
+
+// Muse 隧道：SSH 端口转发经 Tailscale DERP(syd) 到 Oracle 18620（远端 /health 本机约 0.20s，跨中继 14 次实测 0.96–9.27s），单次超时不报红
+const MUSE_TUNNEL_TIMEOUT_MS = 12000;   // 来源：实测经 Tailscale DERP(syd) 隧道请求 18610/health 14 次耗时 0.96–9.27s，取 12 秒覆盖尾部抖动
+const MUSE_TUNNEL_BAD_AFTER = 2;   // 来源：沿用本文件 inspirationHealth 连续失败 2 次才报红的防抖策略
+async function museTunnelHealth(cfg, probe, now = Date.now()) {
+  const url = String(cfg.museTunnelUrl || 'http://127.0.0.1:18610/health');
+  let st = {};
+  try { st = JSON.parse(getMeta('museTunnelCheck') || '{}'); } catch {}
+  const prevFails = st.url === url ? st.fails || 0 : 0;
+  try {
+    const h = await probeValue(probe, async () => {
+      const r = await fetch(url, { signal: AbortSignal.timeout(MUSE_TUNNEL_TIMEOUT_MS) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+    if (!h?.ok) throw new Error('远端 Muse 网关未就绪');
+    const last = rememberOk('museTunnelOkAt', true, now);
+    setMeta('museTunnelCheck', JSON.stringify({ url, at: now, fails: 0 }));
+    const slots = h?.pool?.available_slots;
+    const detail = `Oracle 2核12G 隧道在线${slots != null ? `（${slots} 槽位）` : ''}`;
+    return card('muse-tunnel', 'Muse 隧道', 'ok', last, detail, '', '#sec-muse');
+  } catch (e) {
+    const err = e.message === '远端 Muse 网关未就绪' ? e.message : 'Muse 隧道连不上：' + e.message;
+    const fails = prevFails + 1;
+    setMeta('museTunnelCheck', JSON.stringify({ url, at: now, fails, error: err }));
+    const last = rememberOk('museTunnelOkAt', false, now);
+    const bad = fails >= MUSE_TUNNEL_BAD_AFTER;
+    const detail = bad ? 'Oracle 2核12G 隧道' : `Oracle 2核12G 隧道，${hm(new Date(now).toISOString())} 探测异常，下次复查`;
+    return card('muse-tunnel', 'Muse 隧道', bad ? 'bad' : 'warn', last, detail, bad ? err : '', '#sec-muse');
+  }
+}
+
+async function bothouseHealth(config, probe, now = Date.now()) {
+  const c = bridgeConfigOf(config);
+  const res = await probeValue(probe, async () => {
+    const [lc, api] = await Promise.all([
+      run('launchctl', ['list', 'local.bothouse.main']),
+      fetchBridgeJson(config, '/api/v1/roles', { baseUrl: c.management, timeoutMs: 2500 }),
+    ]);
+    return { lc, api };
+  });
+  const pid = +(res?.lc?.match(/"PID"\s*=\s*(\d+)/) || [])[1] || 0;
+  const apiOk = !!res?.api?.ok;
+  const ok = pid > 0 && apiOk;
+  const last = rememberOk('bothouseOkAt', ok, now);
+  const err = !pid ? '主桥进程没在跑' : !apiOk ? `主桥管理接口连不上：${res?.api?.error || '未知错误'}` : '';
+  return card('bothouse', 'Bothouse 主桥', ok ? 'ok' : 'bad', last, pid ? `主桥运行中（pid ${pid}）` : 'launchd 未检测到主桥', err, c.bothouseUrl ? '/go/bothouse' : '#sec-roles');
+}
+
+const MICRO_NODE_CONNECT_TIMEOUT_S = 8;   // 来源：实测经澳洲出口至 149.118.64.254 单次 SYN 丢包重传后连接约 3.16s、叠加 SSH 握手约 4.8s，取 8 秒覆盖偶发重传
+const MICRO_NODE_EXEC_TIMEOUT_MS = 12000;   // 来源：沿用 gateway.mjs linuxServerStat 12000ms SSH 总时限
+const MICRO_NODE_BAD_AFTER = 2;   // 来源：沿用本文件 museTunnelHealth 连续失败 2 次才报红的防抖策略，过滤跨洲链路偶发丢包
+
+const runDetailed = (cmd, args, timeout = MICRO_NODE_EXEC_TIMEOUT_MS) => new Promise((resolve) => {
+  execFile(cmd, args, { timeout }, (err, stdout, stderr) => {
+    resolve({
+      ok: !err,
+      stdout: String(stdout || ''),
+      stderr: String(stderr || ''),
+      code: err && typeof err.code === 'number' ? err.code : 0,
+      killed: !!err?.killed,
+      error: err ? (err.killed ? '探测超时' : (String(stderr || '').trim().split('\n').pop() || err.message)) : '',
+    });
+  });
+});
+
+async function microNodeHealth(cfg, probe, now = Date.now()) {
+  const svc = cfg.service || 'sing-box';
+  const raw = await probeValue(probe, () => {
+    const args = ['-o', 'BatchMode=yes', '-o', `ConnectTimeout=${MICRO_NODE_CONNECT_TIMEOUT_S}`];
+    if (cfg.port) args.push('-p', String(cfg.port));
+    if (cfg.key) args.push('-i', expandHome(cfg.key));
+    args.push(cfg.user ? `${cfg.user}@${cfg.host}` : cfg.host, `systemctl is-active ${svc}`);
+    return runDetailed('ssh', args);
+  });
+  const baseDetail = `${cfg.label || 'sydney-micro'} · ${svc}`;
+  const targetKey = `${cfg.host || ''}:${svc}`;
+  let st = {};
+  try { st = JSON.parse(getMeta('microNodeCheck') || '{}'); } catch {}
+  const prevFails = st.target === targetKey ? st.fails || 0 : 0;
+
+  const svcState = typeof raw === 'string'
+    ? raw.trim()
+    : (raw && typeof raw === 'object' ? String(raw.stdout || '').trim() : '');
+  const transportErr = typeof raw === 'string'
+    ? (svcState ? '' : '探测无输出')
+    : (raw == null ? '节点连不上或探测超时' : (!svcState ? (raw.error || '节点连不上或探测超时') : ''));
+
+  if (svcState === 'active') {
+    setMeta('microNodeCheck', JSON.stringify({ target: targetKey, at: now, fails: 0 }));
+    const last = rememberOk('microNodeOkAt', true, now);
+    return card('micro-node', cfg.name || '1核1G 节点', 'ok', last, baseDetail, '', '#sec-machines');
+  }
+  if (!transportErr && svcState) {
+    const errMsg = `${svc} 服务未运行（${svcState}）`;
+    setMeta('microNodeCheck', JSON.stringify({ target: targetKey, at: now, fails: prevFails + 1, error: errMsg }));
+    const last = rememberOk('microNodeOkAt', false, now);
+    return card('micro-node', cfg.name || '1核1G 节点', 'bad', last, baseDetail, errMsg, '#sec-machines');
+  }
+
+  const fails = prevFails + 1;
+  const errMsg = `节点探测失败：${transportErr}`;
+  setMeta('microNodeCheck', JSON.stringify({ target: targetKey, at: now, fails, error: errMsg }));
+  const last = rememberOk('microNodeOkAt', false, now);
+  const bad = fails >= MICRO_NODE_BAD_AFTER;
+  const detail = bad ? baseDetail : `${baseDetail}，${hm(new Date(now).toISOString())} 探测超时，下次复查`;
+  return card('micro-node', cfg.name || '1核1G 节点', bad ? 'bad' : 'warn', last, detail, bad ? errMsg : '', '#sec-machines');
+}
+
 export async function serviceHealth(config, probes = {}, now = Date.now()) {
-  const [assets, daemon, render, insp] = await Promise.all([
+  const ex = config.gateway?.extraServices || {};
+  const [assets, daemon, render, insp, auExit, egressGuard, museTunnel, bothouse, microNode] = await Promise.all([
     mediaSyncHealth(config, probes.media, now),
     daemonHealth(probes.launchctl, now),
     renderQueueHealth(probes.renderLock),
     config.inspiration?.api ? inspirationHealth(config, probes.inspiration, now) : null,
+    ex.auExit ? auExitHealth(typeof ex.auExit === 'object' ? ex.auExit : {}, probes.auExit, now) : null,
+    ex.egressGuard ? egressGuardHealth(typeof ex.egressGuard === 'object' ? ex.egressGuard : {}, probes.egressGuard, now) : null,
+    ex.museTunnel && config.muse?.enabled !== false ? museTunnelHealth(typeof ex.museTunnel === 'object' ? ex.museTunnel : {}, probes.museTunnel, now) : null,
+    ex.bothouse ? bothouseHealth(config, probes.bothouse, now) : null,
+    ex.microNode?.host ? microNodeHealth(ex.microNode, probes.microNode, now) : null,
   ]);
-  return [assets, daemon, metricsHealth(config, now), render, ...(config.muse?.enabled === false ? [] : [museHealth(config)]), ...(insp ? [insp] : [])];
+  return [
+    assets, daemon, metricsHealth(config, now), render,
+    ...(config.muse?.enabled === false ? [] : [museHealth(config)]),
+    ...(insp ? [insp] : []),
+    ...[auExit, egressGuard, museTunnel, bothouse, microNode].filter(Boolean),
+  ];
 }
 
 // 出事推 Discord：只在「好 → 坏」和「坏 → 好」时各推一次，状态没变不重发（借 Uptime Kuma 的做法）。「注意」（还没记录、正在跑）不推。
 // 每项上一次的状态记在 meta 表 healthPush:<id>，守护进程重启后接着比。
-export async function pushHealthChanges(rows, { now = Date.now(), notifyFn = notifyDiscord } = {}) {
+export async function pushHealthChanges(rows, { now = Date.now(), notifyFn = notifyDiscordAlert } = {}) {
   const sent = [];
   for (const r of rows) {
     const key = `healthPush:${r.id}`;

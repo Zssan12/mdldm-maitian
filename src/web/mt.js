@@ -30,6 +30,7 @@ function discordLinks(u) {
 }
 const when = (iso) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d) ? esc(iso) : `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const ago = (iso) => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? '刚刚' : m < 60 ? m + ' 分钟前' : m < 1440 ? Math.round(m / 60) + ' 小时前' : Math.round(m / 1440) + ' 天前'; };
+const relUpdate = (iso) => { const t = new Date(iso); if (isNaN(t)) return ''; const m = Math.round((Date.now() - t) / 60000); return m < 1 ? '刚刚更新' : m < 60 ? `${m} 分钟前更新` : m < 1440 ? `${Math.round(m / 60)} 小时前更新` : `${Math.round(m / 1440)} 天前更新`; };
 const inter = (m) => m ? (m.likes || 0) + (m.comments || 0) + (m.favorites || 0) + (m.shares || 0) : 0;
 const chip = (t) => `<span class="st-chip ${esc(t.state)}"><i>${({ published: '✓', scheduled: '◷', awaiting_user: '!', filled: '!', failed: '✕', not_logged_in: '✕', running: '…', planned: '◌' })[t.state] || '○'}</i>${esc(t.stateCn)}</span>`;
 const delta = (a, b) => { if (!b) return '<span style="color:var(--t3)">前 7 天没有数据</span>'; const p = (a - b) / b * 100; return `<span class="pill ${p >= 0 ? 'up' : 'down'}">${p >= 0 ? '↑' : '↓'} ${Math.abs(p).toFixed(0)}%</span><span style="color:var(--t3)">较前 7 天 ${fmt(b)}</span>`; };
@@ -47,14 +48,60 @@ function loginLight(h) {
   return ['ok', '平台登录 正常'];
 }
 const platformSummary = (h) => loginLight(h)[1].replace(/^平台登录 /, '');
-// 顶栏：一级只留 总览 / 账号 / 素材 / 系统；视频账号相关的几页收进「账号」，在账号下才显示子页面
+// 顶栏：左侧栏账号子页面默认收起，点右侧箭头或进入子页展开；手机底栏 4+1 收进「更多」
 function navHTML(on, salesOnly) {
   const sub = [['/', '大屏', 'board'], ['/p#/groups', '分组', 'groups'], ['/p#/traffic', '流量', 'traffic'], ['/p#/bench', '对标', 'bench'], ['/p#/remake', '复刻', 'remake'], ['/p#/calendar', '日历', 'calendar'], ['/p#/convert', salesOnly ? '销售' : '转化', 'convert'], ['/p#/archive', '档案', 'archive']];
   const inAcct = sub.some(x => x[2] === on);
-  const top = [['/home', '总览', 'home'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
-  const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}" data-k="${k}" href="${u}">${t}</a>`;
-  // 账号的子页面跟在「账号」后面：电脑侧栏常显，手机只在账号里显示成一行
-  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on) + (x[2] === 'acct' ? `<div class="subnav${inAcct ? ' open' : ''}">${sub.map(y => a(y, on)).join('')}</div>` : '')).join('')}</div>`;
+  const subOpen = inAcct || !!(typeof window !== 'undefined' && window.__zjAcctOpen);
+  const top = [['/home', '总览', 'home'], ['/kanban', '看板', 'kanban'], ['/', '账号', 'acct'], ['/p#/topics', '选题', 'topics'], ['/assets', '素材', 'assets'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
+  const moreItems = [['/p#/topics', '选题', 'topics'], ['/study', '学业', 'study'], ['/p#/system', '系统', 'system']];
+  const moreOn = moreItems.some(x => x[2] === on);
+  const a = ([u, t, k], cur) => `<a class="${k === cur ? 'on' : ''}${k === 'acct' && subOpen ? ' is-acct-open' : ''}" data-k="${k}" href="${u}">${t}${k === 'acct' ? `<span role="button" tabindex="0" class="nav-caret" data-acct-toggle aria-expanded="${subOpen ? 'true' : 'false'}" title="展开或收起账号子菜单"></span>` : ''}</a>`;
+  const moreHtml = `<div class="nav-more-wrap"><button type="button" class="nav-more-btn${moreOn ? ' on' : ''}" data-zj-more-btn aria-expanded="false">更多</button><div class="zj-more-pop" role="menu">${moreItems.map(([u, t, k]) => `<a class="${k === on ? 'on' : ''}" data-k="${k}" href="${u}" role="menuitem">${t}</a>`).join('')}</div></div>`;
+  return `<div class="nav">${top.map(x => a(x, inAcct ? 'acct' : on) + (x[2] === 'acct' ? `<div class="subnav${subOpen ? ' open' : ''}">${sub.map(y => a(y, on)).join('')}</div>` : '')).join('')}${moreHtml}</div>`;
+}
+function bindNavMenus() {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !document.addEventListener || window.__zjNavBound) return;
+  window.__zjNavBound = true;
+  document.addEventListener('click', (e) => {
+    const caret = e.target.closest?.('[data-acct-toggle]');
+    if (caret) {
+      e.preventDefault();
+      e.stopPropagation();
+      const link = caret.closest('a');
+      const subnav = link?.nextElementSibling;
+      if (subnav && subnav.classList.contains('subnav')) {
+        const open = !subnav.classList.contains('open');
+        subnav.classList.toggle('open', open);
+        link.classList.toggle('is-acct-open', open);
+        caret.setAttribute('aria-expanded', open ? 'true' : 'false');
+        window.__zjAcctOpen = open;
+      }
+      return;
+    }
+    const moreBtn = e.target.closest?.('[data-zj-more-btn]');
+    if (moreBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const wrap = moreBtn.closest('.nav-more-wrap');
+      const pop = wrap?.querySelector('.zj-more-pop');
+      if (pop) {
+        const open = !pop.classList.contains('is-open');
+        pop.classList.toggle('is-open', open);
+        moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      }
+      return;
+    }
+    document.querySelectorAll?.('.zj-more-pop.is-open')?.forEach(p => {
+      p.classList.remove('is-open');
+      const b = p.closest('.nav-more-wrap')?.querySelector('[data-zj-more-btn]');
+      if (b) b.setAttribute('aria-expanded', 'false');
+    });
+  });
+}
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('DOMContentLoaded', bindNavMenus);
+  if (document.readyState && document.readyState !== 'loading') bindNavMenus();
 }
 function topbar(O, on) {
   const h = O.health, n = new Date(), [lc, lt] = loginLight(h);

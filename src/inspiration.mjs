@@ -14,8 +14,11 @@ const FETCH_MS = 300000;    // 来源：实测 85 秒的视频 30 秒内下完�
 
 function cfgOf(config) {
   const c = config.inspiration || {};
+  const api = (c.api || 'http://127.0.0.1:3300').replace(/\/$/, '');
+  const fallbackApi = String(c.fallbackApi || config.gateway?.inspirationUrl || '').replace(/\/$/, '');
   return {
-    api: (c.api || 'http://127.0.0.1:3300').replace(/\/$/, ''),
+    api,
+    fallbackApi: fallbackApi && fallbackApi !== api && /^https?:\/\//i.test(fallbackApi) ? fallbackApi : '',
     keyFile: c.keyFile || path.join(HOME, '.config/bothouse/karakeep-api.key'),
     adapter: c.douyinAdapter || path.join(HOME, '.config/watchvid/adapters/douyin.py'),
     uv: c.uv || '/opt/homebrew/bin/uv',
@@ -23,7 +26,13 @@ function cfgOf(config) {
 }
 
 async function api(c, key, p, opt = {}) {
-  const r = await fetch(c.api + '/api/v1' + p, { ...opt, headers: { authorization: 'Bearer ' + key, ...(opt.headers || {}) }, signal: AbortSignal.timeout(60000) });   // 来源：本机回环，上传几十兆视频留够时间
+  const req = (base) => fetch(base + '/api/v1' + p, { ...opt, headers: { authorization: 'Bearer ' + key, ...(opt.headers || {}) }, signal: AbortSignal.timeout(60000) });   // 来源：本机回环，上传几十兆视频留够时间
+  let r;
+  try { r = await req(c.api); }
+  catch (err) {
+    if (!c.fallbackApi) throw err;
+    r = await req(c.fallbackApi);
+  }
   if (!r.ok) throw new Error(`${p} ${r.status} ${(await r.text()).slice(0, 200)}`);
   return r.status === 204 ? null : r.json();
 }

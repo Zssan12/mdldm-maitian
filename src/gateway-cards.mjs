@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { episodes, getTasks, getMeta, setMeta } from './db.mjs';
 import { ROOT as CCBAG_ROOT, accountsTable } from './ccbag.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyDiscordAlert } from './discord.mjs';
 import { readJsonFile, colabAccountLabel } from './bridge-client.mjs';
 
 const HOME = os.homedir();
@@ -95,7 +95,7 @@ export async function loginExpiries({ profiles = ccbagProfiles(), now = Date.now
 }
 
 // 快过期推 Discord：「好 → 快过期/已过期」和「→ 续上了」各推一次，状态没变不重发（同 service-health.mjs pushHealthChanges）
-export async function pushLoginExpiry(rows, { now = Date.now(), notifyFn = notifyDiscord } = {}) {
+export async function pushLoginExpiry(rows, { now = Date.now(), notifyFn = notifyDiscordAlert } = {}) {
   const sent = [];
   for (const r of rows) {
     const key = `loginExpiryPush:${r.id}`;

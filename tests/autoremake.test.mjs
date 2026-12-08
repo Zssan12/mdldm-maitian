@@ -508,3 +508,334 @@ test('同原片多版本按项目区分不丢弃、老库 url UNIQUE 自动迁�
   assert.equal(checkDb.prepare('SELECT COUNT(*) AS c FROM autoremake_tasks WHERE url=?').get('https://v.douyin.com/mig-same/').c, 2);
   checkDb.close();
 });
+
+test('抖音口令解析、查重防呆、播报频道选择、多人分工、档位与 IP 三视图、派活播报与重试', async () => {
+  // 1) 抖音 App 分享口令提取 + 短链跳转 + 防重复识别 + 待抓取降级
+  const shareCopy = '4.61 复制打开抖音，看看【小猫跳水手舞的作品】超丝滑踩点 https://v.douyin.com/share123/ 复制此链接，打开Dou音搜索，直接观看视频！';
+  const ext = R.extractVideoInput(shareCopy);
+  assert.equal(ext.url, 'https://v.douyin.com/share123/');
+  assert.equal(ext.platform, 'douyin');
+  assert.equal(ext.titleHint, '小猫跳水手舞');
+
+  const fakeFetch = async (u) => {
+    if (String(u).includes('v.douyin.com/share123')) {
+      return { ok: false, status: 302, headers: { get: (k) => k.toLowerCase() === 'location' ? 'https://www.douyin.com/video/7711223344556677889?previous_page=app' : null } };
+    }
+    // 模拟抖音反爬页返回泛型标题，应当判成 partial/pending_fetch 而非写入假标题
+    return { ok: true, text: async () => '<html><head><title>抖音-记录美好生活</title></head></html>' };
+  };
+  const inspected = await R.inspectRemakeInput(shareCopy, { fetchFn: fakeFetch });
+  assert.equal(inspected.canonicalUrl, 'https://www.douyin.com/video/7711223344556677889');
+  assert.equal(inspected.postId, '7711223344556677889');
+  assert.equal(inspected.title, '小猫跳水手舞');
+  assert.equal(inspected.metaStatus, 'partial');
+  assert.equal(inspected.duplicates.length, 0);
+
+  // 无标题线索且抓取被拦截时，清晰标为 pending_fetch（待抓取）
+  const bareInspected = await R.inspectRemakeInput('https://v.douyin.com/share-notitle/', {
+    fetchFn: async () => { throw new Error('blocked'); },
+  });
+  assert.equal(bareInspected.metaStatus, 'pending_fetch');
+  assert.match(bareInspected.metaNote, /待抓取/);
+
+  // 2) IP 预设与缩略图读取、真实频道列表与 guildId 构造进度帖链接
+  const faceImg = path.join(dir, 'ip-face.png');
+  const turnImg = path.join(dir, 'ip-turn.png');
+  fs.writeFileSync(faceImg, TINY_PNG);
+  fs.writeFileSync(turnImg, TINY_PNG);
+  const fakeBoard = path.join(dir, 'board.jsonl');
+  fs.writeFileSync(fakeBoard, JSON.stringify({ id: 99, post: 'https://discord.com/channels/1560320195388768438/1577148579317817354/1577148579317817354' }) + '\n');
+  const cfgNow = JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8'));
+  cfgNow.gateway = { boardFile: fakeBoard };
+  cfgNow.autoremake.characterPresets = [{
+    id: 'test-greyeye',
+    name: '灰瞳白皮测试IP',
+    sourceLabel: '单测三视图',
+    face_ref: faceImg,
+    turnaround: turnImg,
+    face_anchor: '灰瞳白皮',
+    wardrobe: '黑色水手服',
+  }];
+  fs.writeFileSync(process.env.MAITIAN_CONFIG, JSON.stringify(cfgNow));
+  // 同步刷新内存 config 引用
+  const { config: liveCfg } = await import('../src/feishu.mjs');
+  liveCfg.gateway = cfgNow.gateway;
+  liveCfg.autoremake.characterPresets = cfgNow.autoremake.characterPresets;
+
+  const presets = R.listCharacterPresets(liveCfg);
+  assert.equal(presets.length, 1);
+  assert.equal(presets[0].id, 'test-greyeye');
+  assert.equal(R.characterPresetThumb('test-greyeye', liveCfg).file, faceImg);
+  assert.equal(R.characterPresetThumb('../nope', liveCfg), null);
+  assert.ok(R.knownChannelOptions(liveCfg).some(c => c.session === 'discord:1575406014088347759' && c.label === '#擦边'));
+
+  // 3) 建单落库：播报频道、负责人+协作分工、preview/final 档位、IP 三视图、改法标签+备注、记住常用设置、真实派活与退出播报
+  const cliCalls = [];
+  const mockCli = (cli, args, opts, cb) => {
+    cliCalls.push({ cli, args });
+    if (args[0] === 'send') cb(null, '已发到 #擦边（1575406014088347759）\nhttps://discord.com/channels/1560320195388768438/1575406014088347759/1577999000111222333\n', '');
+    else cb(null, 'timer_mock_create_01\n', '');
+  };
+  const sp = fakeSpawn(0, (args) => {
+    const projFile = args[args.indexOf('run') + 1];
+    const pj = JSON.parse(fs.readFileSync(projFile, 'utf8'));
+    const stFile = path.join(pj.workdir, 'artifacts', 'state.json');
+    fs.mkdirSync(path.dirname(stFile), { recursive: true });
+    fs.writeFileSync(stFile, JSON.stringify({ stages: { source: { status: 'completed' }, edit: { status: 'awaiting_human', note: '初版预览待看方向' } } }));
+  });
+
+  const created = R.createTask({
+    rawInput: shareCopy,
+    title: '小猫水手舞复刻',
+    versionLabel: 'v1 · 灰瞳测试',
+    reportChannel: '#擦边',
+    reportSession: 'discord:1575406014088347759',
+    lead: { project: 'gjiang', role: '剪辑合片', note: '先出 24fps 预览' },
+    ownerRole: '剪辑合片',
+    ownerNote: '先出 24fps 预览',
+    assignments: [
+      { project: 'gjiang', role: '剪辑合片', note: '先出 24fps 预览' },
+      { project: 'cjiang', role: '质检把关', note: '核对脸部与切点' },
+    ],
+    deliveryMode: 'preview',
+    characterPreset: 'test-greyeye',
+    changeTags: ['换人', '节奏快切'],
+    note: '去掉原片顶部字幕',
+    notifyOwner: true,
+    rememberDefaults: true,
+  }, { spawnFn: sp, execFileFn: mockCli });
+
+  await created.dispatchJob;
+  await created.job;
+
+  // 校验 spawn 参数带上 --mode preview
+  assert.ok(sp.calls[0].args.includes('--mode'));
+  assert.equal(sp.calls[0].args[sp.calls[0].args.indexOf('--mode') + 1], 'preview');
+
+  // 校验落库 project.json 与 view 字段
+  const pjSaved = JSON.parse(fs.readFileSync(created.project, 'utf8'));
+  assert.equal(pjSaved.delivery_mode, 'preview');
+  assert.equal(pjSaved.character.preset_id, 'test-greyeye');
+  assert.equal(pjSaved.character.face_ref, faceImg);
+  assert.equal(pjSaved.character.turnaround, turnImg);
+  assert.equal(pjSaved.owner.project, 'gjiang');
+  assert.equal(pjSaved.owner.role, '剪辑合片');
+  assert.equal(pjSaved.assignments.length, 2);
+  assert.equal(pjSaved.assignments[1].project, 'cjiang');
+  assert.deepEqual(pjSaved.remake_options.change_tags, ['换人', '节奏快切']);
+  assert.equal(pjSaved.report.session, 'discord:1575406014088347759');
+  assert.equal(pjSaved.report.status, 'dispatched');
+  assert.match(pjSaved.report.url, /^https:\/\/discord\.com\/channels\/1560320195388768438\/1575406014088347759/);
+
+  // 校验派活（create 时 send + timer add）和退出播报（exit 时 send）都真的触发了
+  assert.ok(cliCalls.some(c => c.args[0] === 'send' && c.args[c.args.indexOf('-s') + 1] === 'discord:1575406014088347759'));
+  assert.ok(cliCalls.some(c => c.args[0] === 'timer' && c.args[c.args.indexOf('-p') + 1] === 'gjiang' && c.args[c.args.indexOf('-s') + 1] === 'discord:1575406014088347759'));
+
+  // 校验记住上次常用配置
+  const defs = R.readRemakeDefaults();
+  assert.equal(defs.reportSession, 'discord:1575406014088347759');
+  assert.equal(defs.owner, 'gjiang');
+  assert.equal(defs.deliveryMode, 'preview');
+
+  // 校验重复粘贴同一口令时，inspectRemakeInput 能查重并给出已有任务
+  const dupCheck = await R.inspectRemakeInput(shareCopy, { fetchFn: fakeFetch });
+  assert.equal(dupCheck.duplicates.length, 1);
+  assert.equal(dupCheck.duplicates[0].id, created.id);
+
+  // 校验 tasksView 返回的完整任务视图与重试链路
+  const v = R.tasksView().tasks.find(x => x.id === created.id);
+  assert.equal(v.report.channel, '#擦边');
+  assert.equal(v.report.status, 'dispatched');
+  assert.equal(v.assignments.length, 2);
+  assert.equal(v.characterInfo.name, '灰瞳白皮测试IP');
+  assert.deepEqual(v.remakeOptions.changeTags, ['换人', '节奏快切']);
+
+  const retrySp = fakeSpawn(0);
+  const retryRes = await R.retryTask(created.id, { rerun: true, redispatch: true }, { spawnFn: retrySp, execFileFn: mockCli });
+  assert.equal(retryRes.ok, true);
+  assert.equal(retryRes.started, true);
+  assert.equal(retryRes.report.status, 'dispatched');
+});
+
+test('非黑猫三视图预设（greyeye-fair、xiaomao）与空字段预设建单到 plan.build 端到端契约', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const prevSkipChars = process.env.MAITIAN_SKIP_DEFAULT_CHARACTERS;
+  delete process.env.MAITIAN_SKIP_DEFAULT_CHARACTERS;
+  try {
+  const mockNotes = path.join(dir, 'mock-notes');
+  for (const rel of [
+    'blackcat-remake-1129/char/人物_无表情脸部特写_锁脸.png',
+    'blackcat-remake-1129/char/角色三视图_无表情_锁脸.png',
+    'greyeye-turnaround-1130/脸部特写_灰瞳白皮_锁脸.png',
+    'greyeye-turnaround-1130/三视图_灰瞳白皮_全身.png',
+    'xiaomao-turnaround-1201/小毛三视图_整图.png',
+  ]) {
+    const p = path.join(mockNotes, rel);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, TINY_PNG);
+  }
+  const diskCfg = JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8'));
+  const defaultCfg = {
+    ...diskCfg,
+    autoremake: { ...diskCfg.autoremake, notesRoot: mockNotes },
+  };
+  delete defaultCfg.autoremake.characterPresets;
+
+  const builtinPresets = R.listCharacterPresets(defaultCfg);
+  const grey = builtinPresets.find(p => p.id === 'greyeye-fair');
+  const xm = builtinPresets.find(p => p.id === 'xiaomao');
+  assert.ok(grey && grey.wardrobe.length > 0 && grey.face_anchor.length > 0, 'greyeye-fair 预设必须带完整 wardrobe 与 face_anchor');
+  assert.ok(xm && xm.wardrobe.length > 0 && xm.face_anchor.length > 0, 'xiaomao 预设必须带完整 wardrobe 与 face_anchor');
+
+  // 即使自定义预设只给图片、不写 wardrobe/face_anchor，建单也显式保留空字符串字段不缺键
+  const emptyPresetImg = path.join(dir, 'empty-preset.png');
+  fs.writeFileSync(emptyPresetImg, TINY_PNG);
+  const emptyCfg = {
+    ...diskCfg,
+    autoremake: {
+      ...diskCfg.autoremake,
+      characterPresets: [
+        { id: 'empty-fields', name: '空字段预设', face_ref: emptyPresetImg, turnaround: emptyPresetImg, face_anchor: '', wardrobe: '' },
+      ],
+    },
+  };
+  const sp = fakeSpawn(0);
+  const tEmpty = R.createTask({
+    url: 'https://v.douyin.com/preset-empty-1/',
+    characterPreset: 'empty-fields',
+    notifyOwner: false,
+  }, { spawnFn: sp, noRun: true, cfg: emptyCfg });
+  const pjEmpty = JSON.parse(fs.readFileSync(tEmpty.project, 'utf8'));
+  assert.equal(pjEmpty.character.preset_id, 'empty-fields');
+  assert.equal(pjEmpty.character.face_anchor, '');
+  assert.equal(pjEmpty.character.wardrobe, '');
+
+  const tGrey = R.createTask({
+    url: 'https://v.douyin.com/preset-grey-1/',
+    characterPreset: 'greyeye-fair',
+    notifyOwner: false,
+  }, { spawnFn: sp, noRun: true, cfg: defaultCfg });
+  const tXm = R.createTask({
+    url: 'https://v.douyin.com/preset-xm-1/',
+    characterPreset: 'xiaomao',
+    notifyOwner: false,
+  }, { spawnFn: sp, noRun: true, cfg: defaultCfg });
+  const pjGrey = JSON.parse(fs.readFileSync(tGrey.project, 'utf8'));
+  const pjXm = JSON.parse(fs.readFileSync(tXm.project, 'utf8'));
+  assert.equal(pjGrey.character.wardrobe, grey.wardrobe);
+  assert.equal(pjXm.character.face_anchor, xm.face_anchor);
+  assert.equal(pjXm.character.wardrobe, xm.wardrobe);
+
+  // 端到端串联 Python plan.build：对上述三个建单产物（greyeye-fair、xiaomao、空字段预设）均不得报 KeyError
+  const venvPy = '/Users/xinyangzhai/agents-demo/notes/remake-oss-research-1129/.venv/bin/python';
+  const pyBin = fs.existsSync(venvPy) ? venvPy : 'python3';
+  const pyCode = [
+    'import json, sys',
+    `sys.path.insert(0, ${JSON.stringify(path.resolve('pipeline'))})`,
+    'from pathlib import Path',
+    'from autoremake.core import Project, write_json',
+    'from autoremake import plan',
+    'plan.framing = lambda *a, **kw: {}',
+    'for proj_path in sys.argv[1:]:',
+    '    p = Project(Path(proj_path))',
+    '    write_json(p.a("breakdown.json"), {',
+    '        "schema": "autoremake.breakdown.v1",',
+    '        "source": {"video": "/tmp/dummy.mp4", "width": 120, "height": 216, "fps": 24.0, "duration": 0.5},',
+    '        "tone": "搞笑",',
+    '        "shots": [{"id": "s01", "start": 0.0, "end": 0.5, "dur": 0.5, "method": "cutout_composite", "has_person": True, "face_ratio": 0.8, "table": {"camera": "平视", "start_pose": "站立", "process": "点头", "end_pose": "站立", "expression": "自然", "gaze": "看镜头", "speed": "中速", "elements": "室内"}}]',
+    '    })',
+    '    out = plan.build(p)',
+    '    assert "wardrobe" in out["character"] and "face_anchor" in out["character"]',
+    '    assert out["character"]["wardrobe"]',
+    '    assert out["character"]["wardrobe"] in out["shots"]["s01"]["kf_prompt"]',
+    '    assert "：。" not in out["shots"]["s01"]["kf_prompt"]',
+  ].join('\n');
+  execFileSync(pyBin, ['-c', pyCode, tGrey.project, tXm.project, tEmpty.project], { encoding: 'utf8' });
+  } finally {
+    if (prevSkipChars === undefined) delete process.env.MAITIAN_SKIP_DEFAULT_CHARACTERS;
+    else process.env.MAITIAN_SKIP_DEFAULT_CHARACTERS = prevSkipChars;
+  }
+});
+
+test('默认复刻频道切到 #复刻（discord:1577623734288650250）：未传频道默认落 #复刻、旧缓存平滑迁移、仍支持手动切回其他频道', async () => {
+  const diskCfg = JSON.parse(fs.readFileSync(process.env.MAITIAN_CONFIG, 'utf8'));
+  const fakeBoard = path.join(dir, 'board-remake-default.jsonl');
+  fs.writeFileSync(fakeBoard, JSON.stringify({ id: 100, post: 'https://discord.com/channels/1560320195388768438/1577623734288650250/1577623734288650250' }) + '\n');
+  const remakeCfg = {
+    ...diskCfg,
+    gateway: { ...(diskCfg.gateway || {}), boardFile: fakeBoard },
+    autoremake: {
+      ...diskCfg.autoremake,
+      defaultReportSession: 'discord:1577623734288650250',
+      defaultReportChannel: '#复刻',
+      channelLabels: {
+        'discord:1577623734288650250': '#复刻',
+        'discord:1571341010225729617': '#宣传',
+        'discord:1575406014088347759': '#擦边',
+      },
+    },
+  };
+
+  // 1) 选项列表首位即 #复刻 且标记 isDefault
+  const opts = R.knownChannelOptions(remakeCfg);
+  assert.equal(opts[0].session, 'discord:1577623734288650250');
+  assert.equal(opts[0].label, '#复刻');
+  assert.equal(opts[0].isDefault, true);
+  assert.deepEqual(R.defaultRemakeTarget(remakeCfg), {
+    session: 'discord:1577623734288650250',
+    channel: '#复刻',
+    explicit: true,
+  });
+
+  // 2) 旧库记忆的 #擦边 默认值在切配置后平滑迁到 #复刻，不覆盖后续手动选择
+  const { setMeta } = await import('../src/db.mjs');
+  setMeta('remake:lastDefaults', JSON.stringify({
+    reportChannel: '#擦边',
+    reportSession: 'discord:1575406014088347759',
+    owner: 'gjiang',
+    ownerRole: '整条跟进',
+    deliveryMode: 'preview',
+  }));
+  const migratedDefs = R.readRemakeDefaults(remakeCfg);
+  assert.equal(migratedDefs.reportSession, 'discord:1577623734288650250');
+  assert.equal(migratedDefs.reportChannel, '#复刻');
+  assert.equal(migratedDefs.defaultAckSession, 'discord:1577623734288650250');
+
+  // 3) 未传频道直接建单时，默认落 #复刻 并向 #复刻 发帖和唤醒负责人（不打到 #宣传）
+  const cliCalls = [];
+  const mockCli = (cli, args, opts, cb) => {
+    cliCalls.push({ cli, args });
+    if (args[0] === 'send') cb(null, '已发到 #复刻（1577623734288650250）\nhttps://discord.com/channels/1560320195388768438/1577623734288650250/1577999000111222444\n', '');
+    else cb(null, 'timer_mock_remake_def\n', '');
+  };
+  const tDef = R.createTask({
+    url: 'https://v.douyin.com/remake-default-ch-1/',
+    title: '未传频道默认去复刻频道',
+    lead: { project: 'gjiang', role: '整条跟进' },
+    rememberDefaults: false,
+  }, { cfg: remakeCfg, noRun: true, execFileFn: mockCli });
+  await tDef.dispatchJob;
+  assert.equal(tDef.reportSession, 'discord:1577623734288650250');
+  assert.equal(tDef.reportChannel, '#复刻');
+  assert.equal(tDef.owner.session, 'discord:1577623734288650250');
+  assert.equal(tDef.owner.channel, '#复刻');
+  assert.equal(tDef.sourceChannel, '');
+  assert.ok(cliCalls.some(c => c.args[0] === 'send' && c.args[c.args.indexOf('-s') + 1] === 'discord:1577623734288650250'));
+  assert.ok(cliCalls.some(c => c.args[0] === 'timer' && c.args[c.args.indexOf('-s') + 1] === 'discord:1577623734288650250'));
+
+  // 4) 手动改选 #擦边 时保留手动切换能力，并可被后续记住
+  cliCalls.length = 0;
+  const tManual = R.createTask({
+    url: 'https://v.douyin.com/remake-manual-ch-2/',
+    title: '手动切回擦边频道',
+    reportChannel: '#擦边',
+    reportSession: 'discord:1575406014088347759',
+    lead: { project: 'gjiang', role: '整条跟进' },
+    rememberDefaults: true,
+  }, { cfg: remakeCfg, noRun: true, execFileFn: mockCli });
+  await tManual.dispatchJob;
+  assert.equal(tManual.reportSession, 'discord:1575406014088347759');
+  assert.equal(tManual.reportChannel, '#擦边');
+  assert.ok(cliCalls.some(c => c.args[0] === 'send' && c.args[c.args.indexOf('-s') + 1] === 'discord:1575406014088347759'));
+  assert.equal(R.readRemakeDefaults(remakeCfg).reportSession, 'discord:1575406014088347759');
+});

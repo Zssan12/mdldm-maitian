@@ -1,10 +1,10 @@
-// 复盘统一问群里的 Muse：固定号位、和发复盘频道里的 Muse 共用一条对话、用 Muse 机器人身份发出。
+// 复盘与每日流量总结统一问群里的 Muse：固定号位、和通知频道里的 Muse 共用一条对话、用 Muse 机器人身份发往通知频道。
 // 数字由程序算好给它，它引用的数字要能在给它的数据里找到；忙就在桥里排队，不换号位、不换模型。
 import fs from 'node:fs';
 import path from 'node:path';
 import { config } from './feishu.mjs';
 import { museBridgeUrl, museBridgeKey } from './muse-bridge.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyDiscord, discordAlertConfig } from './discord.mjs';
 
 // 来源：用户 12-01「可以 就二号位吧」；config.muse.reviewSlot 可改
 const DEFAULT_SLOT = 2;
@@ -15,6 +15,12 @@ const API_TIMEOUT_MS = 10000; // 来源：沿用 muse-bridge.mjs MUSE_BRIDGE_TIM
 export const reviewSlot = (cfg = config) => Number(cfg.muse?.reviewSlot ?? DEFAULT_SLOT);
 const museProject = (cfg) => cfg.muse?.project || 'muse'; // 来源：主桥里 Muse 机器人的项目名
 const reviewKey = (session) => `discord-muse-review-${String(session || 'none').split(':').pop()}`;
+
+function reviewDiscordConfig(cfg = config) {
+  const alertCfg = discordAlertConfig(cfg);
+  if (!alertCfg?.discord) return alertCfg;
+  return { ...alertCfg, discord: { ...alertCfg.discord, project: museProject(cfg) } };
+}
 
 async function bridge(apiPath, { body, cfg, timeout }) {
   const key = museBridgeKey();
@@ -31,7 +37,7 @@ async function bridge(apiPath, { body, cfg, timeout }) {
 
 /** 频道里 Muse 现在那条对话的编号（主桥存的 agent_session_id，外壳拿它当 session_key）。没聊过返回空。 */
 export function channelMuseSession(cfg = config) {
-  const { dataDir, session } = cfg.discord || {};
+  const { dataDir, session } = reviewDiscordConfig(cfg)?.discord || {};
   if (!dataDir || !session) return '';
   const dir = path.join(dataDir, 'sessions');
   let names = [];
@@ -49,8 +55,9 @@ export async function askReviewMuse(prompt, cfg = config) {
   const slot = reviewSlot(cfg);
   const { threads = {} } = await bridge('/v1/threads', { cfg, timeout: API_TIMEOUT_MS });
   const onSlot = (k) => !!k && !!(threads[k]?.slots?.[String(slot)] || threads[k]?.slot === slot);
+  const targetSession = reviewDiscordConfig(cfg)?.discord?.session;
   const live = channelMuseSession(cfg);
-  const key = onSlot(live) ? live : reviewKey(cfg.discord?.session);
+  const key = onSlot(live) ? live : reviewKey(targetSession);
   const fresh = !onSlot(key);
   const intro = fresh ? '[说明] 你是 Discord 群成员「Muse」，以后由你给账号做复盘。程序会把数据发到这条对话，群里的人之后也会在这里追问你。你不能改这台电脑上的文件、不能跑命令，做不到就明说。\n\n' : '';
   const j = await bridge('/v1/chat/completions', {
@@ -103,6 +110,6 @@ export function jsonOf(raw) {
   return JSON.parse(s.slice(a, b + 1));
 }
 
-/** 用 Muse 机器人的身份发到现在发复盘的频道。 */
+/** 用 Muse 机器人的身份发到通知频道（优先 alertSession / discordAlerts，未配时回落到 config.discord.session）。 */
 export const notifyAsMuse = (text, { cfg = config } = {}) =>
-  notifyDiscord(text, { cfg: cfg.discord ? { ...cfg, discord: { ...cfg.discord, project: museProject(cfg) } } : cfg });
+  notifyDiscord(text, { cfg: reviewDiscordConfig(cfg) });

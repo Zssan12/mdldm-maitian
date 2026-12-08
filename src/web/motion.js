@@ -24,6 +24,9 @@
   const STICKY_SHOW_SCROLL_Y = 76; // 来源：实测总览首屏标题栏 .gw-head 高度约70px，滚过76px后切入吸顶栏
   const RAIL_OVERFLOW_PX = 3; // 来源：消除亚像素取整误差，横向内容超出3px以上才启用滑轨箭头与渐隐
   const RAIL_DRAG_THRESHOLD_PX = 5; // 来源：常规桌面指针点击容差，水平拖动超过5px再进入拖拽滚动，避免误拦截点击
+  const HMENU_EDGE_GAP_PX = 12; // 来源：沿用移动端页面左右安全留白，防止下拉菜单贴边或裁出视口
+  const HMENU_PANEL_GAP_PX = 8; // 来源：沿用 mt.css .zj-hmenu-panel top:calc(100% + 8px) 间距
+  const HMENU_MIN_HEIGHT_PX = 160; // 来源：至少保证 2-3 个快捷导航项可滚动展示的最小可用高度
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -79,7 +82,7 @@
 
   function updateActiveHomeSection() {
     if (!homeStickyEl) return;
-    const ids = ['sec-todo', 'sec-muse', 'sec-quota', 'sec-machines', 'sec-services', 'sec-roles'];
+    const ids = ['sec-todo', 'sec-muse', 'sec-quota', 'sec-newapi', 'sec-machines', 'sec-services', 'sec-roles'];
     const offset = window.innerWidth <= 1100 ? 124 : 96; // 来源：吸顶栏高度+上下留白偏移，匹配视觉进入点
     let cur = ids[0];
     for (const id of ids) {
@@ -158,49 +161,36 @@
     const alreadyBooted = isRefresh || bootedRoutes.has(routeKey);
     // 刷新态：抑制 CSS 柱状图等既有 keyframe 重播，确保 30s/20s/60s 刷新零闪烁
     root.classList.toggle('zj-no-replay', alreadyBooted);
-
-    if (alreadyBooted || isReduced()) {
-      bootedRoutes.add(routeKey);
-      return;
-    }
-
-    const targets = root.querySelectorAll('.kpi, .panel, .gw-sec, .tl-head, .media-card, .rm-card');
-    const vh = window.innerHeight || 900;
-    const io = getRevealIO();
-    let inViewSeq = 0;
-
-    targets.forEach((el, idx) => {
-      // 不对嵌套在其他渐显卡片内部的次级面板重复叠加，保持节奏干净
-      if (el.parentElement && el.parentElement.closest('.zj-reveal')) return;
-      const key = `${routeKey}:${el.id || el.dataset.stackKey || el.dataset.id || idx}`;
-      if (revealedKeys.has(key)) return;
-      el.dataset.zjRevKey = key;
-
-      const rect = el.getBoundingClientRect();
-      el.classList.add('zj-reveal');
-      if (rect.top < vh * 1.04) {
-        const delay = Math.min(inViewSeq, STAGGER_MAX_INDEX) * STAGGER_STEP_MS;
-        inViewSeq++;
-        el.style.setProperty('--zj-d', `${delay}ms`);
-        requestAnimationFrame(() => {
-          requestAnimationFrame(() => {
-            el.classList.add('is-in');
-            revealedKeys.add(key);
-          });
-        });
-      } else {
-        // 同排卡片轻微错峰
-        const siblingIdx = el.parentElement ? Array.prototype.indexOf.call(el.parentElement.children, el) : 0;
-        const delay = Math.min(Math.max(0, siblingIdx % 4), 3) * STAGGER_STEP_MS;
-        el.style.setProperty('--zj-d', `${delay}ms`);
-        io.observe(el);
-      }
-    });
-
     bootedRoutes.add(routeKey);
   }
 
   // —— 2. 悬停菜单（Hover Menu）：支持桌面悬停延迟防抖 + 键盘/移动端点击 ——
+  function fitMenuPanel(wrap, panel) {
+    panel.style.left = '';
+    panel.style.right = '';
+    panel.style.maxHeight = '';
+    panel.style.overflowY = '';
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const wr = wrap.getBoundingClientRect();
+    const alignRight = panel.classList.contains('align-right');
+    const pw = Math.min(panel.offsetWidth || 272, Math.max(0, vw - HMENU_EDGE_GAP_PX * 2));
+    // 水平方向钳位进视口安全区，避免窄屏或换行后按钮靠左时 align-right 面板向左溢出屏幕
+    let leftInView = alignRight ? (wr.right - pw) : wr.left;
+    leftInView = Math.max(HMENU_EDGE_GAP_PX, Math.min(leftInView, vw - pw - HMENU_EDGE_GAP_PX));
+    panel.style.left = `${Math.round(leftInView - wr.left)}px`;
+    panel.style.right = 'auto';
+    // 竖向受限时（如手机短屏）留出底部固定导航栏高度并启用菜单内部滚动
+    const navEl = document.querySelector('.nav');
+    const navRect = navEl && getComputedStyle(navEl).position === 'fixed' ? navEl.getBoundingClientRect() : null;
+    const bottomReserved = navRect && navRect.height > 0 ? navRect.height + HMENU_EDGE_GAP_PX : HMENU_EDGE_GAP_PX;
+    const availH = vh - (wr.bottom + HMENU_PANEL_GAP_PX) - bottomReserved;
+    if (availH >= HMENU_MIN_HEIGHT_PX && panel.scrollHeight > availH) {
+      panel.style.maxHeight = `${Math.floor(availH)}px`;
+      panel.style.overflowY = 'auto';
+    }
+  }
+
   function initHoverMenus(scope = document) {
     scope.querySelectorAll('[data-zj-hmenu]').forEach(wrap => {
       if (wrap.dataset.zjHmBound) return;
@@ -214,9 +204,12 @@
       const setOpen = (on) => {
         clearTimeout(openTimer);
         clearTimeout(closeTimer);
+        if (on) fitMenuPanel(wrap, panel);
         wrap.classList.toggle('is-open', on);
         trigger.setAttribute('aria-expanded', on ? 'true' : 'false');
       };
+
+      if (wrap.classList.contains('is-open')) fitMenuPanel(wrap, panel);
 
       const canHover = matchMedia('(hover: hover) and (pointer: fine)').matches;
       if (canHover) {
@@ -249,6 +242,13 @@
       });
     });
   }
+
+  window.addEventListener('resize', () => {
+    document.querySelectorAll('[data-zj-hmenu].is-open').forEach(wrap => {
+      const panel = wrap.querySelector('.zj-hmenu-panel');
+      if (panel) fitMenuPanel(wrap, panel);
+    });
+  }, { passive: true });
 
   // 点击空白处或按 Esc 关闭悬停菜单
   document.addEventListener('click', (e) => {
@@ -446,6 +446,7 @@
   function buildQuickMenuHTML(meta) {
     const ext = [];
     if (meta?.bothouseUrl) ext.push({ href: '/go/bothouse', label: '打开 bothouse', sub: '管理全部 AI 对话与工作区', ext: true, badge: '常用' });
+    if (meta?.newapiUrl) ext.push({ href: meta.newapiUrl, label: '中转站后台', sub: '查看渠道、日志与盈利诊断', ext: true });
     if (meta?.inspirationUrl) ext.push({ href: meta.inspirationUrl, label: '灵感收藏箱', sub: 'Karakeep 收藏链接与素材', ext: true });
     if (meta?.nezhaUrl) ext.push({ href: meta.nezhaUrl, label: '服务器监控面板', sub: '查看节点负载、网络与流量', ext: true });
 
@@ -482,20 +483,25 @@
       ['sec-todo', '要你动手', meta.todoCount || 0],
       ['sec-muse', 'Muse', meta.museRunning || 0],
       ['sec-quota', '额度', 0],
+      ['sec-newapi', '中转站', meta.newapiAlerts || 0],
       ['sec-machines', '机器', 0],
       ['sec-services', '服务', meta.svcBad || 0],
       ['sec-roles', '角色', 0],
     ];
 
+    const isRefreshing = !!meta.refreshing;
+    const refreshIcon = '<span class="gw-refresh-ic" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></span>';
+
     homeStickyEl.innerHTML = `
       <a class="zj-sb-brand" href="#app" title="回到顶部">
         <img src="/static/zjia-logo.svg" alt="">
         <span>总览</span>
-        <i class="zj-sb-dot ${meta.todoCount > 0 || meta.svcBad > 0 ? 'warn' : 'ok'}"></i>
+        <i class="zj-sb-dot ${meta.todoCount > 0 || meta.svcBad > 0 || meta.newapiAlerts > 0 ? 'warn' : 'ok'}"></i>
       </a>
       <div class="zj-sb-nav">
-        ${sections.map(([id, label, badge]) => `<a class="zj-sb-link${activeHomeSec === id ? ' is-active' : ''}" href="#${id}">${label}${badge > 0 ? `<em class="${id === 'sec-services' ? 'bad' : ''}">${badge}</em>` : ''}</a>`).join('')}
+        ${sections.map(([id, label, badge]) => `<a class="zj-sb-link${activeHomeSec === id ? ' is-active' : ''}" href="#${id}">${label}${badge > 0 ? `<em class="${id === 'sec-services' || id === 'sec-newapi' ? 'bad' : ''}">${badge}</em>` : ''}</a>`).join('')}
       </div>
+      <button type="button" class="btn sm gw-refresh-btn zj-sb-refresh${isRefreshing ? ' is-loading' : ''}" data-home-refresh${isRefreshing ? ' disabled aria-busy="true"' : ''} title="绕过短缓存强制刷新总览与中转站数据">${refreshIcon}<span>${isRefreshing ? '刷新中…' : '刷新'}</span></button>
       <div class="zj-hmenu${wasMenuOpen ? ' is-open' : ''}" data-zj-hmenu>
         <button type="button" class="btn sm zj-hmenu-btn" data-zj-hmenu-btn aria-expanded="${wasMenuOpen ? 'true' : 'false'}">快捷入口 ▾</button>
         <div class="zj-hmenu-panel align-right">${buildQuickMenuHTML(meta)}</div>

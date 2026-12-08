@@ -1,7 +1,7 @@
 // 流量异常提醒：同龄明显偏低、突然暴涨、连续没采到数据。
 import { db, episodes, getTasks, NAMES, getMeta, setMeta } from './db.mjs';
 import { config } from './feishu.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyDiscordAlert } from './discord.mjs';
 import { targetDisplayName } from './douyin-accounts.mjs';
 
 // 来源：调研示例「播放比同类低了七成」，用户 2026-11-28 回「做」采纳该提醒方向。
@@ -172,7 +172,7 @@ export function shouldSendTrafficAlert(key, active, cfg = trafficAlertConfig(), 
   return can;
 }
 
-export async function evaluateTrafficAlerts({ now = Date.now(), notifyFn = notifyDiscord } = {}) {
+export async function evaluateTrafficAlerts({ now = Date.now(), notifyFn = notifyDiscordAlert } = {}) {
   const cfg = trafficAlertConfig();
   const result = detectTrafficAlerts(cfg, now);
   const byKey = new Map(result.incidents.map(x => [x.key, x]));

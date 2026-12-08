@@ -516,34 +516,42 @@ function museSectionHTML(muse) {
       <div class="muse-card-top">
         <span class="muse-slot">#${esc(a.slot)}</span>
         <strong title="${esc(a.name)}">${esc(a.name)}</strong>
-        <span class="muse-env">${esc(a.env === 'ccbag' ? 'CCBaga-B' : 'AliasMode')}</span>
       </div>
       <div class="muse-badges">
         ${museChip('login', a.loginState, a.loginLabel)}
         ${museChip('work', a.workState, a.workLabel)}
       </div>
-      <div class="muse-proxy" title="${esc(p.nodeName || '')} (${esc(portTitle)})">
-        <i class="muse-dot ${dotCls}"></i>
-        <span class="muse-node">${esc(p.nodeName || '未绑定节点')}</span>
-        <span class="muse-port">${portText}</span>
-      </div>
       <div class="muse-foot" title="${esc(a.error || a.note || '')}">${museQuotaText(a)}</div>
-      ${a.quota?.invite ? `<div class="muse-invite">${museInviteBtn(`Muse-${a.slot}`, a.quota.invite)}</div>` : ''}
+      <details class="muse-tech-det">
+        <summary><i class="muse-dot ${dotCls}" style="margin-right:4px"></i><span>${esc(p.nodeName || '未绑定节点')} · ${esc(a.envLabel || (a.env === 'ccbag' ? 'CCBaga-B' : 'AliasMode'))}</span></summary>
+        <div class="muse-tech-body">
+          <div class="muse-proxy" title="${esc(p.nodeName || '')} (${esc(portTitle)})">
+            <i class="muse-dot ${dotCls}"></i>
+            <span class="muse-node">${esc(p.nodeName || '未绑定节点')}</span>
+            <span class="muse-port">${portText}</span>
+          </div>
+          <div class="muse-card-main">
+            <span class="muse-env">${esc(a.envLabel || (a.env === 'ccbag' ? 'CCBaga-B' : 'AliasMode'))}</span>
+            ${a.quota?.invite ? `<div class="muse-invite">${museInviteBtn(`Muse-${a.slot}`, a.quota.invite)}</div>` : ''}
+          </div>
+        </div>
+      </details>
     </div>`;
   }).join('');
+  const totalSlots = s.total ?? muse.accounts.length ?? 5;
+  const gridCols = Math.min(6, Math.max(5, muse.accounts.length || 5));
   const poolLabel = s.bridgeUp
-    ? (s.busy ? `并发忙碌 ${fmt(s.busy)}/${fmt(s.total ?? 5)}` : s.poolMode === '5-pool' ? '5 号并发池' : '在线')
+    ? (s.busy ? `并发忙碌 ${fmt(s.busy)}/${fmt(totalSlots)}` : (s.poolMode && s.poolMode !== 'single') ? `${fmt(totalSlots)} 号并发池` : '在线')
     : '离线';
-  return `<section class="panel muse-section" id="muse-section" aria-label="Muse 5 账号状态">
+  return `<section class="panel muse-section" id="muse-section" aria-label="Muse ${fmt(totalSlots)} 账号状态">
     <div class="muse-head">
-      <h3>Muse 5 账号状态</h3>
+      <h3>Muse ${fmt(totalSlots)} 账号状态</h3>
       <div class="muse-pills">
-        <span class="muse-stat">已配 <b>${fmt(s.configured ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
-        <span class="muse-stat">可用/已登 <b>${fmt(s.readyOrLoggedIn ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
-        <span class="muse-stat">开窗 <b>${fmt(s.windowOpen ?? 0)}</b>/${fmt(s.total ?? 5)}</span>
-        <span class="muse-stat${proxyTone}">代理连通 <b>${fmt(s.proxyOk ?? 0)}</b>/${fmt(s.proxyConfigured ?? 0)}</span>
-        <span class="muse-stat${bridgeTone}">Muse 网关 <b>${poolLabel}</b></span>
-        ${s.queuedOrRunning ? `<span class="muse-stat warn">排队/运行 <b>${fmt(s.queuedOrRunning)}</b>/${fmt(s.maxQueued ?? 10)}</span>` : ''}
+        <span class="muse-stat">可用/已登 <b>${fmt(s.readyOrLoggedIn ?? 0)}</b>/${fmt(s.configured ?? totalSlots)}</span>
+        <span class="muse-stat">开窗 <b>${fmt(s.windowOpen ?? 0)}</b>/${fmt(totalSlots)}</span>
+        <span class="muse-stat${proxyTone}">代理 <b>${fmt(s.proxyOk ?? 0)}</b>/${fmt(s.proxyConfigured ?? 0)}</span>
+        <span class="muse-stat${bridgeTone}">网关 <b>${poolLabel}</b></span>
+        ${s.queuedOrRunning ? `<span class="muse-stat warn">运行/排队 <b>${fmt(s.queuedOrRunning)}</b>/${fmt(s.maxQueued ?? 10)}</span>` : ''}
       </div>
       <div class="muse-actions">
         <span class="muse-ts">${muse.updatedAt ? `更新 ${museTime(muse.updatedAt)}` : ''}</span>
@@ -551,7 +559,7 @@ function museSectionHTML(muse) {
         <a href="/p#/system#muse-accounts">详情 ›</a>
       </div>
     </div>
-    <div class="muse-grid zj-rail" data-zj-rail="board-muse">${cards}</div>
+    <div class="muse-grid zj-rail" data-zj-rail="board-muse" style="--muse-cols:${gridCols}">${cards}</div>
   </section>`;
 }
 function accessStripHTML(accessUrls) {
@@ -564,6 +572,38 @@ function accessStripHTML(accessUrls) {
   ].filter(x => x.url);
   if (!items.length) return '';
   return `<div class="panel access-bar"><strong>多设备访问</strong>${items.map(x => `<button type="button" class="access-chip" data-copy-url="${esc(x.url)}" title="点击复制">${esc(x.label)}：${esc(x.url)}</button>`).join('')}<span>${accessUrls.keyRequired ? '首次打开需带口令参数（系统页可查说明）' : ''}</span></div>`;
+}
+function heroTrafficSummaryHTML(ta) {
+  const s = ta?.summary;
+  if (!s || !s.videoCount) return '';
+  const ai = ta.ai?.latest;
+  const ret = s.retentionVideoCount > 0 ? `<div class="hero-summary-ret">
+    <span class="hero-summary-pill">2s 跳出 <b>${(s.avgBounceRate2s * 100).toFixed(1)}%</b></span>
+    <span class="hero-summary-pill">5s 完播 <b>${(s.avgCompletionRate5s * 100).toFixed(1)}%</b></span>
+    <span class="hero-summary-pill">全片完播 <b>${(s.avgCompletionRate * 100).toFixed(1)}%</b></span>
+    <span class="hero-summary-pill">均播 <b>${Number(s.avgViewSec || 0).toFixed(1)}s</b></span>
+  </div>` : '';
+  return `<div class="hero-summary">
+    <div class="hero-summary-head">
+      <div>
+        <div class="eyebrow">账号作品总览</div>
+        <h2>${fmt(s.accountCount)} 个启用账号 · ${fmt(s.videoCount)} 条在架作品</h2>
+        <div class="hero-summary-sub">当前暂无登记发布工程，已汇总矩阵账号线上实时表现</div>
+      </div>
+      <div class="btns">
+        <a class="btn pri" href="/p#/traffic">流量详情 ›</a>
+        <a class="btn" href="/p#/remake">去复刻新片 ›</a>
+      </div>
+    </div>
+    <div class="hero-summary-nums">
+      <div><span>累计播放</span><b>${kfmt(s.viewsTotal)}</b></div>
+      <div><span>总互动（赞评藏转）</span><b>${kfmt(s.interactionsTotal)}</b></div>
+      <div><span>整体互动率</span><b>${s.viewsTotal ? ((s.engagementRate || 0) * 100).toFixed(1) + '%' : '–'}</b></div>
+    </div>
+    ${ret}
+    ${ai?.headline ? `<div class="hero-summary-ai"><b>Muse 今日结论：</b>${esc(ai.headline)}${ai.suggestions?.[0]?.action ? ` · 下条建议：${esc(ai.suggestions[0].action)}` : ''}</div>` : ''}
+    <div class="hero-summary-foot"><span style="font-size:12px;color:var(--t3)">近 ${fmt(s.followersGainSpan || 7)} 天涨粉 ${sgn(s.followersGainTotal || 0)}</span><a href="/p#/groups" style="font-size:12.5px;color:var(--accent);text-decoration:none">管理矩阵分组 ›</a></div>
+  </div>`;
 }
 function render() {
   window.zjMotion?.snapshotRails($('#screen'));
@@ -614,8 +654,10 @@ function render() {
   const compSegs = fanRows.filter(x => x.raw > 0).map(x => `<i style="flex:${x.raw} 1 0;background:${pColor(x.p)}" data-tip="${esc(PN[x.p] || x.p)} ${fmt(x.raw)} · 占 ${fSum ? (x.raw / fSum * 100).toFixed(1) : 0}%"></i>`).join('');
   const compLegend = fanRows.map(x => `<span class="cl${x.raw != null ? '' : ' zero'}"><i class="dot" style="background:${pColor(x.p)}"></i>${esc(PN[x.p] || x.p)}<b>${x.raw == null ? '–' : fmt(x.raw)}</b><small>${x.raw == null ? '无记录' : fSum ? (x.raw / fSum * 100).toFixed(1) + '%' : '0.0%'}</small></span>`).join('');
   const l7 = days.slice(-7);
-  let hero = '<div class="empty">还没有登记的期数</div>';
+  let hero = '';
   if (cur) hero = heroHTML(cur, prevOf(cur));
+  else hero = heroTrafficSummaryHTML(O.trafficAnalytics);
+  const hasHero = !!hero;
   const sortRes = sortCardPlats(cardPlats, CARD_SORT);
   const sortedCardPlats = sortRes.plats;
   const fanCapText = !noHist.length
@@ -634,9 +676,10 @@ function render() {
       <div class="ft"><div><span title="${cur ? esc(cur.name) : ''}">${cur ? esc(cur.nick) : '本期'}</span><b>${on && mc ? fmt(mc.views) : tc ? esc(tc.stateCn) : '–'}</b></div><div>${prev || ref ? `<span title="${esc((prev || ref).name)}">${esc((prev || ref).nick)}</span>` : '上期'}<b>${mr ? fmt(mr.views) : '–'}${mr && mr.views >= 50 ? `<span style="display:block;font-weight:400;font-size:11.5px;color:var(--t3)">互动率 ${pct(inter(mr), mr.views, 1)}</span>` : ''}</b></div></div></div>`;
   };
   const f0 = O.feed[0];
+  const boardAcctOpen = typeof window !== 'undefined' && window.__zjAcctOpen === false ? false : true;
   $('#screen').innerHTML = `
   <div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a>
-    <div class="nav"><a data-k="home" href="/home">总览</a><a class="on" data-k="acct" href="/">账号</a><div class="subnav open"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/remake">复刻</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div><a data-k="topics" href="/p#/topics">选题</a><a data-k="assets" href="/assets">素材</a><a data-k="study" href="/study">学业</a><a data-k="system" href="/p#/system">系统</a></div>
+    <div class="nav"><a data-k="home" href="/home">总览</a><a data-k="kanban" href="/kanban">看板</a><a class="on${boardAcctOpen ? ' is-acct-open' : ''}" data-k="acct" href="/">账号<span role="button" tabindex="0" class="nav-caret" data-acct-toggle aria-expanded="${boardAcctOpen ? 'true' : 'false'}" title="展开或收起账号子菜单"></span></a><div class="subnav${boardAcctOpen ? ' open' : ''}"><a class="on" href="/">大屏</a><a href="/p#/groups">分组</a><a href="/p#/traffic">流量</a><a href="/p#/bench">对标</a><a href="/p#/remake">复刻</a><a href="/p#/calendar">日历</a><a href="/p#/convert">${O.siteSalesOnly ? '销售' : '转化'}</a><a href="/p#/archive">档案</a></div><a data-k="topics" href="/p#/topics">选题</a><a data-k="assets" href="/assets">素材</a><a data-k="study" href="/study">学业</a><a data-k="system" href="/p#/system">系统</a><div class="nav-more-wrap"><button type="button" class="nav-more-btn" data-zj-more-btn aria-expanded="false">更多</button><div class="zj-more-pop" role="menu"><a data-k="topics" href="/p#/topics" role="menuitem">选题</a><a data-k="study" href="/study" role="menuitem">学业</a><a data-k="system" href="/p#/system" role="menuitem">系统</a></div></div></div>
     <div class="lights"><span class="light ok">守护进程 运行中</span><span class="light ${h.nas ? 'ok' : 'bad'}">发布工程目录 ${h.nas ? '可读' : '读不到'}</span><span class="light ${h.chrome ? 'ok' : 'bad'}">专用浏览器 ${h.chrome ? '在线' : '没开'}</span>
       <span class="light ${lc}">${lt}</span></div>
     <div class="clock" id="clock"></div><button type="button" class="theme-btn" data-theme-toggle title="切换深浅色" aria-label="切换深浅色"></button></div>
@@ -644,8 +687,8 @@ function render() {
   ${groupSectionHTML(O.groups || [], O.accessUrls)}
   ${museSectionHTML(MUSE || O.muse)}
 
-  <div class="r1">
-    <div class="panel hero" id="hero">${hero}</div>
+  <div class="r1${hasHero ? '' : ' is-empty-hero'}">
+    <div class="panel hero" id="hero">${hero || '<div class="empty">还没有登记的期数</div>'}</div>
     <div class="panel fans"><div class="ph"><h3>粉丝</h3><span class="note">${FANP.length} 个平台合计，不含知识站</span></div>
       <div class="headline"><div class="val xl">${fmt(fansTotal)}</div><div class="g">${gp('今日', g1.length ? g1.reduce((a, b) => a + b, 0) : null)}${gp('近 7 天', g7.length ? g7.reduce((a, b) => a + b, 0) : null)}${gp('近 30 天', g30.length ? g30.reduce((a, b) => a + b, 0) : null)}</div></div>
       <div class="fans-comp"><div class="comp-bar">${compSegs || '<i></i>'}</div><div class="comp-legend">${compLegend}</div></div>
@@ -736,6 +779,35 @@ if (matchMedia('(hover:hover)').matches) {
 }
 load(); setInterval(tick, 1000); setInterval(() => { if (!document.hidden) load(); }, 60000); setInterval(() => { if (!document.hidden && O) refreshMuse(true); }, 20000);
 document.addEventListener('click', async (e) => {
+  const caret = e.target.closest && e.target.closest('[data-acct-toggle]');
+  if (caret) {
+    e.preventDefault(); e.stopPropagation();
+    const link = caret.closest('a'), sub = link?.nextElementSibling;
+    if (sub && sub.classList.contains('subnav')) {
+      const open = !sub.classList.contains('open');
+      sub.classList.toggle('open', open);
+      link.classList.toggle('is-acct-open', open);
+      caret.setAttribute('aria-expanded', open ? 'true' : 'false');
+      window.__zjAcctOpen = open;
+    }
+    return;
+  }
+  const moreBtn = e.target.closest && e.target.closest('[data-zj-more-btn]');
+  if (moreBtn) {
+    e.preventDefault(); e.stopPropagation();
+    const pop = moreBtn.closest('.nav-more-wrap')?.querySelector('.zj-more-pop');
+    if (pop) {
+      const open = !pop.classList.contains('is-open');
+      pop.classList.toggle('is-open', open);
+      moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    return;
+  }
+  document.querySelectorAll?.('.zj-more-pop.is-open').forEach(p => {
+    p.classList.remove('is-open');
+    const b = p.closest('.nav-more-wrap')?.querySelector('[data-zj-more-btn]');
+    if (b) b.setAttribute('aria-expanded', 'false');
+  });
   const mr = e.target.closest && e.target.closest('[data-muse-refresh]');
   if (mr) { await refreshMuse(false); return; }
   const gf = e.target.closest && e.target.closest('[data-group-filter]');

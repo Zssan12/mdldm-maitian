@@ -57,6 +57,28 @@ export function bridgeConfigOf(config = {}, { homeDir = HOME } = {}) {
       user: (g.win || {}).user || 'zxy',
       name: (g.win || {}).name || 'Win3060 笔记本',
     }, // 来源：wiki win3060-laptop（Tailscale IP、SSH 用户 zxy）
+    macbook: g.macbook === false ? null : {
+      host: (g.macbook || {}).host || 'macbook',
+      name: (g.macbook || {}).name || 'MacBook Pro',
+    }, // 来源：wiki win3060-laptop 2026-11-29（本机 ~/.ssh/config 别名 macbook 登 MacBook Pro）
+    auMac: g.auMac && typeof g.auMac === 'object' ? {
+      host: g.auMac.host || '100.112.15.49',
+      user: g.auMac.user || 'au-admin',
+      key: g.auMac.key || '',
+      name: g.auMac.name || '澳洲 Mac mini',
+      remoteLabel: g.auMac.remoteLabel || '澳洲出口 · Tailscale',
+    } : null,
+    servers: Array.isArray(g.servers) ? g.servers.filter(s => s && s.host).map(s => ({
+      name: s.name || s.host,
+      host: s.host,
+      user: s.user || '',
+      port: s.port || '',
+      key: s.key || '',
+      country: s.country || '',
+      order: Number.isFinite(+s.order) ? +s.order : 0,
+      nezhaName: s.nezhaName || '',
+    })) : [],
+    retiredServers: Array.isArray(g.retiredServers) ? g.retiredServers.map(String) : [],
     colabHomes: Array.isArray(g.colabHomes) ? g.colabHomes : discoverColabHomes(homeDir),
     sharedAccounts: Array.isArray(g.sharedAccounts) ? g.sharedAccounts : [], // 和别人共用的号，如 colab:acct3、flow:<gflow 配置名>
     boardFile: g.boardFile || path.join(bridgeHome, 'team', 'board.jsonl'), // 桥的任务板（BOARD_DIR）

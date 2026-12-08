@@ -1,7 +1,7 @@
 // MuseBridge、Breeze 配音网关代理与 z家 总览网关路由
 import { config } from './feishu.mjs';
 import { collectMuseAccountsStatus } from './muse-status.mjs';
-import { gatewayData, bothouseJump } from './gateway.mjs';
+import { gatewayData, gatewayProfitData, bothouseJump } from './gateway.mjs';
 import { proxyMuseBridge } from './muse-bridge.mjs';
 import { send, readJson, requireMethod, requireJsonContentType } from './http-utils.mjs';
 import { platformList } from './web-views.mjs';
@@ -110,7 +110,17 @@ export async function handleMediaRoutes(req, res, u) {
   }
 
   if (u.pathname === '/api/gateway') {
-    send(res, 200, await gatewayData(config, { platforms: platformList() }));
+    if (!requireMethod(req, res, 'GET')) return true;
+    const refresh = u.searchParams.get('refresh') === '1' || u.searchParams.get('refresh') === 'true';
+    send(res, 200, await gatewayData(config, { platforms: platformList(), refresh }));
+    return true;
+  }
+
+  if (u.pathname === '/api/newapi/profit') {
+    if (!requireMethod(req, res, 'GET')) return true;
+    const win = u.searchParams.get('window') === '24h' ? '24h' : 'today';
+    const refresh = u.searchParams.get('refresh') === '1' || u.searchParams.get('refresh') === 'true';
+    send(res, 200, await gatewayProfitData(config, { window: win, refresh }));
     return true;
   }
 

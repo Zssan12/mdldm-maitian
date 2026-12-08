@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { db } from './db.mjs';
 import { config } from './feishu.mjs';
-import { notifyDiscord } from './discord.mjs';
+import { notifyDiscordAlert } from './discord.mjs';
 import { accountTargets } from './account-targets.mjs';
 import { trafficAlertConfig } from './traffic-alerts.mjs';
 
@@ -238,7 +238,7 @@ let running = null;
 export const benchmarkRunning = () => !!running;
 // 页面上刚加的号：等手上这一轮跑完再单独查它，不用等下一轮
 export async function checkSoon(ids) { if (running) await running.catch(() => {}); return checkAccounts(ids); }
-export function checkAccounts(ids = null, { notify = notifyDiscord, fetchers = FETCH } = {}) {
+export function checkAccounts(ids = null, { notify = notifyDiscordAlert, fetchers = FETCH } = {}) {
   if (running) return running;
   running = (async () => {
     const accs = db.prepare('SELECT * FROM bench_accounts ORDER BY id').all().filter(a => !ids || ids.includes(a.id));

@@ -9,7 +9,7 @@ const ROOT_DIR = path.resolve(SRC_DIR, '..');
 const DEFAULT_SOURCE_DIR = '/Users/xinyangzhai/agents-demo/.work/cuhksz-study';
 const ALLOWED_MATERIAL_EXTS = new Set(['.pdf', '.ppt', '.pptx', '.doc', '.docx', '.xls', '.xlsx', '.txt', '.md', '.zip', '.ipynb']);
 const IGNORE_MATERIAL_NAMES = new Set(['summary.md', 'readme.md', 'inspect_result.json', 'bb_structure.json', 'bb_full.json']);
-const MATERIAL_PREVIEW_LIMIT = 40000; // 来源：支持完整展示中文学习笔记 Markdown，避免 4000 字截断
+const MATERIAL_PREVIEW_LIMIT = 100000; // 来源：实测 CSC5036 期末笔记已达 41683 字，放宽到 100000 字避免长课程笔记被截断
 const EXAM_SNIPPET_LIMIT = 600; // 来源：参考 AGENTS.md 网页卡片摘要截断控制在 600 字符内以免撑破布局
 const DEFAULT_TERM_YEAR = 2026; // 来源：bb_structure.json 2026-27 Term 1 课程年份
 const STALE_OVERDUE_DAYS = 90; // 来源：#1769 实测 CSC5010 存在逾期 198-276 天的旧学期模板项，以 90 天作为跨学期阈值
@@ -245,6 +245,7 @@ function ensureCourse(map, code, defaults = {}) {
       totalGrade: '',
       menuLinks: [],
       exam: {
+        hasExam: true,
         status: 'pending_sync',
         time: '',
         startAt: '',
@@ -368,17 +369,36 @@ function mergeStructuredCourse(course, raw) {
   if (raw.blackboardUrl) course.blackboardUrl = String(raw.blackboardUrl);
   if (raw.exam && typeof raw.exam === 'object') {
     const e = raw.exam;
+    if (typeof e.hasExam === 'boolean') course.exam.hasExam = e.hasExam;
     if (e.status) course.exam.status = e.status;
     else if (e.time || e.scope || e.location) course.exam.status = 'published';
+    if (e.hasExam === false || e.status === 'no_exam') {
+      course.exam.hasExam = false;
+      course.exam.status = 'no_exam';
+      course.exam.startAt = '';
+      course.exam.location = '';
+      course.exam.highlights = [];
+      course.exam.focus = '';
+    }
     for (const k of ['time', 'startAt', 'location', 'format', 'scope', 'focus', 'note']) {
-      if (e[k]) course.exam[k] = String(e[k]);
+      if (e[k] != null && e[k] !== '') course.exam[k] = String(e[k]);
     }
     if (Array.isArray(e.highlights) && e.highlights.length) {
       course.exam.highlights = e.highlights.map((h) => String(h));
     }
   }
   const nb = raw.notebook || raw.notebooklm;
-  if (nb && typeof nb === 'object') {
+  if (course.exam?.hasExam === false || course.exam?.status === 'no_exam' || nb?.status === 'not_needed') {
+    course.notebook = {
+      status: 'not_needed',
+      name: '',
+      url: '',
+      sourceCount: 0,
+      noteTitle: '',
+      noteContent: '',
+      noteFile: '',
+    };
+  } else if (nb && typeof nb === 'object') {
     if (nb.url) {
       course.notebook.url = String(nb.url);
       course.notebook.status = 'ready';
@@ -483,8 +503,10 @@ function parseSummaryMarkdown(mdText, courseMap, upsertAssignment) {
         const examScope = vals.find(([k]) => /考试范围|重点/i.test(k))?.[1];
         const examLoc = vals.find(([k]) => /地点|venue|location/i.test(k))?.[1];
         if (examTime || examScope || examLoc) {
-          const unpublished = /暂未公布|未公布|暂无/.test(`${examTime || ''} ${examScope || ''}`);
-          course.exam.status = unpublished ? 'unpublished' : 'published';
+          const unpublished = /暂未公布|未公布|暂无|待公布|待定/.test(examTime || '') || (!examTime && /暂未公布|未公布|暂无/.test(examScope || ''));
+          if (course.exam.status !== 'published' || !unpublished) {
+            course.exam.status = unpublished ? 'unpublished' : 'published';
+          }
           if (examTime) course.exam.time = examTime;
           if (examLoc) course.exam.location = examLoc;
           if (examScope) course.exam.scope = examScope;
@@ -995,8 +1017,10 @@ export function buildStudySummary(data, nowMs = Date.now()) {
       else if (dueMs >= nowMs && dueMs - nowMs <= soonWindowMs && unfinished) dueSoon += 1;
     }
   }
+  const examCourses = courses.filter((c) => c.exam?.hasExam !== false && c.exam?.status !== 'no_exam');
   return {
     coursesTotal: courses.length,
+    examCoursesTotal: examCourses.length,
     assignmentsTotal: activeAssignments.length,
     allAssignmentsTotal: allAssignments.length,
     archivedCount,
@@ -1005,9 +1029,10 @@ export function buildStudySummary(data, nowMs = Date.now()) {
     unsubmittedCount: unsubmitted,
     overdueCount: overdue,
     dueSoonCount: dueSoon,
-    examsPublishedCount: courses.filter((c) => c.exam?.status === 'published').length,
-    notebooksReadyCount: courses.filter((c) => c.notebook?.url || c.notebook?.noteContent).length,
+    examsPublishedCount: examCourses.filter((c) => c.exam?.status === 'published').length,
+    notebooksReadyCount: examCourses.filter((c) => c.notebook?.url || c.notebook?.noteContent).length,
     materialsTotal: courses.reduce((s, c) => s + (c.materials?.length || 0), 0),
+    examMaterialsTotal: examCourses.reduce((s, c) => s + (c.materials?.length || 0), 0),
   };
 }
 

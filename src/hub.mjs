@@ -798,6 +798,11 @@ async function daemon() {
     const { bridgeConfigOf } = await import('./bridge-client.mjs');
     const spendTick = () => { const c = bridgeConfigOf(config); return monthStartTick(c.colabHomes, { shared: c.sharedAccounts }).catch(e => console.error('换月记余额出错：' + e.message)); };
     setInterval(spendTick, 5 * 60000).unref();   // 来源：沿用守护主循环每轮 5 分钟
+    // 中转站上游钱包余额与欠费关键词预警：每 5 分钟并发只读刷新并按迟滞防抖推 Discord
+    const { checkAndPushNewapiAlerts } = await import('./newapi-alerts.mjs');
+    const newapiAlertTick = () => checkAndPushNewapiAlerts(config).catch(e => console.error('中转站上游钱包预警出错：' + e.message));
+    setInterval(newapiAlertTick, 5 * 60000).unref();   // 来源：#1761 摸排方案建议每 5–10 分钟轮询，与服务健康检查同频
+    setTimeout(newapiAlertTick, 30000).unref();   // 启动 30 秒后首轮核查，避开启动期并发尖峰
   }
   // 灵感收藏箱：抖音收藏补存视频本体，单独定时器，下载慢也不拖主循环
   if (!process.env.HUB_NO_INSPIRATION) {

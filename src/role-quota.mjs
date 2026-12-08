@@ -249,7 +249,7 @@ class VTGrid:
                 if i + 1 >= n: break
                 nx = s[i + 1]
                 if nx == "[":
-                    m = re.match(r"\x1b\[([0-9;?]*?)([A-Za-z@\x60])", s[i:])
+                    m = re.match(r"\x1b\[([0-9;?<>]*?)([A-Za-z@\x60])", s[i:])
                     if not m:
                         if n - i > 32: i += 1; continue
                         break
@@ -280,6 +280,8 @@ class VTGrid:
             self.lines[self.r][self.c] = ch
         self.c += 1
     def _csi(self, params, final):
+        if params.startswith((">", "<")):
+            return
         p = params.lstrip("?")
         def pint(d=1):
             try:
@@ -321,7 +323,8 @@ proc = subprocess.Popen(
 os.close(slave)
 vt = VTGrid()
 sent_wake = sent_usage = sent_retry = False
-usage_at = 0.0
+trust_seen_at = trust_down_at = trust_confirm_at = usage_at = 0.0
+trust_downs = 0
 t0 = time.time()
 try:
     while time.time() - t0 < 16:
@@ -333,10 +336,31 @@ try:
                 vt.write(chunk)
             except OSError: break
         txt = vt.text()
-        if "trust this folder" in txt.lower() and not sent_wake:
-            sent_wake = True
-            os.write(master, b"\r")
-        elif not sent_wake and re.search(r"^[>❯]\s*$", txt, re.M):
+        low = txt.lower()
+        if "choose the text style" in low or "select login method" in low or "not logged in" in low:
+            time.sleep(0.45)
+            while select.select([master], [], [], 0.05)[0]:
+                vt.write(os.read(master, 4096))
+            break
+        if "rate limited" in low:
+            time.sleep(0.45)
+            while select.select([master], [], [], 0.05)[0]:
+                vt.write(os.read(master, 4096))
+            break
+        if ("trust this folder" in low or "quick safety check" in low) and "yes, i trust this folder" in low and "enter to confirm" in low:
+            now_t = time.time()
+            if trust_seen_at == 0.0:
+                trust_seen_at = now_t
+            yes_selected = bool(re.search(r"^[>❯]\s*Yes,\s*I\s+trust\s+this\s+folder", txt, re.M | re.I))
+            if yes_selected and trust_confirm_at == 0.0 and now_t - trust_seen_at >= 0.3:
+                trust_confirm_at = now_t
+                os.write(master, b"\r")
+            elif not yes_selected and trust_downs < 2 and now_t - trust_seen_at >= 0.3 and now_t - trust_down_at >= 0.35:
+                trust_down_at = now_t
+                trust_downs += 1
+                os.write(master, b"\x1b[B")
+            continue
+        if not sent_wake and re.search(r"^[>❯]\s*$", txt, re.M):
             sent_wake = True
             os.write(master, b"\r")
         elif sent_wake and not sent_usage and time.time() - t0 > 1.2:
@@ -446,8 +470,22 @@ export function parseClaudeUsageText(screenText, now = Date.now()) {
   const text = String(screenText || '').trim();
   if (!text) return null;
   const low = text.toLowerCase();
-  if (low.includes('auth login') || low.includes('not logged in') || low.includes('sign in')) {
+  if (low.includes('choose the text style')) {
+    throw new Error('Claude Code 未完成初始化引导（需先选择样式或登录）');
+  }
+  if (low.includes("didn't start because this folder isn't trusted")) {
+    throw new Error('Claude Code 探测目录未获信任');
+  }
+  if (low.includes('auth login') || low.includes('not logged in') || low.includes('sign in') || low.includes('select login method')) {
     throw new Error('Claude Code 未登录');
+  }
+  const rlMatch = text.match(/usage page is rate limited(?:\s+until\s+([^.\n]+))?/i);
+  if (rlMatch) {
+    const untilRaw = (rlMatch[1] || '').trim();
+    const err = new Error(untilRaw ? `Claude /usage 被限流（预计 ${untilRaw} 恢复）` : 'Claude /usage 被限流');
+    const resetAtMs = untilRaw ? parseClaudeResetTime(untilRaw, now) : 0;
+    if (resetAtMs > now) err.retryAt = Math.min(resetAtMs, now + ROLE_QUOTA_MAX_AGE_MS);
+    throw err;
   }
   if (low.includes('/usage') && (low.includes('not available') || low.includes('not supported'))) {
     throw new Error('当前账号不支持 /usage');
@@ -633,6 +671,7 @@ function loadEntry(name, store) {
     windows: Array.isArray(saved?.windows) ? saved.windows : [],
     okAt: Number(saved?.okAt) || 0,
     attemptAt: Number(saved?.attemptAt) || 0,
+    retryAt: Number(saved?.retryAt) || 0,
     failStreak: Number(saved?.failStreak) || 0,
     lastError: String(saved?.lastError || ''),
     supported: saved?.supported !== false,
@@ -645,7 +684,7 @@ function saveEntry(name, ent, store) {
   MEM.set(name, ent);
   try {
     store.set(`roleQuota:${name}`, JSON.stringify({
-      windows: ent.windows, okAt: ent.okAt, attemptAt: ent.attemptAt,
+      windows: ent.windows, okAt: ent.okAt, attemptAt: ent.attemptAt, retryAt: ent.retryAt || 0,
       failStreak: ent.failStreak, lastError: ent.lastError, supported: ent.supported,
     }));
   } catch {}
@@ -779,7 +818,7 @@ export async function resolveRoleQuotas(roleList, {
       continue;
     }
 
-    const retryDue = ent.attemptAt === 0 || (now - ent.attemptAt >= ROLE_QUOTA_RETRY_MS);
+    const retryDue = (ent.attemptAt === 0 || (now - ent.attemptAt >= ROLE_QUOTA_RETRY_MS)) && (!ent.retryAt || now >= ent.retryAt);
     const stale = ent.okAt === 0 || (now - ent.okAt >= ROLE_QUOTA_STALE_MS);
     const isCold = ent.okAt === 0 && ent.attemptAt === 0;
 
@@ -789,6 +828,7 @@ export async function resolveRoleQuotas(roleList, {
           const cur = loadEntry(r.name, store);
           const doneAt = getNow();
           cur.attemptAt = doneAt;
+          cur.retryAt = 0;
           if (res && res.supported === false) {
             cur.supported = false;
             cur.failStreak = 0;
@@ -808,7 +848,9 @@ export async function resolveRoleQuotas(roleList, {
         })
         .catch((err) => {
           const cur = loadEntry(r.name, store);
-          cur.attemptAt = getNow();
+          const errAt = getNow();
+          cur.attemptAt = errAt;
+          cur.retryAt = Number(err?.retryAt) > errAt ? Number(err.retryAt) : 0;
           cur.supported = true;
           cur.failStreak += 1;
           cur.lastError = String(err?.message || err || '查询失败').slice(0, 120);

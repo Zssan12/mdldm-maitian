@@ -5,10 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-// 来源：用户原话「先搞5个号吧」「5个号状态能不能显示出来」
+// 来源：用户原话「先搞5个号吧」「5个号状态能不能显示出来」（默认最小槽位数，实际按清单/桥返回动态扩展）
 export const MUSE_ACCOUNT_COUNT = 5;
+// 来源：实测单机槽位号上限防御值（避免把端口号如 17906 误当号位）
+const MAX_MUSE_SLOT = 99;
 const TCP_PROBE_TIMEOUT_MS = 600;
-const HTTP_PROBE_TIMEOUT_MS = 1000;
+// 来源：实测本机经 Tailscale SSH 隧道请求 Oracle MuseBridge /health 往返约 1124–1526ms，放宽至 4000ms
+const HTTP_PROBE_TIMEOUT_MS = 4000;
 
 function isPidAliveDefault(pid) {
   const n = Number(pid);
@@ -58,11 +61,19 @@ async function fetchJsonDefault(url, timeoutMs = HTTP_PROBE_TIMEOUT_MS) {
   }
 }
 
-function parseSlotNumber(val) {
-  if (typeof val === 'number' && Number.isInteger(val) && val >= 1 && val <= MUSE_ACCOUNT_COUNT) return val;
+function parseSlotNumber(val, maxSlot = MAX_MUSE_SLOT) {
+  if (typeof val === 'number' && Number.isInteger(val) && val >= 1 && val <= maxSlot) return val;
   if (typeof val === 'string') {
-    const m = val.match(/(?:^|[^\d])([1-5])(?:[^\d]|$)/);
-    if (m) return Number(m[1]);
+    const named = val.match(/(?:muse[\s_-]*|#)(\d+)/i);
+    if (named) {
+      const n = Number(named[1]);
+      if (Number.isInteger(n) && n >= 1 && n <= maxSlot) return n;
+    }
+    const m = val.match(/(?:^|[^\d])([1-9]\d*)(?:[^\d]|$)/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isInteger(n) && n >= 1 && n <= maxSlot) return n;
+    }
   }
   return null;
 }
@@ -373,7 +384,7 @@ function formatEpoch(val) {
   return n < 1e12 ? n * 1000 : n;
 }
 
-function matchAliasmodeProfiles(manifestEntries, dbProfiles) {
+function matchAliasmodeProfiles(manifestEntries, dbProfiles, slotCount = MUSE_ACCOUNT_COUNT) {
   const usedIds = new Set();
   const bySlot = new Map();
 
@@ -388,10 +399,10 @@ function matchAliasmodeProfiles(manifestEntries, dbProfiles) {
       prof = dbProfiles.find(p => !usedIds.has(p.id) && String(p.name || '').trim().toLowerCase() === targetName) || null;
     }
     if (!prof && entry.slot) {
-      prof = dbProfiles.find(p => !usedIds.has(p.id) && parseSlotNumber(p.name) === entry.slot) || null;
+      prof = dbProfiles.find(p => !usedIds.has(p.id) && parseSlotNumber(p.name, slotCount) === entry.slot) || null;
     }
     if (prof) usedIds.add(prof.id);
-    const slot = entry.slot && entry.slot >= 2 && entry.slot <= MUSE_ACCOUNT_COUNT ? entry.slot : null;
+    const slot = entry.slot && entry.slot >= 2 && entry.slot <= slotCount ? entry.slot : null;
     if (slot && !bySlot.has(slot)) bySlot.set(slot, { manifest: entry, profile: prof });
   }
 
@@ -401,15 +412,15 @@ function matchAliasmodeProfiles(manifestEntries, dbProfiles) {
   const pool = museNamed.length ? museNamed : remaining;
 
   for (const prof of pool) {
-    const hinted = parseSlotNumber(prof.name);
-    if (hinted && hinted >= 2 && hinted <= MUSE_ACCOUNT_COUNT && !bySlot.has(hinted)) {
+    const hinted = parseSlotNumber(prof.name, slotCount);
+    if (hinted && hinted >= 2 && hinted <= slotCount && !bySlot.has(hinted)) {
       bySlot.set(hinted, { manifest: null, profile: prof });
       usedIds.add(prof.id);
     }
   }
   for (const prof of pool) {
     if (usedIds.has(prof.id)) continue;
-    for (let slot = 2; slot <= MUSE_ACCOUNT_COUNT; slot++) {
+    for (let slot = 2; slot <= slotCount; slot++) {
       if (!bySlot.has(slot)) {
         bySlot.set(slot, { manifest: null, profile: prof });
         usedIds.add(prof.id);
@@ -462,11 +473,30 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
   const bridgeData = bridgeRes.ok && bridgeRes.data && typeof bridgeRes.data === 'object' ? bridgeRes.data : null;
   const bridgeUp = !!(bridgeData && bridgeData.ok);
+  let slotCount = MUSE_ACCOUNT_COUNT;
+  for (const a of manifest.accounts) {
+    if (Number.isInteger(a?.slot) && a.slot > slotCount && a.slot <= MAX_MUSE_SLOT) slotCount = a.slot;
+  }
+  if (Array.isArray(bridgeData?.slots)) {
+    for (const bs of bridgeData.slots) {
+      const sNum = Number(bs?.slot);
+      if (Number.isInteger(sNum) && sNum > slotCount && sNum <= MAX_MUSE_SLOT) slotCount = sNum;
+    }
+  }
+  const poolTotal = Number(bridgeData?.pool?.total_slots);
+  if (Number.isInteger(poolTotal) && poolTotal > slotCount && poolTotal <= MAX_MUSE_SLOT) slotCount = poolTotal;
+  for (const p of aliasStore.profiles) {
+    if (/muse/i.test(String(p?.name || ''))) {
+      const sNum = parseSlotNumber(p.name, MAX_MUSE_SLOT);
+      if (sNum && sNum > slotCount) slotCount = sNum;
+    }
+  }
+
   const bridgeBySlot = new Map();
   if (Array.isArray(bridgeData?.slots)) {
     for (const bs of bridgeData.slots) {
       const sNum = Number(bs?.slot);
-      if (Number.isInteger(sNum) && sNum >= 1 && sNum <= MUSE_ACCOUNT_COUNT) {
+      if (Number.isInteger(sNum) && sNum >= 1 && sNum <= slotCount) {
         bridgeBySlot.set(sNum, bs);
       }
     }
@@ -483,9 +513,9 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     nodeName: slot1Manifest?.proxy?.nodeName || 'CCBaga-B 默认节点',
   };
 
-  const matched2to5 = matchAliasmodeProfiles(manifest.accounts, aliasStore.profiles);
+  const matchedAlias = matchAliasmodeProfiles(manifest.accounts, aliasStore.profiles, slotCount);
 
-  // Deduplicate proxy host:port probes so all 5 slots check fast in parallel
+  // Deduplicate proxy host:port probes so all slots check fast in parallel
   const proxyTargets = new Map();
   const addProxyTarget = (p) => {
     if (p?.port) proxyTargets.set(`${p.host || '127.0.0.1'}:${p.port}`, { host: p.host || '127.0.0.1', port: p.port });
@@ -493,8 +523,8 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
   addProxyTarget(slot1Proxy);
 
   const rawSlots = [];
-  for (let slot = 2; slot <= MUSE_ACCOUNT_COUNT; slot++) {
-    const hit = matched2to5.get(slot) || { manifest: null, profile: null };
+  for (let slot = 2; slot <= slotCount; slot++) {
+    const hit = matchedAlias.get(slot) || { manifest: null, profile: null };
     const m = hit.manifest;
     const prof = hit.profile;
     const proxy = {
@@ -534,9 +564,100 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     return lastTask.errorMessage;
   };
 
-  // Assemble Slot 1 (CCBaga-B + MuseBridge)
+  const buildRemoteOracleSlot = ({
+    slot,
+    m,
+    bSlot,
+    proxy,
+    slotLastTask,
+    slotQuota,
+    slotHealth,
+    bridgeUp,
+    threadsCount = null,
+    queuedOrRunning = 0,
+    maxQueued = null,
+  }) => {
+    const windowState = bSlot.window_open ? 'open' : 'standby';
+    const windowLabel = bSlot.window_open ? '运行中 (Oracle)' : '待机 (Oracle)';
+    let workState = bSlot.window_open ? 'idle' : 'standby';
+    let workLabel = bSlot.window_open ? '空闲 (Oracle)' : '待机';
+    let loginState = 'pending_login';
+    let loginLabel = '待检查';
+    if (slotHealth === 'healthy') {
+      loginState = (bSlot.quota || bSlot.window_open || (bSlot.completed_tasks ?? 0) > 0) ? 'ok' : 'session_present';
+      loginLabel = bSlot.window_open ? '已登录 (Oracle)' : '已登录 (待机)';
+    }
+    if (slotHealth === 'face_verify') {
+      loginState = 'not_logged_in';
+      loginLabel = '卡在人脸验证';
+    } else if (slotHealth === 'auth_expired') {
+      loginState = 'not_logged_in';
+      loginLabel = '登录失效 (已隔离)';
+    } else if (slotQuota && loginState === 'session_present') {
+      loginState = 'ok';
+      loginLabel = '已登录 (待机)';
+    }
+    const slotBusy = !!bSlot?.busy;
+    const slotActiveProgress = bSlot?.active_task_progress ?? null;
+    if (slotBusy) {
+      workState = 'busy';
+      workLabel = slotActiveProgress != null ? `忙碌中 ${slotActiveProgress}%` : '忙碌中';
+    } else if (slotHealth === 'cooldown' || slotHealth === 'quota_exhausted') {
+      workState = 'cooldown';
+      workLabel = slotHealth === 'quota_exhausted' ? '额度受限 (隔离)' : '冷却中';
+    }
+    const slotError = (slotHealth !== 'healthy' && bSlot?.isolation_reason)
+      ? bSlot.isolation_reason
+      : slotLastTaskError(slotLastTask, bSlot, slotQuota, slotHealth);
+    return {
+      slot,
+      id: m?.id || bSlot?.id || `muse-${slot}`,
+      name: m?.name || bSlot?.name || `Muse-${slot}`,
+      env: 'oracle',
+      envLabel: 'Oracle · Chromium',
+      configured: true,
+      profileId: bSlot?.profile_id || m?.profileId || '',
+      windowState,
+      windowLabel,
+      debugPort: bSlot?.debug_port ?? null,
+      loginState,
+      loginLabel,
+      workState,
+      workLabel,
+      proxy: {
+        ...proxy,
+        host: 'oracle-mihomo',
+        port: bSlot?.proxy_port ?? proxy.port,
+        type: 'HTTP',
+        nodeName: bSlot?.proxy_node || proxy.nodeName,
+        reachable: bridgeUp && slotHealth !== 'offline',
+        latencyMs: null,
+        error: bridgeUp ? '' : 'Oracle 网关离线',
+      },
+      quota: slotQuota,
+      threadsCount,
+      activeTaskId: bSlot?.active_task_id || null,
+      activeTaskProgress: slotActiveProgress,
+      queuedOrRunning,
+      maxQueued,
+      lastTask: slotLastTask,
+      health: slotHealth,
+      isolationReason: bSlot?.isolation_reason || '',
+      totalTasks: bSlot?.total_tasks ?? 0,
+      completedTasks: bSlot?.completed_tasks ?? 0,
+      failedTasks: bSlot?.failed_tasks ?? 0,
+      onVirtualScreen: bSlot?.on_virtual_screen ?? null,
+      lastOpenAt: null,
+      verifiedExitIp: m?.verifiedExitIp || '',
+      error: slotError,
+      note: m?.note || '',
+    };
+  };
+
+  // Assemble Slot 1 (Oracle linux_chromium when migrated, else CCBaga-B + MuseBridge)
   const s1Tcp = probeResultOf(slot1Proxy);
   const s1Bridge = bridgeBySlot.get(1) || null;
+  const s1IsRemoteLinux = s1Bridge?.env_type === 'linux_chromium';
   const s1LastTask = tasksSummary.lastTaskBySlot.get(1) || (s1Bridge?.last_task_id ? {
     id: s1Bridge.last_task_id,
     object: '',
@@ -546,94 +667,116 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     createdAt: s1Bridge.last_finished_at || null,
     errorCode: '',
     errorMessage: '',
-  } : tasksSummary.lastTask);
-  const s1Health = s1Bridge?.health || '';
+  } : (s1IsRemoteLinux ? null : tasksSummary.lastTask));
+  const s1Health = s1Bridge?.health || (s1IsRemoteLinux ? 'healthy' : '');
   const authExpired = s1Health === 'auth_expired' || (s1LastTask?.status === 'failed' && s1LastTask?.errorCode === 'auth_expired');
-  const s1Quota = normalizeQuota(s1Bridge?.quota ?? bridgeData?.quota);
+  const hasBridgeSlots = Array.isArray(bridgeData?.slots);
+  const s1Quota = normalizeQuota(s1Bridge?.quota ?? (hasBridgeSlots ? null : bridgeData?.quota));
   const s1Busy = s1Bridge
     ? !!s1Bridge.busy
-    : !!(bridgeData?.busy || Number(bridgeData?.queued_or_running || 0) > 0);
-  const s1ActiveTaskId = s1Bridge ? (s1Bridge.active_task_id || null) : (bridgeData?.active_task_id || null);
+    : (hasBridgeSlots ? false : !!(bridgeData?.busy || Number(bridgeData?.queued_or_running || 0) > 0));
+  const s1ActiveTaskId = s1Bridge ? (s1Bridge.active_task_id || null) : (hasBridgeSlots ? null : (bridgeData?.active_task_id || null));
   const s1ActiveProgress = s1Bridge?.active_task_progress ?? null;
+  const s1BridgeOnline = hasBridgeSlots ? !!(s1Bridge && bridgeUp) : bridgeUp;
 
-  let s1LoginState = 'offline';
-  let s1LoginLabel = '网关离线';
-  if (s1Health === 'face_verify') {
-    // 用户 11-29 同意：卡在人脸验证单独标出来，本人去过
-    s1LoginState = 'not_logged_in';
-    s1LoginLabel = '卡在人脸验证';
-  } else if (authExpired) {
-    s1LoginState = 'not_logged_in';
-    s1LoginLabel = '登录失效';
-  } else if (bridgeUp) {
-    if (s1Quota || Number(bridgeData?.threads_count || 0) > 0 || s1LastTask?.status === 'completed') {
-      s1LoginState = 'ok';
-      s1LoginLabel = '已登录';
-    } else {
+  const accounts = [];
+  if (s1IsRemoteLinux) {
+    accounts.push(buildRemoteOracleSlot({
+      slot: 1,
+      m: slot1Manifest,
+      bSlot: s1Bridge,
+      proxy: slot1Proxy,
+      slotLastTask: s1LastTask,
+      slotQuota: s1Quota,
+      slotHealth: s1Health,
+      bridgeUp,
+      threadsCount: bridgeData?.threads_count ?? null,
+      queuedOrRunning: bridgeData?.queued_or_running ?? 0,
+      maxQueued: bridgeData?.max_queued ?? 4,
+    }));
+  } else {
+    let s1LoginState = 'offline';
+    let s1LoginLabel = '网关离线';
+    if (s1Health === 'face_verify') {
+      // 用户 11-29 同意：卡在人脸验证单独标出来，本人去过
+      s1LoginState = 'not_logged_in';
+      s1LoginLabel = '卡在人脸验证';
+    } else if (authExpired) {
+      s1LoginState = 'not_logged_in';
+      s1LoginLabel = '登录失效';
+    } else if (s1BridgeOnline) {
+      if (s1Quota || Number(bridgeData?.threads_count || 0) > 0 || s1LastTask?.status === 'completed') {
+        s1LoginState = 'ok';
+        s1LoginLabel = '已登录';
+      } else {
+        s1LoginState = 'unknown';
+        s1LoginLabel = '网关在线 · 待确认登录';
+      }
+    } else if (sockExists) {
       s1LoginState = 'unknown';
-      s1LoginLabel = '网关在线 · 待确认登录';
+      s1LoginLabel = hasBridgeSlots && !s1Bridge ? '仅本机备用 · 浏览器在线' : '浏览器在线 · 网关未连';
+    } else if (hasBridgeSlots && !s1Bridge && bridgeUp) {
+      s1LoginLabel = '仅本机保留 (未运行)';
     }
-  } else if (sockExists) {
-    s1LoginState = 'unknown';
-    s1LoginLabel = '浏览器在线 · 网关未连';
+
+    const s1WindowState = s1BridgeOnline || sockExists ? 'open' : 'offline';
+    const s1WindowLabel = s1BridgeOnline ? '运行中 (MuseBridge)' : sockExists ? '浏览器运行中' : '未启动';
+    const s1WorkState = !s1BridgeOnline ? (sockExists ? 'idle' : 'offline') : s1Busy ? 'busy' : s1Health === 'cooldown' ? 'cooldown' : 'idle';
+    const s1WorkLabel = !s1BridgeOnline
+      ? (sockExists ? '仅本机空闲' : (hasBridgeSlots && !s1Bridge && bridgeUp ? '本机保留' : '网关离线'))
+      : s1Busy
+        ? (s1ActiveProgress != null ? `忙碌中 ${s1ActiveProgress}%` : `忙碌中 (${bridgeData?.queued_or_running || 1}/${bridgeData?.max_queued || 4})`)
+        : s1Health === 'cooldown'
+          ? '冷却中'
+          : '空闲';
+    const s1Error = !bridgeUp
+      ? (bridgeRes.error || 'MuseBridge 未响应')
+      : (s1Health && s1Health !== 'healthy' && s1Bridge?.isolation_reason)
+        ? s1Bridge.isolation_reason
+        : slotLastTaskError(s1LastTask, s1Bridge, s1Quota, s1Health);
+
+    accounts.push({
+      slot: 1,
+      id: slot1Manifest?.id || 'muse-1',
+      name: slot1Manifest?.name || 'Muse-1 · 主号',
+      env: 'ccbag',
+      envLabel: 'CCBaga-B',
+      configured: true,
+      profileId: 'automation-profile',
+      windowState: s1WindowState,
+      windowLabel: s1WindowLabel,
+      debugPort: null,
+      loginState: s1LoginState,
+      loginLabel: s1LoginLabel,
+      workState: s1WorkState,
+      workLabel: s1WorkLabel,
+      proxy: { ...slot1Proxy, ...s1Tcp },
+      quota: s1Quota,
+      threadsCount: bridgeData?.threads_count ?? null,
+      activeTaskId: s1ActiveTaskId,
+      activeTaskProgress: s1ActiveProgress,
+      queuedOrRunning: bridgeData?.queued_or_running ?? 0,
+      maxQueued: bridgeData?.max_queued ?? 4,
+      lastTask: s1LastTask,
+      health: s1Health || 'healthy',
+      isolationReason: s1Bridge?.isolation_reason || '',
+      totalTasks: s1Bridge?.total_tasks ?? 0,
+      completedTasks: s1Bridge?.completed_tasks ?? 0,
+      failedTasks: s1Bridge?.failed_tasks ?? 0,
+      onVirtualScreen: s1Bridge?.on_virtual_screen ?? null,
+      lastOpenAt: null,
+      verifiedExitIp: slot1Manifest?.verifiedExitIp || '',
+      error: s1Error,
+      note: slot1Manifest?.note || '',
+    });
   }
 
-  const s1WindowState = bridgeUp || sockExists ? 'open' : 'offline';
-  const s1WindowLabel = bridgeUp ? '运行中 (MuseBridge)' : sockExists ? '浏览器运行中' : '未启动';
-  const s1WorkState = !bridgeUp ? 'offline' : s1Busy ? 'busy' : s1Health === 'cooldown' ? 'cooldown' : 'idle';
-  const s1WorkLabel = !bridgeUp
-    ? '网关离线'
-    : s1Busy
-      ? (s1ActiveProgress != null ? `忙碌中 ${s1ActiveProgress}%` : `忙碌中 (${bridgeData?.queued_or_running || 1}/${bridgeData?.max_queued || 4})`)
-      : s1Health === 'cooldown'
-        ? '冷却中'
-        : '空闲';
-  const s1Error = !bridgeUp
-    ? (bridgeRes.error || 'MuseBridge 未响应')
-    : (s1Health && s1Health !== 'healthy' && s1Bridge?.isolation_reason)
-      ? s1Bridge.isolation_reason
-      : slotLastTaskError(s1LastTask, s1Bridge, s1Quota, s1Health);
-
-  const accounts = [{
-    slot: 1,
-    id: slot1Manifest?.id || 'muse-1',
-    name: slot1Manifest?.name || 'Muse-1 · 主号',
-    env: 'ccbag',
-    envLabel: 'CCBaga-B',
-    configured: true,
-    profileId: 'automation-profile',
-    windowState: s1WindowState,
-    windowLabel: s1WindowLabel,
-    debugPort: null,
-    loginState: s1LoginState,
-    loginLabel: s1LoginLabel,
-    workState: s1WorkState,
-    workLabel: s1WorkLabel,
-    proxy: { ...slot1Proxy, ...s1Tcp },
-    quota: s1Quota,
-    threadsCount: bridgeData?.threads_count ?? null,
-    activeTaskId: s1ActiveTaskId,
-    activeTaskProgress: s1ActiveProgress,
-    queuedOrRunning: bridgeData?.queued_or_running ?? 0,
-    maxQueued: bridgeData?.max_queued ?? 4,
-    lastTask: s1LastTask,
-    health: s1Health || 'healthy',
-    isolationReason: s1Bridge?.isolation_reason || '',
-    totalTasks: s1Bridge?.total_tasks ?? 0,
-    completedTasks: s1Bridge?.completed_tasks ?? 0,
-    failedTasks: s1Bridge?.failed_tasks ?? 0,
-    onVirtualScreen: s1Bridge?.on_virtual_screen ?? null,
-    lastOpenAt: null,
-    verifiedExitIp: slot1Manifest?.verifiedExitIp || '',
-    error: s1Error,
-    note: slot1Manifest?.note || '',
-  }];
-
-  // Assemble Slots 2..5 (AliasMode) in parallel for any open debug-port tab checks
+  // Assemble Slots 2..N (Oracle linux_chromium or AliasMode) in parallel for any open debug-port tab checks
   const restAccounts = await Promise.all(rawSlots.map(async ({ slot, m, prof, proxy }) => {
     const pTcp = probeResultOf(proxy);
     const bSlot = bridgeBySlot.get(slot) || null;
-    const configured = !!(m || prof);
+    const isRemoteLinux = bSlot?.env_type === 'linux_chromium';
+    const configured = !!(m || prof || isRemoteLinux);
     if (!configured) {
       return {
         slot,
@@ -670,18 +813,8 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       };
     }
 
-    const profileId = prof?.id || m?.profileId || '';
-    const launch = profileId ? aliasStore.launchesByProfile.get(profileId) : null;
-    const alive = !!(launch && isPidAlive(launch.pid)) || !!bSlot?.window_open;
-    const debugPort = (alive && Number(launch?.debug_port) > 0 ? Number(launch.debug_port) : null) ?? (bSlot?.debug_port ?? null);
-    const hasAuthSession = !!prof?.cookieInfo?.hasAuthSession;
-    const hasVisitCookies = !!prof?.cookieInfo?.hasVisitCookies;
-    const lastOpenAt = formatEpoch(prof?.last_open_at);
     const slotQuota = normalizeQuota(bSlot?.quota);
     const slotHealth = bSlot?.health || 'healthy';
-    const slotBusy = !!bSlot?.busy;
-    const slotActiveTaskId = bSlot?.active_task_id || null;
-    const slotActiveProgress = bSlot?.active_task_progress ?? null;
     const slotLastTask = tasksSummary.lastTaskBySlot.get(slot) || (bSlot?.last_task_id ? {
       id: bSlot.last_task_id,
       object: '',
@@ -692,6 +825,30 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       errorCode: '',
       errorMessage: '',
     } : null);
+
+    if (isRemoteLinux) {
+      return buildRemoteOracleSlot({
+        slot,
+        m,
+        bSlot,
+        proxy,
+        slotLastTask,
+        slotQuota,
+        slotHealth,
+        bridgeUp,
+      });
+    }
+
+    const profileId = prof?.id || m?.profileId || '';
+    const launch = profileId ? aliasStore.launchesByProfile.get(profileId) : null;
+    const alive = !!(launch && isPidAlive(launch.pid)) || !!bSlot?.window_open;
+    const debugPort = (alive && Number(launch?.debug_port) > 0 ? Number(launch.debug_port) : null) ?? (bSlot?.debug_port ?? null);
+    const hasAuthSession = !!prof?.cookieInfo?.hasAuthSession;
+    const hasVisitCookies = !!prof?.cookieInfo?.hasVisitCookies;
+    const lastOpenAt = formatEpoch(prof?.last_open_at);
+    const slotBusy = !!bSlot?.busy;
+    const slotActiveTaskId = bSlot?.active_task_id || null;
+    const slotActiveProgress = bSlot?.active_task_progress ?? null;
 
     let windowState = 'standby';
     let windowLabel = '待机未启动';
@@ -763,6 +920,7 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
     const engineRaw = String(prof?.engine || 'chromium').trim();
     const engineLabel = engineRaw.toLowerCase() === 'firefox' ? 'AliasMode · Firefox' : 'AliasMode · Chromium';
+    const effProxy = { ...proxy, ...pTcp };
     const slotError = pTcp.reachable === false && proxy.port
       ? `代理 ${proxy.port} 不通（${pTcp.error}）`
       : (slotHealth !== 'healthy' && bSlot?.isolation_reason)
@@ -771,8 +929,8 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
 
     return {
       slot,
-      id: m?.id || `muse-${slot}`,
-      name: m?.name || prof?.name || `Muse-${slot}`,
+      id: m?.id || bSlot?.id || `muse-${slot}`,
+      name: m?.name || bSlot?.name || prof?.name || `Muse-${slot}`,
       env: 'aliasmode',
       envLabel: engineLabel,
       configured: true,
@@ -784,7 +942,7 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
       loginLabel,
       workState,
       workLabel,
-      proxy: { ...proxy, ...pTcp },
+      proxy: effProxy,
       quota: slotQuota,
       threadsCount: null,
       activeTaskId: slotActiveTaskId,
@@ -818,7 +976,7 @@ export async function collectMuseAccountsStatus(config = {}, opts = {}) {
     proxyOk: accounts.filter(a => a.proxy.reachable === true).length,
     proxyConfigured: accounts.filter(a => a.proxy.port != null).length,
     bridgeUp,
-    poolMode: bridgeData?.pool ? '5-pool' : 'single',
+    poolMode: bridgeData?.pool ? `${slotCount}-pool` : 'single',
     queuedOrRunning: bridgeData?.queued_or_running ?? 0,
     maxQueued: bridgeData?.max_queued ?? 4,
     aliasmodeApiUp,

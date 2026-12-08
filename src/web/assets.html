@@ -147,7 +147,7 @@
 <body>
 <div class="bgfx"><i></i><i></i><i></i></div>
 <div class="page">
-  <div id="mtTopbar"><div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="nav"><a data-k="home" href="/home">总览</a><a data-k="acct" href="/">账号</a><a data-k="topics" href="/p#/topics">选题</a><a class="on" data-k="assets" href="/assets">素材</a><a data-k="study" href="/study">学业</a><a data-k="system" href="/p#/system">系统</a></div></div></div>
+  <div id="mtTopbar"><div class="top"><a class="logo" href="/home"><img class="zmark" src="/static/zjia-logo.svg" alt=""><span>z<i>家</i></span></a><div class="nav"><a data-k="home" href="/home">总览</a><a data-k="kanban" href="/kanban">看板</a><a data-k="acct" href="/">账号</a><a data-k="topics" href="/p#/topics">选题</a><a class="on" data-k="assets" href="/assets">素材</a><a data-k="study" href="/study">学业</a><a data-k="system" href="/p#/system">系统</a></div></div></div>
 
   <div class="assets-head">
     <div>
@@ -653,7 +653,8 @@ async function loadHealthAndStats() {
   state.stats = s;
   const hb = byId('healthBadge');
   hb.className = 'light ok';
-  hb.textContent = `RSS ${h.rss_mb} MB · 缩略图 ${fmtBytes(h.thumb_cache?.bytes)}`;
+  hb.textContent = '媒体库正常';
+  hb.title = `RSS ${h.rss_mb} MB · 缩略图缓存 ${fmtBytes(h.thumb_cache?.bytes)}`;
   renderKpis();
 
   const maxRoot = Math.max(1, ...(s.by_root || []).map(r => r.bytes));
