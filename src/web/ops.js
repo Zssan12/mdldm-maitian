@@ -175,7 +175,9 @@ function quotaCards(S, G, rs) {
     ${!S || S.error ? `<div class="qnote red">Colab 积分读不到：${esc(S?.error || '')}</div>` : ''}<div class="qbars">${colab.join('')}${flowBars.join('')}${apiBar}</div>
     ${ftParts.length ? `<div class="qft">${ftParts.join(' · ')}</div>` : ''}</div>`;
 
-  const roleList = Array.isArray(rs) ? rs : [];
+  const members = Array.isArray(rs) ? rs : [];
+  const roleList = members.filter(r => r.source !== 'dsh');
+  const dsh = members.filter(r => r.source === 'dsh');
   const meteredRoles = roleList.filter(r => r.windows?.length || r.cooling || r.exhausted);
   const errRoles = roleList.filter(r => !r.windows?.length && !r.cooling && !r.exhausted && r.quotaStatus === 'error');
   const waitRoles = roleList.filter(r => !r.windows?.length && !r.cooling && !r.exhausted && (r.quotaStatus === 'pending' || r.quotaStatus === 'retrying'));
@@ -184,7 +186,7 @@ function quotaCards(S, G, rs) {
   const busyCount = roleList.filter(r => r.busy).length;
   const rolePill = (r, extraCls = '', titleExtra = '') => {
     const st = roleStatusTuple(r);
-    const badge = !r.online ? '离线' : r.paused ? '暂停' : r.busy ? '在忙' : '';
+    const badge = st[0] === 'ok' ? '' : st[1];
     const tip = [r.model, r.busy && r.task ? r.task : '', titleExtra].filter(Boolean).join(' · ');
     return `<span class="ai-role-pill${extraCls ? ' ' + extraCls : ''}"${tip ? ` title="${esc(tip)}"` : ''}><i class="dot ${st[0]}"></i><b>${esc(r.display)}</b>${badge ? `<em class="${st[0]}">${badge}</em>` : ''}</span>`;
   };
@@ -197,6 +199,7 @@ function quotaCards(S, G, rs) {
     waitRoles.length ? `<div class="qnote">${esc(waitRoles.map(r => r.display).join('、'))} 正在查额度…</div>` : '',
     staleCount ? `<div class="qnote">${staleCount} 个角色暂时查不到，沿用上次查到的额度</div>` : '',
     mutePillsHtml,
+    dsh.length ? `<div class="ai-role-foot"><div class="qnote">DSH 频道 · ${dsh.filter(r => r.online).length}/${dsh.length} 在线</div><div class="ai-role-pills">${dsh.map(r => rolePill(r)).join('')}</div></div>` : '',
   ].filter(Boolean).join('');
   const subMeta = roleList.length ? `${roleList.length} 个角色${busyCount ? ` · ${busyCount} 在忙` : ''}` : '各角色';
   const sub = `<div class="panel mc q ai-quota-card"><div class="nm"><b>AI 订阅额度</b><small>${esc(subMeta)}</small></div>

@@ -281,7 +281,7 @@ async function roles(c, opts = {}) {
       const q = quotaByRole[r.name] || { windows: [], quotaStatus: 'unsupported', quotaCachedAt: '', quotaStale: false, quotaError: '', quotaFailStreak: 0 };
       const cooling = Number.isFinite(until) && until > now ? cool.cooling_until : '';
       return {
-        name: r.name, display: r.display_name || r.name, model: r.conversation_model || r.model || '',
+        name: r.name, source: r.source, display: r.display_name || r.name, model: r.conversation_model || r.model || '',
         online: !!r.online, busy: !!r.busy, paused: !!r.paused, task: r.current_task || '',
         windows: q.windows, quotaStatus: q.quotaStatus, quotaCachedAt: q.quotaCachedAt, quotaStale: q.quotaStale, quotaError: q.quotaError, quotaFailStreak: q.quotaFailStreak,
         cooling, exhausted: !!cooling || q.windows.some(w => w.left <= 0), lastAt: act[r.name] || '',
