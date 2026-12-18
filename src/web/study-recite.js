@@ -214,7 +214,7 @@
       enAnswer: 'Center $x_i\\leftarrow x_i-\\mu$, $S=XX^\\top$\n**Coords**: $\\theta_i=$ ==$A^\\top x_i$== | **Recon**: $A\\theta_i=$ ==$AA^\\top x_i$==',
       steps: [
         'Sample scatter $S = \\sum_{i=1}^n x_i x_i^\\top = XX^\\top = U\\Lambda U^\\top$ ($X=[x_1,\\dots,x_n]\\in\\mathbb{R}^{d\\times n}$); $A=[u_1,\\dots,u_k]\\in\\mathbb{R}^{d\\times k}$ top-$k$ eigenvectors, $A^\\top A = I_k$.',
-        'Rank-$k$ reconstruction $\\hat{x}_i = AA^\\top x_i = A\\theta_i$ minimizes $\\sum_{i=1}^n \\|x_i - AA^\\top x_i\\|_2^2 = \\|X - AA^\\top X\\|_F^2$.',
+        'Centered recon: $\\hat{x}_i = AA^\\top x_i = A\\theta_i$ (min $\\sum_{i=1}^n \\|x_i - AA^\\top x_i\\|_2^2 = \\|X - AA^\\top X\\|_F^2$). Uncentered original recon adds mean back: $\\hat{x}_{\\text{orig}} = \\mu + AA^\\top(x_{\\text{orig}} - \\mu)$.',
       ],
     },
     {
@@ -273,32 +273,32 @@
       steps: ['GRPO: $A_i = (r_i - \\text{mean}(r)) / \\text{std}(r)$ ($0$ grad if equal reward); Q1(m) picks None of the above.'],
     },
     {
-      id: 'D-V01', group: 'vocab', badge: '高频词', source: '样卷考过 · 高频得分表达', topic: '矩阵与凸性',
+      id: 'D-V01', group: 'vocab', badge: '高频词', source: '样卷考过 · Q1(b) / Q2(a)', topic: '矩阵与凸性',
       question: '「满列秩 / 可逆 / 强凸 / 唯一全局极小」英文词',
       enAnswer: '==full column rank== | ==invertible== | ==strongly convex== | ==unique global minimum==',
     },
     {
-      id: 'D-V02', group: 'vocab', badge: '高频词', source: '样卷考过 · 高频得分表达', topic: '优化器原词',
+      id: 'D-V02', group: 'vocab', badge: '高频词', source: '样卷考过 · Q2(b)(c)', topic: '优化器原词',
       question: 'Q2(b)(c) 原词：解耦衰减 / 自适应LR / 正则 / 收敛慢',
       enAnswer: '==decoupled weight decay== | ==adaptive learning rate== | ==proper L2 regularization== | ==converges slower==',
     },
     {
-      id: 'D-V03', group: 'vocab', badge: '高频词', source: '样卷考过 · 高频得分表达', topic: 'VC 曲线原词',
+      id: 'D-V03', group: 'vocab', badge: '高频词', source: '样卷考过 · Q3(a)(b)', topic: 'VC 曲线原词',
       question: 'Q3(a)(b) 偏移方向与图1标签原词',
       enAnswer: '==shifts slightly upwards / downwards / to the right== | ==generalization gap narrows==\n==solid gray line labeled "model complexity"== | ==reduce bias without overfitting==',
     },
     {
-      id: 'D-V04', group: 'vocab', badge: '高频词', source: '样卷考过 · 高频得分表达', topic: 'Attention 原词',
+      id: 'D-V04', group: 'vocab', badge: '高频词', source: '样卷考过 · Q4(a)(b)', topic: 'Attention 原词',
       question: 'Q4(a)(b) Scale 与 Mask 原词',
       enAnswer: '==softmax saturation== | ==tiny gradients== | ==stabilizes gradients==\n==processed in parallel== | ==attend to future tokens== (leakage)',
     },
     {
-      id: 'D-V05', group: 'vocab', badge: '高频词', source: '样卷考过 · 高频得分表达', topic: 'LLM 工程词',
+      id: 'D-V05', group: 'vocab', badge: '高频词', source: '样卷考过 · Q1(n)(o) / Q4(b)(e)', topic: 'LLM 工程词',
       question: 'causal vs loss mask / LM Head 模型 / FP32 备份',
       enAnswer: '==causal mask== ($0/-\\infty$ attn) vs ==loss mask== (SFT prompt)\n==Multi-class Logistic Regression== | ==FP32 master weights==',
     },
     {
-      id: 'D-V06', group: 'vocab', badge: '高频词', source: '样卷考过 · 高频得分表达', topic: '5组连接短语',
+      id: 'D-V06', group: 'vocab', badge: '高频词', source: '样卷外补充 · 答题连接模板（自编）', topic: '5组连接短语',
       question: '推导/对比/概率界万能极简开头',
       enAnswer: '==Let $z_i = \\dots$== | ==By the chain rule,== | ==Combining both terms gives==\n==Unlike $X$, $Y\\dots$== | ==With probability at least $1-\\delta$,==',
     },

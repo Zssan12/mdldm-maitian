@@ -8,12 +8,18 @@ const workDir = path.resolve(new URL('..', import.meta.url).pathname);
 const rootDir = process.env.STUDY_RECITE_TEST_ROOT
   ? path.resolve(process.env.STUDY_RECITE_TEST_ROOT)
   : workDir;
+const assetDir = process.env.STUDY_RECITE_ASSET_ROOT
+  ? path.resolve(process.env.STUDY_RECITE_ASSET_ROOT)
+  : workDir;
 
-function loadReciteHarness() {
+function loadReciteHarness(initialStore = {}) {
   const read = (rel) => fs.readFileSync(path.join(rootDir, rel), 'utf8');
   const readAsset = (rel) => {
-    const p = path.join(rootDir, rel);
-    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : fs.readFileSync(path.join(workDir, rel), 'utf8');
+    for (const dir of [rootDir, assetDir, workDir]) {
+      const p = path.join(dir, rel);
+      if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8');
+    }
+    throw new Error(`Missing test asset: ${rel}`);
   };
   const html = read('src/web/study.html');
   const reciteJs = read('src/web/study-recite.js');
@@ -44,7 +50,7 @@ function loadReciteHarness() {
     ['#noteModal', makeEl()],
     ['#addCourse', makeEl()],
   ]);
-  const store = {};
+  const store = { ...initialStore };
   const ctx = vm.createContext({
     console,
     location: { search: '', pathname: '/study' },
@@ -79,7 +85,7 @@ function loadReciteHarness() {
   vm.runInContext(reciteJs, ctx);
   vm.runInContext(inlineScript, ctx);
   ctx.copyTextToClipboard = async (text) => { copied.push(text); return true; };
-  return { html, ctx, recite: ctx.StudyRecite, copied };
+  return { html, ctx, recite: ctx.StudyRecite, copied, store };
 }
 
 function stripKatexAndTags(html) {
@@ -91,7 +97,7 @@ function stripKatexAndTags(html) {
     .replace(/<[^>]+>/g, '');
 }
 
-test('DDA5001 dual-face math formulas render via KaTeX without errors, raw delimiters, or broken layout', () => {
+test('DDA5001 dual-face math formulas render via KaTeX without errors or raw delimiters', () => {
   const { html, ctx, recite } = loadReciteHarness();
   assert.ok(ctx.katex, 'katex runtime must be loaded');
   assert.match(html, /\.rc-modal\s+\.katex\s+\.katex-mathml\{[^}]*user-select:\s*none/);
@@ -152,15 +158,22 @@ test('DDA5001 preserves all 32 original IDs, fixes D-C09, adds 4 missing formula
   assert.match(c09All, /C.*one-hot|one-hot cols/);
   assert.match(c09All, /XX\^\\top/);
 
-  // D-C10..D-C13 key math content & distinction badges
+  // D-C10..D-C13 & D-V01..D-V06 key math content, uncentered PCA recon, & exact source badges
   assert.match(dda.items.find((it) => it.id === 'D-C10').enAnswer, /d\+1/);
   assert.match(dda.items.find((it) => it.id === 'D-C11').enAnswer, /A\^\\top x_i/);
+  assert.match(dda.items.find((it) => it.id === 'D-C11').steps.join('\n'), /\\mu \+ AA\^\\top\(x_\{\\text\{orig\}\} - \\mu\)/);
   assert.match(dda.items.find((it) => it.id === 'D-C12').enAnswer, /I_j\^\{\(t\)\}/);
   assert.match(dda.items.find((it) => it.id === 'D-C13').enAnswer, /NS\}_5/);
   assert.match(dda.items.find((it) => it.id === 'D-C02').source, /Q1\(b\)/);
   assert.match(dda.items.find((it) => it.id === 'D-C05').source, /Q1\(j\)/);
   assert.match(dda.items.find((it) => it.id === 'D-C06').source, /Q1\(c\)/);
   assert.match(dda.items.find((it) => it.id === 'D-C08').source, /Q4\(d\)/);
+  assert.match(dda.items.find((it) => it.id === 'D-V01').source, /Q1\(b\).*Q2\(a\)/);
+  assert.match(dda.items.find((it) => it.id === 'D-V02').source, /Q2\(b\)\(c\)/);
+  assert.match(dda.items.find((it) => it.id === 'D-V03').source, /Q3\(a\)\(b\)/);
+  assert.match(dda.items.find((it) => it.id === 'D-V04').source, /Q4\(a\)\(b\)/);
+  assert.match(dda.items.find((it) => it.id === 'D-V05').source, /Q1\(n\)\(o\).*Q4\(b\)\(e\)/);
+  assert.equal(dda.items.find((it) => it.id === 'D-V06').source, '样卷外补充 · 答题连接模板（自编）');
 
   // Minimalism length cap + preserved literal tokens checked by study-hub.test.mjs
   const strip = (s) => String(s || '').replace(/==([^=\n]+)==/g, '$1').replace(/\*\*([^*\n]+)\*\*/g, '$1');
@@ -182,9 +195,37 @@ test('DDA5001 preserves all 32 original IDs, fixes D-C09, adds 4 missing formula
   assert.equal(recite.ITEMS.length, 104);
 });
 
-test('copy extracts clean plain text, English spacing, bold/highlight, code spans, and XSS escaping work alongside $...$', () => {
-  const { ctx, recite, copied } = loadReciteHarness();
-  recite.resetStateForTest();
+test('legacy progress survives init, reveal, card/course switching, and StudyRecite pipeline safely renders mixed math/code/spacing/XSS', () => {
+  const seedCsc = JSON.stringify({ mastered: ['A01', 'S1b'] });
+  const seedDda = JSON.stringify({ mastered: ['D-T01', 'D-J03'] });
+  const { recite, copied, store } = loadReciteHarness({
+    'zjia.study.recite.v1': seedCsc,
+    'zjia.study.recite.dda5001.v1': seedDda,
+  });
+
+  // Verify legacy seed is loaded on CSC5036 and preserved across DDA5001 switch / expand / steps / switch back
+  assert.equal(recite.getCourse(), 'CSC5036');
+  assert.deepEqual([...recite.getState().masteredIds], ['A01', 'S1b']);
+  const cscInitialHtml = recite.renderPanelHtml().html;
+  assert.match(cscInitialHtml, /data-rc-card="A01"[\s\S]*?✓ 已会/);
+
+  const act = (selMap) => recite.handleAction({ closest: (sel) => selMap[sel] || null });
+  act({ '[data-rc-course]': { dataset: { rcCourse: 'DDA5001' } } });
+  assert.equal(recite.getCourse(), 'DDA5001');
+  assert.deepEqual([...recite.getState().masteredIds], ['D-T01', 'D-J03']);
+  act({ '[data-rc-toggle]': { dataset: { rcToggle: 'D-C11' } } });
+  act({ '[data-rc-detail]': { dataset: { rcDetail: 'D-C11' } } });
+  const ddaPanel = recite.renderPanelHtml().html;
+  assert.match(ddaPanel, /data-rc-card="D-T01"[\s\S]*?✓ 已会/);
+  assert.match(ddaPanel, /x_\{\\text\{orig\}\}/);
+
+  act({ '[data-rc-course]': { dataset: { rcCourse: 'CSC5036' } } });
+  assert.equal(recite.getCourse(), 'CSC5036');
+  assert.deepEqual([...recite.getState().masteredIds], ['A01', 'S1b']);
+  assert.equal(store['zjia.study.recite.v1'], seedCsc);
+  assert.equal(store['zjia.study.recite.dda5001.v1'], seedDda);
+
+  // Copy extraction through handleAction
   recite.setCourse('DDA5001');
   const clickCopy = (id, isSteps = false) => {
     const btn = {
@@ -203,11 +244,28 @@ test('copy extracts clean plain text, English spacing, bold/highlight, code span
     assert.ok(text.includes('∇') || text.includes('∑') || text.includes('θ'), `copied math should contain Unicode math symbols: ${text}`);
   }
 
-  // English spacing + code span + bold + highlight + XSS preservation through shared renderInlineMd
-  const xssHtml = ctx.renderInlineMd('Use `W_1` with **bold $x^2$** ==<img src=x onerror=alert(1)>== and normal English spacing');
-  assert.match(xssHtml, /<code>W_1<\/code>/);
-  assert.match(xssHtml, /<strong>bold <span class="katex">/);
-  assert.match(xssHtml, /&lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.doesNotMatch(xssHtml, /<img\s/i);
-  assert.ok(stripKatexAndTags(xssHtml).includes('and normal English spacing'));
+  // End-to-end through StudyRecite question/answer/steps rendering path for mixed math + code + spacing + XSS
+  recite.COURSES.DDA5001.items.push({
+    id: 'D-MIX-VERIFY',
+    group: 'calc',
+    badge: 'MIX',
+    source: '样卷外补充 · MIX',
+    topic: 'MIX',
+    question: 'Use `W_1` with $x^2$ and normal English spacing <img src=x onerror=alert(1)>',
+    enAnswer: 'Keep `adamw` **bold $y_i$** ==<script>alert(1)</script>== spacing intact',
+    steps: ['Step `code_a` with $\\mu + AA^\\top(x_{\\text{orig}}-\\mu)$ and <b>tag</b>'],
+  });
+  recite.setState({ group: 'all', search: 'D-MIX-VERIFY', revealAll: true, detailIds: ['D-MIX-VERIFY'] });
+  const mixOut = recite.renderPanelHtml().html;
+  const mixCard = mixOut.match(/<article[^>]*data-rc-card="D-MIX-VERIFY"[\s\S]*?<\/article>/)?.[0] || '';
+  assert.ok(mixCard, 'D-MIX-VERIFY card must render');
+  assert.doesNotMatch(mixCard, /katex-error/);
+  assert.doesNotMatch(mixCard, /<(?:img|script|b)\b/i);
+  assert.match(mixCard, /<div class="rc-q">Use <code>W_1<\/code> with <span class="katex">/);
+  assert.match(mixCard, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(mixCard, /Keep <code>adamw<\/code> <strong>bold <span class="katex">/);
+  assert.match(mixCard, /<mark class="rc-kw">&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/mark> spacing intact/);
+  assert.match(mixCard, /<li>Step <code>code_a<\/code> with <span class="katex">/);
+  assert.match(mixCard, /&lt;b&gt;tag&lt;\/b&gt;<\/li>/);
+  assert.ok(stripKatexAndTags(mixCard).includes('and normal English spacing'));
 });
