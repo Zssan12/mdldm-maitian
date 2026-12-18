@@ -1,0 +1,24 @@
+--- /Users/xinyangzhai/agents-demo/notes/dda2569/before/src/web/study.html	2026-12-19 04:11:34
++++ /Users/xinyangzhai/agents-demo/notes/dda2569-doubao/work/src/web/study.html	2026-12-19 04:40:50
+@@ -387,6 +387,12 @@
+ .rc-zh{font-size:12px;line-height:1.45;color:var(--t2);padding-top:4px;border-top:1px dashed var(--line2)}
+ .rc-courses{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+ .rc-kw{background:var(--crit-bg);color:var(--crit);padding:0 4px;border-radius:4px;font-weight:750}
++.rc-modal .katex{font-size:1.03em;color:inherit;text-rendering:auto}
++.rc-modal .katex .katex-mathml{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
++.rc-modal :not(.md-math-block)>.katex{margin:0 .08em}
++.rc-src{font-size:11px;font-weight:600;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--t2);background:var(--bg);white-space:nowrap}
++.rc-src.is-sample{color:var(--good);background:var(--good-bg);border-color:var(--good-line)}
++.rc-src.is-ext{color:var(--info);background:var(--info-bg);border-color:var(--line)}
+ @media(max-width:720px){
+   .rc-modal{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;padding:10px 11px;gap:6px}
+   .rc-card{padding:8px 10px;gap:5px}
+@@ -5052,7 +5058,7 @@
+ }
+ 
+ globalThis.StudyAI?.init?.({ esc, renderMarkdown, getStudyNoteDoc, scrollReaderToEl, syncReaderToolbar, toast });
+-globalThis.StudyRecite?.init?.({ esc, toast });
++globalThis.StudyRecite?.init?.({ esc, toast, renderInlineMd, latexToPlainText });
+ 
+ function getStudyThemeMode() {
+   return typeof document !== 'undefined' && document.documentElement?.dataset?.theme === 'dark' ? 'dark' : 'light';
