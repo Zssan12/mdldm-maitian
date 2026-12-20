@@ -809,6 +809,7 @@ function renderNotesSection(data) {
         ${nbTag}
       </div>
       <div class="note-actions">
+        ${c.code === 'CSC5001' ? '<a class="btn pri" href="/api/study/file?path=CSC5001/demos/CSC5001-MCQ.html" target="_blank" rel="noopener">选择题快刷 · 5 分钟 ↗</a>' : ''}
         ${nbUrl ? `<a class="btn pri" href="${nbUrl}" target="_blank" rel="noopener">${esc(nb.name || '打开 NotebookLM 笔记本')} ↗</a>` : '<span class="st-tag">NotebookLM 链接待同步</span>'}
         ${nb.noteContent ? `<button type="button" class="btn" data-read-note="${esc(c.code)}">专注阅读笔记</button>` : ''}
         ${safeUrl(c.blackboardUrl) ? `<a class="btn" href="${safeUrl(c.blackboardUrl)}" target="_blank" rel="noopener">Blackboard ↗</a>` : ''}
